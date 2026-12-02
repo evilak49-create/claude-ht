@@ -1,0 +1,33 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class RentalApplication extends Model
+{
+    public const STATUSES = ['pending' => '待审核', 'active' => '出租中', 'expired' => '已到期', 'rejected' => '审核未通过'];
+
+    protected $guarded = [];
+
+    protected $hidden = ['account_data', 'terms_snapshot'];
+
+    protected function casts(): array
+    {
+        return [
+            'account_data' => 'encrypted:array',
+            'application_fields' => 'array',
+            'approved_at' => 'immutable_datetime',
+            'reviewed_at' => 'immutable_datetime',
+            'expires_at' => 'immutable_datetime',
+            'next_payout_at' => 'immutable_datetime',
+            'completed_at' => 'immutable_datetime',
+        ];
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+}

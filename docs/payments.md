@@ -1,0 +1,62 @@
+# 充值和提现接口
+
+会员接口基础路径为 `/api/v1`。请发送 `Accept: application/json` 和 `Authorization: Bearer <token>`。成功响应使用 `data`，金额字段为整数分。稳定币充值按 1:1 计入美元钱包，提现固定使用 USDT · BEP20。
+
+## 会员接口
+
+| 方法和路径 | 请求 | 返回 data |
+| --- | --- | --- |
+| `GET /deposits/methods` | 无 | 数组，每项 `token`、`network`、`contract`、`confirmations`，仅列已开放的组合 |
+| `POST /deposits/address` | `token` 和 `network`，均必填 | `token`、`network`、`address`，二维码由前端使用 `address` 本地生成。同一会员同一网络复用地址 |
+| `GET /deposits/status` | 可选 `after`。如查询选定充值方式的确认中记录，同时传 `token` 和 `network` | `confirming`、`credited`、`cursor`、`has_more`、`balance_cents` |
+| `GET /payout-address` | 无 | `network` 和 `address`，未绑定为 null |
+| `PUT /payout-address` | `address`，有效的 BEP20 地址 | `network` 和 `address`。保存后替换原地址 |
+| `GET /withdrawals/settings` | 无 | 提现确认信息，金额相关字段为 null |
+| `POST /withdrawals/quote` | `amount_cents` | 完整提现确认信息，一并返回当前余额和 `can_submit` |
+| `POST /withdrawals` | `amount_cents`、`confirmed_address`、`confirmed_fee_cents`，请求头 `Idempotency-Key` | 提现详情和 `balance_cents`。新申请 201，重复提交已成功的同一申请 200 |
+| `GET /withdrawals/{withdrawal}` | 提现编号 | 当前会员的提现详情 |
+
+### 充值状态轮询
+
+- 首次进入全站会话且没有本地游标时省略 `after`，用返回的 `cursor` 初始化。往后传上次保存的 `cursor`。如需读取历史入账，可传 `after=0`。单页最多 50 笔，`has_more=true` 时用返回的游标立即续读。
+- `confirming` 返回最新最多 25 笔待确认记录，用于充值页。`token` 和 `network` 只筛选该列表。`credited` 返回所有代币和网络在游标之后确认入账的记录，用于全站刷新余额和显示实际到账提示。前端按记录 `id` 去重，处理后保存游标。
+- 单笔包含 `id`、`status`、`token`、`network`、`confirmations`、`required_confirmations`、`amount_cents`、`wallet_entry_id`、`detected_at`、`credited_at`。待确认状态为 `confirming`，入账状态为 `credited`。完成入账后才有 `amount_cents`、`wallet_entry_id` 和 `credited_at`。
+- 网关暂时无法分配地址时返回 503 `deposit_address_unavailable`。组合未开放返回 404。切换组合时立即清空旧地址及二维码，再请求新组合。
+
+### 提现确认与余额
+
+确认信息包含 `enabled`、`token`、`network`、`address`、`minimum_cents`、`fee_cents`、`amount_cents`、`received_amount_cents`、`total_debit_cents`、`balance_cents`、`can_submit`。
+
+示例中会员余额 15000 分，申请提现 4000 分，手续费 200 分，实际到账 4000 分，总扣款 4200 分，提交成功后余额 10800 分。提交前地址或单笔手续费变化时返回 409 `withdrawal_quote_changed`，`data` 为刷新后的完整确认信息。前端更新面板并保留金额，等待会员再次主动确认。余额不足、低于最低金额、未开放和输入错误等情形使用 422。
+
+`Idempotency-Key` 使用 1 至 64 个英文字母、数字或 `_.:-`，建议每次发起提现确认生成一个 UUID。同一次网络重试保留同一标识及请求体。一个已成功标识再次用于不同请求体返回 409。确认面板更新而尚未产生申请时，可以沿用原标识或使用新标识再提交。
+
+提现详情包含 `id`、`wallet_entry_id`、`refund_wallet_entry_id`、`status`、`token`、`network`、`address`、`amount_cents`、`fee_cents`、`total_debit_cents`、`received_amount_cents`、`transaction_hash`、`created_at`。提交后用 `wallet_entry_id` 定位资金明细。`processing` 覆盖待审核及转账中，`completed` 表示已确认到账，`failed` 表示已确认失败。失败时把含手续费的整笔扣款退还钱包，原支出保留，退款记为独立正向流水。
+
+## Filament 管理后台
+
+「资金」菜单提供充值网络、充值代币合约、会员充值地址、充值与资金归集、USDT 提现设置和提现审核。管理员可设置两条网络各自的归集地址，维护代币合约与确认数，查询链上交易及归集结果，并审核、拒绝退款或放行提现。
+
+初始两条充值网络均关闭，启用前需填写实际代币合约及归集地址。合约创建后可修改启用状态和确认数，合约标识保留用于核对原有充值。停用会阻止前端选择该方式，支付回调仍受理已分配地址和已登记合约的转账。金额按美元分截断，数据库保留链上原始金额。小于 1 美分的转账在后台标记 `below_precision`。初始提现停用，默认最低 10 USDT、固定手续费 2 USD，可在 Filament 修改。会员提现需同时满足后台开关开启和网关配置有效。
+
+## 支付网关适配协议
+
+当前实现为项目自定义的网关适配协议。生产接入需由实际支付网关或适配服务实现以下协议，负责链上钱包及签名、代币合约识别、事件最终性和归集或转账。应用环境变量为 `PAYMENTS_GATEWAY_URL`（HTTPS 根地址）、`PAYMENTS_GATEWAY_TOKEN`（Bearer token）、`PAYMENTS_WEBHOOK_SECRET`（高熵、至少 32 字符的回调密钥）。不同环境使用独立网关凭据。调度器每分钟运行 `payments:dispatch`，转账或归集等待最终通知时每隔 5 分钟提交同一幂等编号。
+
+| 应用发往网关 | JSON 字段 | 处理约定 |
+| --- | --- | --- |
+| `POST /addresses` | `reference=address:{network}:{member_id}`、`network`、`member_reference` | 返回 `{"address":"..."}`，同一编号始终返回相同地址。一个地址在该网络归属一个会员 |
+| `POST /payouts` | `reference=withdrawal:{id}`、`token=USDT`、`network=BEP20`、`address`、`amount_cents` | 接收并跟踪转账，最终通过签名回调报告结果。重复编号对应同一笔链上转账 |
+| `POST /sweeps` | `reference=sweep:{deposit_id}:{attempt}`、`token`、`network`、`contract`、`address`（归集目标）、`source_address`、`source_transaction_hash`、`source_transfer_index`、`amount`（链上十进制字符串） | 接收并跟踪归集，最终通过签名回调报告结果。归集完成后会员余额保持原入账结果 |
+
+出站请求的 `Idempotency-Key` 与 JSON `reference` 相同。接受请求可返回 200/202，网关收到重复编号时保留相同链上操作并重发已知终态回调。在超时或结果未知时继续按原编号核对。只在确认资金转移未发生且不会再发生时报告 `failed`，例如确认原交易未广播且已终止或链上已最终失败。归集确认失败后，管理员可安排下一次尝试，获得新编号。网关应查询链上状态并校验最终性，确保报告失败的前次尝试不会随后成功。
+
+回调发送到 `POST /api/v1/payments/callback`，请求头 `Content-Type: application/json`、`X-Payment-Timestamp`（Unix 秒，允许五分钟偏差）、`X-Payment-Signature`（`HMAC-SHA256(secret, timestamp + "." + exactRawBody)` 的小写十六进制）。接受后返回 204，同样事务可重复通知。临时失败重试时使用新时间戳计算签名。
+
+| 事件 `type` | 其他字段 |
+| --- | --- |
+| `deposit` | `network`、`token`、`contract`、`address`（会员充值地址）、`transaction_hash`、`transfer_index`（交易内转账索引，0 起）、`amount`（十进制字符串，最多 18 位小数）、`confirmations` |
+| `payout` | `reference`、`status`（`completed` 或 `failed`）、`address`（原收款地址）、`amount_cents`（原申请金额）。成功时 `transaction_hash` 必填，失败可附 `failure_reason` |
+| `sweep` | `reference`、`status`（`completed` 或 `failed`）、`network`、`address`（原归集地址）。成功时 `transaction_hash` 必填 |
+
+交易哈希支持 64 位十六进制及可选 `0x` 前缀。充值回调在收到转账时发布一次，随后更新确认数，达到后台要求后幂等入账。确认阈值按首次检测时的合约设置保存。网关在转账达到约定链上最终性时报告入账阈值，并重新验证先前检测的事件。未知会员地址或未知合约返回 404，信息冲突或终态不一致返回 409。签名错误返回 401。

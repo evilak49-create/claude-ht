@@ -1,0 +1,127 @@
+<?php
+
+namespace App\Services;
+
+use App\Jobs\TranslateContent;
+use App\Models\ContentLanguage;
+use App\Models\ContentSource;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class ContentCatalog
+{
+    public const DEFAULT_LANGUAGE = 'zh-CN';
+
+    public const DEFAULT_TAGLINE = '按月签约，按天结算租金';
+
+    public const SITE_KEYS = ['home.tagline', 'rental.terms', 'about.body', 'support.name', 'support.greeting'];
+
+    public const SETTINGS = ['support.avatar_url', 'help.payout_slug'];
+
+    public function languages(): Collection
+    {
+        return ContentLanguage::query()->where('enabled', true)->orderBy('sort_order')->orderBy('code')->get();
+    }
+
+    public function language(?string $code): string
+    {
+        if ($code === null || $code === '' || $code === 'zh' || strcasecmp($code, self::DEFAULT_LANGUAGE) === 0) {
+            return self::DEFAULT_LANGUAGE;
+        }
+
+        return ContentLanguage::query()->where('enabled', true)->whereRaw('lower(code) = ?', [strtolower($code)])
+            ->value('code') ?? throw ValidationException::withMessages(['language' => '该语言尚未启用。']);
+    }
+
+    public function text(string $key, string $language, ?string $fallback = null): array
+    {
+        return $this->texts([$key => $fallback], $this->language($language))[$key];
+    }
+
+    public function texts(array $fallbacks, string $language): array
+    {
+        if ($fallbacks === []) {
+            return [];
+        }
+
+        $sources = ContentSource::query()->whereKey(array_keys($fallbacks))->get()->keyBy('key');
+        $translations = $language === self::DEFAULT_LANGUAGE
+            ? collect()
+            : DB::table('content_translations')->where('language_code', $language)
+                ->whereIn('content_key', array_keys($fallbacks))->get()->keyBy('content_key');
+
+        $result = [];
+        foreach ($fallbacks as $key => $fallback) {
+            $source = $sources->get($key);
+            $sourceText = $source === null || $source->source_text === '' ? $fallback : $source->source_text;
+            $version = $source?->version ?? 0;
+            $translation = $translations->get($key);
+            $status = match (true) {
+                $sourceText === null => 'missing',
+                $language === self::DEFAULT_LANGUAGE, in_array($key, self::SETTINGS, true) => 'source',
+                $translation !== null && (int) $translation->source_version === $version => $translation->status,
+                $source !== null => 'pending',
+                default => 'missing',
+            };
+            $result[$key] = [
+                'text' => $status === 'translated' ? $translation->translation : $sourceText,
+                'source_text' => $sourceText,
+                'version' => $version,
+                'translation_status' => $status,
+            ];
+        }
+
+        return $result;
+    }
+
+    public function publish(string $key, ?string $text): ContentSource
+    {
+        $text = trim($text ?? '');
+        if ($key === 'home.tagline' && $text === '') {
+            $text = self::DEFAULT_TAGLINE;
+        }
+
+        return DB::transaction(function () use ($key, $text): ContentSource {
+            DB::table('content_sources')->insertOrIgnore([
+                'key' => $key,
+                'source_text' => '',
+                'version' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+            $source = ContentSource::query()->lockForUpdate()->findOrFail($key);
+            if ($source->version > 0 && $source->source_text === $text) {
+                return $source;
+            }
+
+            $source->update(['source_text' => $text, 'version' => $source->version + 1]);
+            foreach ($this->languages() as $language) {
+                $this->queueTranslation($source, $language->code);
+            }
+
+            return $source;
+        }, 3);
+    }
+
+    public function queueTranslation(ContentSource $source, string $language): bool
+    {
+        if ($language === self::DEFAULT_LANGUAGE || $source->source_text === '' || in_array($source->key, self::SETTINGS, true)) {
+            return false;
+        }
+
+        $current = DB::table('content_translations')->where('content_key', $source->key)->where('language_code', $language)->first();
+        if ($current && ((int) $current->source_version > $source->version ||
+                ((int) $current->source_version === $source->version && $current->status === 'translated'))) {
+            return false;
+        }
+
+        if (! app(ContentAi::class)->configured()) {
+            return false;
+        }
+
+        TranslateContent::dispatch($source->key, $language, $source->version)->afterCommit();
+
+        return true;
+    }
+}

@@ -1,0 +1,95 @@
+<?php
+
+namespace App\Filament\Resources;
+
+use App\Filament\Resources\ContentLanguageResource\Pages\ManageContentLanguages;
+use App\Jobs\QueueLanguageTranslations;
+use App\Models\ContentLanguage;
+use App\Services\ContentAi;
+use App\Services\ContentCatalog;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\KeyValue;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use UnitEnum;
+
+class ContentLanguageResource extends Resource
+{
+    protected static ?string $model = ContentLanguage::class;
+
+    protected static string|UnitEnum|null $navigationGroup = '内容与客服';
+
+    protected static ?string $modelLabel = '语言包';
+
+    protected static ?string $pluralModelLabel = '语言包';
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('code')->label('语言代码')->required()->maxLength(16)->unique()
+                ->regex('/^[a-z]{2,3}(-[A-Z]{2})?$/D')->notIn(['zh'])->disabledOn('edit'),
+            TextInput::make('label')->label('语言名称')->required()->maxLength(64),
+            TextInput::make('sort_order')->label('排序')->required()->integer()->minValue(0)->default(0),
+            Toggle::make('enabled')->label('启用')->default(true)
+                ->disabled(fn (?ContentLanguage $record) => $record?->code === ContentCatalog::DEFAULT_LANGUAGE),
+            KeyValue::make('pack')->label('界面翻译')->keyLabel('语言键')->valueLabel('界面文案')->required()->columnSpanFull(),
+        ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table
+            ->columns([
+                TextColumn::make('code')->label('代码')->searchable(),
+                TextColumn::make('label')->label('语言名称')->searchable(),
+                IconColumn::make('enabled')->label('启用')->boolean(),
+                TextColumn::make('pack_version')->label('版本'),
+                TextColumn::make('sort_order')->label('排序')->sortable(),
+            ])
+            ->defaultSort('sort_order')
+            ->recordActions([
+                EditAction::make()->using(fn (ContentLanguage $record, array $data, ManageContentLanguages $livewire) => self::save($data, $livewire, $record)),
+            ]);
+    }
+
+    public static function save(array $data, ManageContentLanguages $livewire, ?ContentLanguage $record = null): ContentLanguage
+    {
+        return DB::transaction(function () use ($data, $livewire, $record) {
+            $language = $record === null ? new ContentLanguage : ContentLanguage::query()->lockForUpdate()->findOrFail($record->code);
+            $wasEnabled = $language->enabled;
+            $version = $language->pack_version;
+            $data['pack'] = Arr::dot($data['pack']);
+            foreach ($data['pack'] as $key => $value) {
+                if (preg_match('/^[A-Za-z][A-Za-z0-9_.-]{0,119}$/D', (string) $key) !== 1 || ! is_string($value) || trim($value) === '') {
+                    $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
+                    throw ValidationException::withMessages(["{$path}.pack" => '请填写有效的语言键及文案。']);
+                }
+            }
+
+            $language->fill($data);
+            if ($language->code === ContentCatalog::DEFAULT_LANGUAGE) {
+                $language->enabled = true;
+            }
+            $language->pack_version = $version === null ? 1 : $version + (int) $language->isDirty('pack');
+            $language->save();
+            if (! $wasEnabled && $language->enabled && $language->code !== ContentCatalog::DEFAULT_LANGUAGE && app(ContentAi::class)->configured()) {
+                QueueLanguageTranslations::dispatch($language->code)->afterCommit();
+            }
+
+            return $language;
+        }, 3);
+    }
+
+    public static function getPages(): array
+    {
+        return ['index' => ManageContentLanguages::route('/')];
+    }
+}

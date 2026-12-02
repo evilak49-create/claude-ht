@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Models;
+
+// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Database\Factories\UserFactory;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
+
+#[Fillable(['name', 'email', 'phone', 'password', 'invite_code', 'inviter_id'])]
+#[Hidden(['password', 'remember_token', 'payout_address'])]
+class User extends Authenticatable
+{
+    /** @use HasFactory<UserFactory> */
+    use HasFactory, Notifiable;
+
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'email_verified_at' => 'datetime',
+            'password' => 'hashed',
+            'balance_cents' => 'integer',
+            'first_rental_at' => 'immutable_datetime',
+            'first_investment_at' => 'immutable_datetime',
+        ];
+    }
+
+    public function issueApiToken(): string
+    {
+        $token = bin2hex(random_bytes(32));
+
+        DB::table('member_api_tokens')->insert([
+            'user_id' => $this->getKey(),
+            'digest' => hash('sha256', $token),
+            'expires_at' => now()->addDays(30),
+        ]);
+
+        return $token;
+    }
+
+    public function inviteUrl(): ?string
+    {
+        if (! $this->invite_code) {
+            return null;
+        }
+
+        return rtrim(config('member.frontend_url'), '/').'/?invite='.rawurlencode($this->invite_code);
+    }
+
+    public function maskedPhone(): ?string
+    {
+        return $this->phone ? substr(ltrim($this->phone, '+'), 0, 3).'****'.substr($this->phone, -4) : null;
+    }
+}

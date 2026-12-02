@@ -1,0 +1,121 @@
+# 租赁网 API v1
+
+本地基址为 `http://127.0.0.1:8000/api/v1`。表格中的路径均相对该基址。Filament 后台使用独立的管理员登录 `/admin/login`。
+
+## 联调约定
+
+- 请求发送 `Accept: application/json`。带 JSON 请求体时发送 `Content-Type: application/json`。
+- 会员接口发送 `Authorization: Bearer <access_token>`。令牌由注册或登录接口返回，有效期 30 天。退出撤销本次令牌，修改密码撤销该会员所有令牌。
+- 金额字段使用整数美分，`1250` 表示 `12.50 USD`。USDT、USDC 按支付模块约定以 1:1 记入 USD 钱包。资金明细的负数为支出。
+- 日期时间返回 ISO 8601 UTC。自然日和每日发放时点按 `Asia/Singapore` 判断。投资自选日期为 `YYYY-MM-DD`，首尾两天均计入。
+- 成功响应外层为 `{"data": ...}`。分页列表额外返回 `meta`，包含 `page`、`per_page`、`total` 和 `last_page`。活动团队及客服的游标或分页信息见各模块文档。
+- 内容请求统一传 `language`，默认 `zh-CN`，英文为 `en`。内容对象包含 `text`、`source_text`、`version`、`translation_status`。界面显示 `text`，译文未就绪时继续轮询内容并保留表单输入。
+- 出租申请、购买投资和提交提现需要 `Idempotency-Key`。每次新操作生成独立键，网络异常重试使用原键和原参数。出租与投资的键允许字母、数字、点、下划线、冒号和连字符，长度为 8–100 字符。成功重放返回原始响应及 `Idempotency-Replayed: true`。提现及活动的重试细节见各模块文档。
+
+## 会员与首页
+
+| 方法 | 路径 | 登录 | 输入和成功响应 |
+|---|---|---|---|
+| POST | `/auth/register` | 否 | `phone`、`password`、`password_confirmation` 必填，可传 `invite_code` 和 `name`。201 返回登录凭据及会员。 |
+| POST | `/auth/login` | 否 | `phone`、`password` 必填。200 返回登录凭据及会员。 |
+| POST | `/auth/logout` | 是 | 空请求体。200 返回 `logged_out: true`。 |
+| GET | `/me` | 是 | 200 返回会员对象。 |
+| PUT | `/me/password` | 是 | `current_password`、`password`、`password_confirmation`。200 返回 `logged_out: true`。 |
+| GET | `/home` | 是 | 可传 `language`。200 返回 `balance_cents`、`currency`、`active_rental_count`、`today_income_cents`、`total_income_cents`、`tagline` 内容对象和 `business_date`。 |
+
+注册和登录以带国家码的手机号识别会员，例如 `+6581234567`。手机号按 E.164 样式归一化。邀请链接参数为 `invite`，注册时将该值传入 `invite_code`。登录响应的 `data` 包含 `access_token`、`token_type: "Bearer"`、`expires_in` 和 `member`。会员对象包含 `id`、`name`、`phone`、`avatar_url`（当前可为 null）、`invite_code`、`invite_url`、`balance_cents`、`currency`、`created_at`。
+
+首页收益只统计钱包已入账的出租、投资发放、团队返佣及活动奖励。投资以单次实际入账全额计算。充值和提现退款计入余额及流水。清理缓存由前端清理设备上的站点缓存。
+
+## 出租
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/rentals/projects` | 已开放项目，按后台排序。可传 `language`。 |
+| GET | `/rentals/projects/{project}` | 项目详情及共享租赁条款 `terms`。可传 `language`。 |
+| POST | `/rentals/applications` | 提交前端确认的租金、周期、条款与账号资料。返回 201 及出租记录。 |
+| GET | `/rentals/applications` | 按状态查询会员自己的记录。可传 `status`、`page`、`per_page`、`language`。省略状态查询全部。 |
+| GET | `/rentals/applications/{application}` | 按申请 ID 定位会员自己的单条记录。可传 `language`。 |
+
+项目对象包含 `id`、`name` 内容对象、`icon_url`、`is_open`、`cost_cents`、`daily_cents`、`days`、`total_cents`、`return_percent` 和有序的 `application_fields`。参考成本为 0 时 `return_percent` 为 null。申请字段包含 `key`、`label`、`label_content`、`type`、`required`。支持的 `type` 为 `text`、`textarea`、`password`、`email`、`number`。输入值按字符串提交。
+
+提交示例
+
+```json
+{
+  "project_id": 1,
+  "daily_cents": 500,
+  "days": 30,
+  "terms_version": 2,
+  "terms_accepted": true,
+  "account_data": {"account": "sample"},
+  "language": "zh-CN"
+}
+```
+
+记录包含 `id`、`project_id`、`name`、`icon_url`、`status`、`review_reason`、`cost_cents`、`daily_cents`、`days`、`paid_days`、`received_cents`、`created_at`。状态为 `pending` 待审核、`active` 出租中、`expired` 已到期、`rejected` 审核未通过。审核通过次日新加坡时间 12:00 发放首笔，使用申请时保存的租金和天数。出租申请无需支付参考成本。账号资料由后台审核页查看，会员记录接口省略该字段。
+
+## 投资
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/investments/projects` | 项目列表，含未开放项目。可传 `language`。 |
+| GET | `/investments/projects/{project}` | 项目最新配置。可传 `language`。 |
+| POST | `/investments/orders` | 按会员确认的份数和条件扣钱包余额。201 返回订单和 `balance_cents`。 |
+| GET | `/investments/orders` | 按 `status`、`date_from`、`date_to`、`page`、`per_page`、`language` 筛选。默认新加坡时间今天，指定时间时需同时提供起止日期。 |
+| GET | `/investments/orders/{order}` | 按 ID 读取会员自己的订单。可传 `language`。 |
+
+项目包含 `id`、`name` 内容对象、`icon_url`、`is_open`、`price_cents`（每份投入）、`daily_cents`（每份每日到账）、`days` 和 `total_per_share_cents`。
+
+提交示例
+
+```json
+{
+  "project_id": 1,
+  "price_cents": 10000,
+  "daily_cents": 400,
+  "days": 30,
+  "shares": 3,
+  "language": "zh-CN"
+}
+```
+
+示例订单扣款 300 USD，每日到账 12 USD，周期内共到账 360 USD，已包含本金。记录包含 `id`、`project_id`、`name`、`icon_url`、`status`、`exception_reason`、`price_cents`、`daily_cents`、`shares`、`days`、`paid_days`、`received_cents`、`created_at`。状态为 `active` 收益中、`exception` 异常、`completed` 已完成。进度使用 `paid_days / days`。投资记录按下单时间筛选，发放时间不改变记录所属日期。
+
+## 资金明细
+
+| 方法 | 路径 | 用途 |
+|---|---|---|
+| GET | `/wallet/entries` | 会员流水，由新到旧。可传 `direction=all|income|expense`、`page`、`per_page`。 |
+| GET | `/wallet/entries/{entry}` | 根据提现提交返回的 `wallet_entry_id` 或其他流水标识定位。 |
+
+流水包含 `id`、`type`、`reference`、`amount_cents`、`balance_after_cents`、`currency`、`direction`、`status`、`withdrawal_id`、`activity_kind`、`created_at`。`type` 为 `deposit` 充值、`withdrawal` 提现、`withdrawal_refund` 提现退款、`rental` 出租租金、`investment_purchase` 投资支出、`investment` 投资发放、`commission` 返佣或 `activity_reward` 活动奖励。活动子类型为 `agent_contest`、`golden_egg` 或 `invite_task`。已记账流水的状态为 `posted`，提现支出用 `processing`、`completed` 或 `failed`。失败退款单列正向记录。
+
+## 错误处理
+
+| HTTP 状态 | 客户端处理 |
+|---|---|
+| 401 | 清除当前凭据并打开登录页。 |
+| 404 | 记录不可读取。可能已隐藏、无该记录或属于另一会员。 |
+| 422 | 使用 `errors` 字段定位表单提示，保留输入。 |
+| 409 | 根据 `code` 处理当前状态的冲突。 |
+| 429 | 依据 `Retry-After` 或退避策略稍后重试。 |
+| 503 | 外部服务暂不可用，按对应模块说明重试。 |
+
+通用业务冲突例子
+
+```json
+{
+  "code": "project_quote_changed",
+  "message": "项目条件已更新，请重新确认。",
+  "data": {"price_cents": 10200, "daily_cents": 400, "days": 30, "total_per_share_cents": 12000}
+}
+```
+
+项目报价变化、条款无法读取或变化、项目关闭、余额不足、幂等键冲突涉及 `project_quote_changed`、`terms_unavailable`、`rental_terms_changed`、`project_closed`、`insufficient_balance`、`idempotency_conflict`。报价变化后保留已录入信息或份数，根据新报价让会员再次确认。此类冲突不创建业务记录或扣款。
+
+## 模块文档
+
+- [充值、提现和支付网关](payments.md)
+- [代理争霸、砸金蛋、邀请任务及团队](promotions.md)
+- [语言包、站点文案、帮助中心及 AI 客服](content-support.md)

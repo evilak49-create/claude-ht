@@ -1,0 +1,246 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\AgentContests\Pages\CreateAgentContest;
+use App\Filament\Resources\AgentContests\Pages\EditAgentContest;
+use App\Filament\Resources\InvitationTiers\Pages\CreateInvitationTier;
+use App\Models\Administrator;
+use App\Models\AgentContest;
+use App\Models\InvitationTier;
+use App\Models\PromotionSetting;
+use App\Models\User;
+use App\Services\Promotions;
+use App\Services\Wallet;
+use Filament\Facades\Filament;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class PromotionsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_team_requires_member_login(): void
+    {
+        $this->getJson('/api/v1/team?level=2')->assertUnauthorized();
+    }
+
+    public function test_egg_round_uses_a_fresh_chance_to_award_the_last_cent(): void
+    {
+        $inviter = $this->member('13800001234');
+        $this->withToken($inviter->issueApiToken());
+
+        $this->getJson('/api/v1/activities/golden-egg')->assertOk();
+        DB::table('golden_egg_rounds')->where('user_id', $inviter->id)->update([
+            'progress_cents' => 998,
+            'chances' => 1,
+        ]);
+
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'first-smash'])
+            ->assertOk()->assertJsonPath('data.awarded_cents', 1)
+            ->assertJsonPath('data.credited_cents', 0)
+            ->assertJsonPath('data.round.progress_cents', 999)
+            ->assertJsonPath('data.round.chances', 0);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'no-chance'])
+            ->assertUnprocessable();
+
+        $friend = $this->member('13800001235', $inviter);
+        app(Promotions::class)->registered($friend);
+        app(Promotions::class)->registered($friend);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'last-smash'])
+            ->assertOk()->assertJsonPath('data.completed_round.progress_cents', 1000)
+            ->assertJsonPath('data.credited_cents', 1000)
+            ->assertJsonPath('data.round.chances', 0)
+            ->assertJsonPath('data.round.progress_cents', 0);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'last-smash'])
+            ->assertOk()->assertJsonPath('data.credited_cents', 1000);
+        $this->assertSame(1000, $inviter->refresh()->balance_cents);
+    }
+
+    public function test_invite_tasks_have_independent_tiers_and_do_not_carry_over(): void
+    {
+        $inviter = $this->member('13800001234');
+        $first = $this->member('13800001235', $inviter);
+        $second = $this->member('13800001236', $inviter);
+        $third = $this->member('13800001237', $inviter);
+        $rental = InvitationTier::create(['kind' => 'rental', 'position' => 1, 'target' => 1, 'reward_cents' => 1000]);
+        InvitationTier::create(['kind' => 'rental', 'position' => 2, 'target' => 2, 'reward_cents' => 2000]);
+        InvitationTier::create(['kind' => 'investment', 'position' => 1, 'target' => 2, 'reward_cents' => 1500]);
+        $promotions = app(Promotions::class);
+        $promotions->inviteQualified($first, 'rental');
+        $promotions->inviteQualified($second, 'rental');
+        $promotions->inviteQualified($second, 'investment');
+
+        $this->withToken($inviter->issueApiToken())
+            ->postJson('/api/v1/activities/invite-tasks/rental/claim', ['tier_id' => $rental->id])
+            ->assertOk()->assertJsonPath('data.credited_cents', 1000)
+            ->assertJsonPath('data.tasks.rental.progress', 0)
+            ->assertJsonPath('data.tasks.investment.progress', 1);
+        $promotions->inviteQualified($third, 'rental');
+        $this->getJson('/api/v1/activities/invite-tasks')->assertOk()
+            ->assertJsonPath('data.rental.progress', 1);
+        $this->postJson('/api/v1/activities/invite-tasks/rental/claim', ['tier_id' => $rental->id])
+            ->assertOk()->assertJsonPath('data.credited_cents', 1000);
+        $this->assertSame(1000, $inviter->refresh()->balance_cents);
+    }
+
+    public function test_team_claims_all_levels_without_changing_members_cumulative_commission(): void
+    {
+        $parent = $this->member('13800001234');
+        $child = $this->member('13800001235', $parent);
+        $grandchild = $this->member('13800001236', $child);
+        $greatGrandchild = $this->member('13800001237', $grandchild);
+        PromotionSetting::query()->firstOrFail()->update([
+            'level_one_bps' => 800,
+            'level_two_bps' => 300,
+            'level_three_bps' => 100,
+        ]);
+        $wallet = app(Wallet::class);
+        $promotions = app(Promotions::class);
+        foreach ([$child, $grandchild, $greatGrandchild] as $member) {
+            $entry = $wallet->credit($member->id, 10000, 'rental', 'test');
+            $promotions->accrueCommission($entry);
+            $promotions->accrueCommission($entry);
+        }
+        $this->withToken($parent->issueApiToken())->getJson('/api/v1/team?level=2')
+            ->assertOk()->assertJsonPath('data.total_members', 3)
+            ->assertJsonPath('data.claimable_cents', 1200)
+            ->assertJsonPath('data.members.0.phone', '138****1236')
+            ->assertJsonPath('data.members.0.commission_cents', 300);
+        $this->postJson('/api/v1/team/commission/claim', ['request_id' => 'commission-claim'])
+            ->assertOk()->assertJsonPath('data.credited_cents', 1200)->assertJsonPath('data.claimable_cents', 0);
+        $this->getJson('/api/v1/team?level=2')->assertOk()
+            ->assertJsonPath('data.members.0.commission_cents', 300);
+    }
+
+    public function test_contest_rounds_conserve_prize_cents(): void
+    {
+        $contest = new AgentContest(['prize_cents' => 103]);
+
+        $this->assertSame(103, array_sum($contest->prizes()));
+    }
+
+    public function test_contest_uses_cutoff_rentals_then_freezes_prizes(): void
+    {
+        $this->travelTo(now()->startOfDay());
+        $start = now()->subWeek();
+        $end = now()->addHour();
+        $next = now()->addDay();
+        $contest = AgentContest::create([
+            'number' => '2026-W49',
+            'starts_at' => $start,
+            'ends_at' => $end,
+            'next_starts_at' => $next,
+            'prize_cents' => 100000,
+            'first_filler_phone' => '136****0001',
+            'second_filler_phone' => '136****0002',
+            'third_filler_phone' => '136****0003',
+        ]);
+        $earlyAgent = $this->member('13800001234');
+        $laterAgent = $this->member('13800001235');
+        $noScoreAgent = $this->member('13800001236');
+        $earlyAgent->forceFill(['created_at' => $start->copy()->subYear()])->save();
+        $laterAgent->forceFill(['created_at' => $start->copy()->subMonth()])->save();
+        $earlyFriend = $this->member('13800001237', $earlyAgent);
+        $laterFriend = $this->member('13800001238', $laterAgent);
+        $noScoreFriend = $this->member('13800001239', $noScoreAgent);
+        $projectId = DB::table('rental_projects')->insertGetId([
+            'name' => 'Test rental', 'daily_cents' => 100, 'days' => 5, 'application_fields' => '[]',
+        ]);
+        $rental = [
+            'rental_project_id' => $projectId,
+            'project_name' => 'Test rental',
+            'cost_cents' => 0,
+            'daily_cents' => 100,
+            'days' => 5,
+            'account_data' => '{}',
+            'application_fields' => '[]',
+            'terms_version' => 1,
+            'status' => 'active',
+            'approved_at' => now(),
+            'expires_at' => $next,
+        ];
+        DB::table('rental_applications')->insert([
+            ['user_id' => $earlyFriend->id, ...$rental],
+            ['user_id' => $earlyFriend->id, ...$rental],
+            ['user_id' => $laterFriend->id, ...$rental],
+            ['user_id' => $noScoreFriend->id, ...$rental, 'expires_at' => $end],
+        ]);
+
+        $this->withToken($earlyAgent->issueApiToken())->getJson('/api/v1/activities/agent-contest')->assertOk()
+            ->assertJsonPath('data.status', 'active')->assertJsonPath('data.my_rank.rank', 1)
+            ->assertJsonPath('data.my_rank.activated_count', 1);
+        $this->travelTo($end);
+        $this->getJson('/api/v1/activities/agent-contest')->assertOk()
+            ->assertJsonPath('data.status', 'confirming')->assertJsonPath('data.rankings', []);
+        $this->artisan('promotions:settle-contests')->assertSuccessful();
+        $this->artisan('promotions:settle-contests')->assertSuccessful();
+        $this->getJson("/api/v1/activities/agent-contest/{$contest->id}")->assertOk()
+            ->assertJsonPath('data.rankings.2.phone', '136****0003')
+            ->assertJsonPath('data.rankings.2.prize_cents', 20000)
+            ->assertJsonPath('data.my_rank.claim_status', 'claimable');
+        $this->postJson("/api/v1/activities/agent-contest/{$contest->id}/claim")
+            ->assertOk()->assertJsonPath('data.credited_cents', 50000);
+        $this->postJson("/api/v1/activities/agent-contest/{$contest->id}/claim")
+            ->assertOk()->assertJsonPath('data.credited_cents', 50000);
+        $this->assertSame(50000, $earlyAgent->refresh()->balance_cents);
+        $this->travelTo($next);
+        $this->withToken($laterAgent->issueApiToken())->getJson("/api/v1/activities/agent-contest/{$contest->id}")
+            ->assertOk()->assertJsonPath('data.my_rank.claim_status', 'expired');
+        $this->postJson("/api/v1/activities/agent-contest/{$contest->id}/claim")->assertUnprocessable();
+    }
+
+    public function test_filament_can_open_promotion_management_pages(): void
+    {
+        $admin = Administrator::query()->create([
+            'name' => 'Promotion Operator',
+            'email' => 'promotions@example.test',
+            'password' => 'unused-password',
+        ]);
+        $this->actingAs($admin, 'admin');
+        foreach (['agent-contests', 'agent-contests/create', 'promotion-settings', 'invitation-tiers', 'invitation-tiers/create'] as $path) {
+            $this->get("/admin/{$path}")->assertOk();
+        }
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(CreateInvitationTier::class)->fillForm([
+            'kind' => 'rental',
+            'target' => 3,
+            'reward_cents' => 1000,
+        ])->call('create')->assertHasNoFormErrors();
+        $this->assertDatabaseHas('invitation_tiers', [
+            'kind' => 'rental',
+            'position' => 1,
+            'target' => 3,
+            'reward_cents' => 1000,
+        ]);
+        Livewire::test(CreateAgentContest::class)->fillForm([
+            'number' => '2026-W50',
+            'starts_at' => now()->addDay()->format('Y-m-d H:i:s'),
+            'ends_at' => now()->addDays(7)->format('Y-m-d H:i:s'),
+            'next_starts_at' => now()->addDays(8)->format('Y-m-d H:i:s'),
+            'prize_cents' => 100000,
+            'first_filler_phone' => '136****0001',
+            'second_filler_phone' => '136****0002',
+            'third_filler_phone' => '136****0003',
+        ])->call('create')->assertHasNoFormErrors();
+        $contest = AgentContest::query()->where('number', '2026-W50')->firstOrFail();
+        $this->assertSame(100000, $contest->prize_cents);
+        $this->get("/admin/agent-contests/{$contest->id}")->assertOk();
+        Livewire::test(EditAgentContest::class, ['record' => $contest->id])->fillForm([
+            'prize_cents' => 200000,
+        ])->call('save')->assertHasNoFormErrors();
+        $this->assertSame(200000, $contest->refresh()->prize_cents);
+    }
+
+    private function member(string $phone, ?User $inviter = null): User
+    {
+        return User::factory()->create([
+            'phone' => $phone,
+            'inviter_id' => $inviter?->id,
+            'invite_code' => $phone,
+        ]);
+    }
+}

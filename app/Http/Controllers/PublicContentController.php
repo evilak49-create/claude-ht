@@ -1,0 +1,126 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\ContentLanguage;
+use App\Models\HelpArticle;
+use App\Services\ContentCatalog;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+
+class PublicContentController extends Controller
+{
+    public function __construct(private readonly ContentCatalog $catalog) {}
+
+    public function languages(): JsonResponse
+    {
+        return response()->json(['data' => [
+            'default' => ContentCatalog::DEFAULT_LANGUAGE,
+            'languages' => $this->catalog->languages()->map(fn (ContentLanguage $language) => [
+                'code' => $language->code,
+                'label' => $language->label,
+                'pack_url' => route('content.language-pack', ['code' => $language->code]),
+                'pack_version' => $language->pack_version,
+            ]),
+        ]]);
+    }
+
+    public function pack(string $code): JsonResponse
+    {
+        $language = ContentLanguage::query()->where('enabled', true)->findOrFail($code);
+
+        return response()->json(['data' => [
+            'code' => $language->code,
+            'version' => $language->pack_version,
+            'messages' => (object) $language->pack,
+        ]]);
+    }
+
+    public function content(Request $request): JsonResponse
+    {
+        $language = $this->language($request);
+        $keys = array_fill_keys([...ContentCatalog::SITE_KEYS, ...ContentCatalog::SETTINGS], null);
+        $keys['home.tagline'] = ContentCatalog::DEFAULT_TAGLINE;
+        $content = ['language' => $language];
+        foreach ($this->catalog->texts($keys, $language) as $key => $text) {
+            Arr::set($content, $key, $text);
+        }
+
+        return response()->json(['data' => $content]);
+    }
+
+    public function versions(Request $request): JsonResponse
+    {
+        $language = $this->language($request);
+        $params = $request->validate(['keys' => ['sometimes', 'array', 'max:50'], 'keys.*' => ['string', 'max:180']]);
+        $keys = collect([...ContentCatalog::SITE_KEYS, ...ContentCatalog::SETTINGS]);
+
+        if (isset($params['keys'])) {
+            $requestedHelpSlugs = collect($params['keys'])->filter(fn (string $key) => preg_match('/^help\.([a-z0-9-]+)\.(title|body)$/D', $key))
+                ->map(fn (string $key) => explode('.', $key)[1]);
+            $publicHelp = $this->published()->whereIn('slug', $requestedHelpSlugs)->pluck('slug');
+            $keys = $keys->merge($publicHelp->flatMap(fn (string $slug) => ["help.{$slug}.title", "help.{$slug}.body"]))
+                ->intersect($params['keys']);
+        }
+
+        $texts = $this->catalog->texts(array_fill_keys($keys->all(), null), $language);
+        $versions = array_map(fn (array $text) => Arr::only($text, ['version', 'translation_status']), $texts);
+
+        return response()->json(['data' => ['language' => $language, 'versions' => (object) $versions]]);
+    }
+
+    public function articles(Request $request): JsonResponse
+    {
+        $language = $this->language($request);
+        $articles = $this->published()->orderBy('sort_order')->orderBy('id')->get();
+        $titles = $this->catalog->texts($articles->mapWithKeys(fn (HelpArticle $article) => [$article->contentKey('title') => $article->title])->all(), $language);
+
+        return response()->json(['data' => $articles->map(fn (HelpArticle $article) => $this->summarize($article, $titles[$article->contentKey('title')]))]);
+    }
+
+    public function article(Request $request, string $slug): JsonResponse
+    {
+        $language = $this->language($request);
+        $article = $this->published()->where('slug', $slug)->firstOrFail();
+
+        return response()->json(['data' => $this->detail($article, $language)]);
+    }
+
+    public function payoutAddress(Request $request): JsonResponse
+    {
+        $language = $this->language($request);
+        $slug = $this->catalog->text('help.payout_slug', ContentCatalog::DEFAULT_LANGUAGE)['text'];
+        $article = $this->published()->where('slug', $slug)->firstOrFail();
+
+        return response()->json(['data' => $this->detail($article, $language)]);
+    }
+
+    private function language(Request $request): string
+    {
+        $params = $request->validate(['language' => ['sometimes', 'string', 'max:16']]);
+
+        return $this->catalog->language($params['language'] ?? null);
+    }
+
+    private function published(): Builder
+    {
+        return HelpArticle::query()->where('published', true);
+    }
+
+    private function summarize(HelpArticle $article, array $title): array
+    {
+        return ['id' => $article->id, 'slug' => $article->slug, 'sort_order' => $article->sort_order, 'title' => $title];
+    }
+
+    private function detail(HelpArticle $article, string $language): array
+    {
+        $texts = $this->catalog->texts([
+            $article->contentKey('title') => $article->title,
+            $article->contentKey('body') => $article->body,
+        ], $language);
+
+        return $this->summarize($article, $texts[$article->contentKey('title')]) + ['body' => $texts[$article->contentKey('body')]];
+    }
+}

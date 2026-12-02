@@ -1,0 +1,147 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\User;
+use App\Services\Promotions;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
+
+class MemberAccountController extends Controller
+{
+    private const PHONE_RULE = 'regex:/^\+[1-9][0-9]{6,14}$/D';
+
+    public function register(Request $request): JsonResponse
+    {
+        $this->normalizePhone($request);
+        $data = $request->validate([
+            'phone' => ['required', self::PHONE_RULE, Rule::unique('users', 'phone')],
+            'name' => ['nullable', 'string', 'max:80'],
+            'password' => ['required', 'string', 'min:8', 'confirmed', $this->validatePasswordBytes(...)],
+            'invite_code' => ['nullable', 'string', 'max:24', Rule::exists('users', 'invite_code')],
+        ]);
+
+        try {
+            return DB::transaction(function () use ($data): JsonResponse {
+                $inviter = isset($data['invite_code'])
+                    ? User::query()->where('invite_code', $data['invite_code'])->lockForUpdate()->firstOrFail()
+                    : null;
+                $member = User::query()->create([
+                    'phone' => $data['phone'],
+                    'name' => $data['name'] ?? $data['phone'],
+                    'password' => $data['password'],
+                    'invite_code' => strtoupper(Str::random(16)),
+                    'inviter_id' => $inviter?->id,
+                ]);
+
+                if ($inviter) {
+                    app(Promotions::class)->registered($member);
+                }
+
+                return $this->session($member->refresh(), 201);
+            }, 3);
+        } catch (UniqueConstraintViolationException $exception) {
+            if (User::query()->where('phone', $data['phone'])->exists()) {
+                throw ValidationException::withMessages(['phone' => '此手机号已注册。']);
+            }
+            throw $exception;
+        }
+    }
+
+    public function login(Request $request): JsonResponse
+    {
+        $this->normalizePhone($request);
+        $data = $request->validate([
+            'phone' => ['required', self::PHONE_RULE],
+            'password' => ['required', 'string', $this->validatePasswordBytes(...)],
+        ]);
+
+        return DB::transaction(function () use ($data): JsonResponse {
+            $member = User::query()->where('phone', $data['phone'])->lockForUpdate()->first();
+            $valid = Hash::check($data['password'], $member?->password ?? '$2y$12$zDBBoRA0h84EXX5hu41QJOViCSlWZ1bRzqO4Jh9nOd6z/1M69rFmK');
+            if (! $member || ! $valid) {
+                throw ValidationException::withMessages(['phone' => '手机号码或密码有误。']);
+            }
+
+            return $this->session($member);
+        }, 3);
+    }
+
+    public function profile(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->member($request->user())]);
+    }
+
+    public function logout(Request $request): JsonResponse
+    {
+        DB::table('member_api_tokens')->where('digest', hash('sha256', $request->bearerToken()))->delete();
+
+        return response()->json(['data' => ['logged_out' => true]]);
+    }
+
+    public function password(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string', $this->validatePasswordBytes(...)],
+            'password' => ['required', 'string', 'min:8', 'confirmed', $this->validatePasswordBytes(...)],
+        ]);
+
+        DB::transaction(function () use ($request, $data): void {
+            $member = User::query()->lockForUpdate()->findOrFail($request->user()->id);
+            if (! Hash::check($data['current_password'], $member->password)) {
+                throw ValidationException::withMessages(['current_password' => '当前密码不正确。']);
+            }
+
+            $member->update(['password' => $data['password']]);
+            DB::table('member_api_tokens')->where('user_id', $member->id)->delete();
+        }, 3);
+
+        return response()->json(['data' => ['logged_out' => true]]);
+    }
+
+    private function normalizePhone(Request $request): void
+    {
+        if (is_string($request->input('phone'))) {
+            $phone = preg_replace('/[\s()-]/', '', $request->input('phone'));
+            $request->merge(['phone' => str_starts_with($phone, '+') ? $phone : '+'.$phone]);
+        }
+    }
+
+    private function validatePasswordBytes(string $attribute, mixed $value, callable $fail): void
+    {
+        if (is_string($value) && (strlen($value) > 72 || str_contains($value, "\0"))) {
+            $fail('密码最多支持 72 字节，且不能包含空字符。');
+        }
+    }
+
+    private function session(User $member, int $status = 200): JsonResponse
+    {
+        return response()->json(['data' => [
+            'access_token' => $member->issueApiToken(),
+            'token_type' => 'Bearer',
+            'expires_in' => 30 * 86400,
+            'member' => $this->member($member),
+        ]], $status)->header('Cache-Control', 'no-store');
+    }
+
+    private function member(User $member): array
+    {
+        return [
+            'id' => $member->id,
+            'name' => $member->name,
+            'phone' => $member->phone,
+            'avatar_url' => null,
+            'invite_code' => $member->invite_code,
+            'invite_url' => $member->inviteUrl(),
+            'balance_cents' => $member->balance_cents,
+            'currency' => 'USD',
+            'created_at' => $member->created_at->toISOString(),
+        ];
+    }
+}
