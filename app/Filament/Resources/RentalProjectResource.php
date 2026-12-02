@@ -38,6 +38,7 @@ class RentalProjectResource extends Resource
             TextInput::make('days')->label('发放天数')->integer()->minValue(1)->maxValue(3650)->required(),
             TextInput::make('sort_order')->label('排序')->integer()->minValue(0)->maxValue(1000000)->default(0)->required(),
             Toggle::make('is_open')->label('开放申请')->default(false),
+            Toggle::make('show_on_home')->label('关闭申请时在首页展示')->default(false),
             Repeater::make('application_fields')->label('申请字段')->defaultItems(0)->maxItems(50)->columns(4)->columnSpanFull()
                 ->helperText('拖动调整顺序。字段标识仅允许小写字母、数字及下划线。')
                 ->schema([
@@ -60,6 +61,7 @@ class RentalProjectResource extends Resource
             TextColumn::make('days')->label('周期'),
             TextColumn::make('sort_order')->label('排序')->sortable(),
             IconColumn::make('is_open')->label('开放')->boolean(),
+            IconColumn::make('show_on_home')->label('首页预览')->boolean(),
         ])->defaultSort('sort_order')->recordActions([
             EditAction::make()->using(function (RentalProject $record, array $data): RentalProject {
                 $record->update($data);

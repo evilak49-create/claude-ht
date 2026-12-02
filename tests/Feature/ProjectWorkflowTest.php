@@ -22,6 +22,36 @@ class ProjectWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_home_previews_only_featured_closed_projects_without_member_credentials(): void
+    {
+        $attributes = ['cost_cents' => 1000, 'daily_cents' => 100, 'days' => 5, 'application_fields' => [
+            ['key' => 'account', 'label' => '账户', 'type' => 'text', 'required' => true],
+        ]];
+        $preview = RentalProject::query()->create($attributes + [
+            'name' => '演示预览', 'is_open' => false, 'show_on_home' => true, 'sort_order' => 30,
+        ]);
+        RentalProject::query()->create($attributes + ['name' => '未公开项目', 'is_open' => false]);
+        $open = RentalProject::query()->create($attributes + ['name' => '开放项目', 'is_open' => true, 'show_on_home' => true]);
+
+        $this->getJson('/api/v1/rentals/showcase')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $preview->id)
+            ->assertJsonPath('data.0.is_open', false)
+            ->assertJsonMissingPath('data.0.application_fields');
+        $this->getJson('/api/v1/rentals/projects')->assertUnauthorized();
+
+        $member = User::factory()->create();
+        $this->withToken($member->issueApiToken())->getJson('/api/v1/rentals/projects')
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $open->id);
+
+        $this->withHeader('Idempotency-Key', 'closed-preview-application')
+            ->postJson('/api/v1/rentals/applications', [
+                'project_id' => $preview->id, 'daily_cents' => 100, 'days' => 5, 'terms_version' => 1,
+                'terms_accepted' => true, 'account_data' => ['account' => 'test'],
+            ])->assertConflict()->assertJsonPath('code', 'project_closed');
+        $this->assertDatabaseCount('rental_applications', 0);
+    }
+
     public function test_rental_review_and_settlement_keep_the_application_snapshot(): void
     {
         $this->travelTo(now()->parse('2026-12-02T01:00:00Z'));

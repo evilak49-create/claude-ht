@@ -10,6 +10,7 @@ Route::prefix('v1')->group(function (): void {
     Route::post('auth/login', [MemberAccountController::class, 'login'])->middleware('throttle:10,1');
 
     require __DIR__.'/content-public.php';
+    Route::get('rentals/showcase', [MemberProjectsController::class, 'rentalShowcase'])->middleware('throttle:120,1');
     require __DIR__.'/payment-callbacks.php';
 
     Route::middleware(['member', 'throttle:120,1'])->group(function (): void {

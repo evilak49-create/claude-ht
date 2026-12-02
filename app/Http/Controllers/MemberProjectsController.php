@@ -18,6 +18,20 @@ class MemberProjectsController extends Controller
 {
     public function __construct(private readonly ContentCatalog $content) {}
 
+    public function rentalShowcase(Request $request): JsonResponse
+    {
+        $projects = RentalProject::query()
+            ->where('is_open', false)
+            ->where('show_on_home', true)
+            ->orderBy('sort_order')
+            ->orderBy('id')
+            ->get();
+        $names = $projects->mapWithKeys(fn (RentalProject $project) => ["rental_projects.{$project->id}.name" => $project->name]);
+        $texts = $this->content->texts($names->all(), $this->language($request));
+
+        return response()->json(['data' => $projects->map(fn (RentalProject $project) => $this->projectSummary($project, $texts))]);
+    }
+
     public function rentalProjects(Request $request): JsonResponse
     {
         $projects = RentalProject::query()->where('is_open', true)->orderBy('sort_order')->orderBy('id')->get();
@@ -146,16 +160,23 @@ class MemberProjectsController extends Controller
         return $this->content->texts($fallbacks, $language);
     }
 
+    private function projectSummary(RentalProject|InvestmentProject $project, array $texts): array
+    {
+        return [
+            'id' => $project->id,
+            'name' => $texts[$project->getTable().'.'.$project->id.'.name'],
+            'icon_url' => $project->icon_url,
+            'is_open' => $project->is_open,
+            ...$project->quote(),
+        ];
+    }
+
     private function project(RentalProject|InvestmentProject $project, array $texts): array
     {
         $prefix = $project->getTable().'.'.$project->id;
 
         return [
-            'id' => $project->id,
-            'name' => $texts[$prefix.'.name'],
-            'icon_url' => $project->icon_url,
-            'is_open' => $project->is_open,
-            ...$project->quote(),
+            ...$this->projectSummary($project, $texts),
             ...($project instanceof RentalProject ? ['application_fields' => array_map(function (array $field) use ($texts, $prefix): array {
                 $label = $texts[$prefix.'.fields.'.$field['key']];
                 $field['label'] = $label['text'];

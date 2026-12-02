@@ -16,6 +16,7 @@ class RentalProject extends Model
             'days' => 'integer',
             'application_fields' => 'array',
             'is_open' => 'boolean',
+            'show_on_home' => 'boolean',
         ];
     }
 
