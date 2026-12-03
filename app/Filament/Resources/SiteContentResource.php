@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Forms\PublicImageUpload;
 use App\Filament\Resources\SiteContentResource\Pages\ManageSiteContent;
 use App\Models\ContentSource;
 use App\Models\HelpArticle;
@@ -49,8 +50,7 @@ class SiteContentResource extends Resource
         return $schema->components(fn (ContentSource $record) => match ($record->key) {
             'help.payout_slug' => [Select::make('source_text')->label(self::LABELS[$record->key])->required()
                 ->options(fn () => HelpArticle::query()->where('published', true)->orderBy('sort_order')->pluck('title', 'slug'))],
-            'support.avatar_url' => [TextInput::make('source_text')->label(self::LABELS[$record->key])->required()->maxLength(2048)
-                ->regex('~^(https://[^\s]+|/(?!/)[^\s]+)$~D')->helperText('填写 HTTPS 图片地址或以 / 开头的站内图片路径。')],
+            'support.avatar_url' => [PublicImageUpload::make('source_text')->label(self::LABELS[$record->key])->directory('images/support')->required()],
             'home.tagline', 'support.name' => [TextInput::make('source_text')->label(self::LABELS[$record->key])->maxLength(255)
                 ->required($record->key !== 'home.tagline')
                 ->helperText($record->key === 'home.tagline' ? '留空时显示「按月签约，按天结算租金」。' : null)],

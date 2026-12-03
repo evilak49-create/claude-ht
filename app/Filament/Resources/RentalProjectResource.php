@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Forms\PublicImageUpload;
 use App\Filament\Resources\RentalProjectResource\Pages\ManageRentalProjects;
 use App\Models\RentalProject;
 use App\Services\ContentCatalog;
@@ -32,7 +33,7 @@ class RentalProjectResource extends Resource
     {
         return $schema->components([
             TextInput::make('name')->label('项目名称（简体中文）')->required()->maxLength(255),
-            TextInput::make('icon_url')->label('图标 URL')->url()->maxLength(2048),
+            PublicImageUpload::make('icon_url')->label('项目图标')->directory('images/rental-projects'),
             TextInput::make('cost_cents')->label('账号参考成本（USD 分）')->integer()->minValue(0)->maxValue(100000000000)->default(0)->required(),
             TextInput::make('daily_cents')->label('每日租金（USD 分）')->integer()->minValue(1)->maxValue(100000000000)->required(),
             TextInput::make('days')->label('发放天数')->integer()->minValue(1)->maxValue(3650)->required(),

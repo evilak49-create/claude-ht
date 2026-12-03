@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Forms\PublicImageUpload;
 use App\Filament\Resources\InvestmentProjectResource\Pages\ManageInvestmentProjects;
 use App\Models\InvestmentProject;
 use App\Services\ContentCatalog;
@@ -30,7 +31,7 @@ class InvestmentProjectResource extends Resource
     {
         return $schema->components([
             TextInput::make('name')->label('项目名称（简体中文）')->required()->maxLength(255),
-            TextInput::make('icon_url')->label('图标 URL')->url()->maxLength(2048),
+            PublicImageUpload::make('icon_url')->label('项目图标')->directory('images/investment-projects'),
             TextInput::make('price_cents')->label('每份投入（USD 分）')->integer()->minValue(1)->maxValue(100000000000)->required(),
             TextInput::make('daily_cents')->label('每份每日到账（USD 分）')->integer()->minValue(1)->maxValue(100000000000)->required(),
             TextInput::make('days')->label('发放天数')->integer()->minValue(1)->maxValue(3650)->required(),
