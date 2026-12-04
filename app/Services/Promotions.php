@@ -138,9 +138,12 @@ class Promotions
 
     public function tasks(User $user): array
     {
+        $tierCounts = InvitationTier::query()->selectRaw('kind, COUNT(*) AS total')->groupBy('kind')->pluck('total', 'kind');
+
         return [
-            'rental' => $this->task($user, 'rental'),
-            'investment' => $this->task($user, 'investment'),
+            'rental' => [...$this->task($user, 'rental'), 'total_tiers' => (int) ($tierCounts['rental'] ?? 0)],
+            'investment' => [...$this->task($user, 'investment'), 'total_tiers' => (int) ($tierCounts['investment'] ?? 0)],
+            'invite_url' => $user->inviteUrl(),
         ];
     }
 

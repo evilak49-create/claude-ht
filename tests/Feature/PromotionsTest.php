@@ -77,10 +77,14 @@ class PromotionsTest extends TestCase
             ->postJson('/api/v1/activities/invite-tasks/rental/claim', ['tier_id' => $rental->id])
             ->assertOk()->assertJsonPath('data.credited_cents', 1000)
             ->assertJsonPath('data.tasks.rental.progress', 0)
-            ->assertJsonPath('data.tasks.investment.progress', 1);
+            ->assertJsonPath('data.tasks.rental.total_tiers', 2)
+            ->assertJsonPath('data.tasks.investment.progress', 1)
+            ->assertJsonPath('data.tasks.investment.total_tiers', 1);
         $promotions->inviteQualified($third, 'rental');
         $this->getJson('/api/v1/activities/invite-tasks')->assertOk()
-            ->assertJsonPath('data.rental.progress', 1);
+            ->assertJsonPath('data.rental.progress', 1)
+            ->assertJsonPath('data.rental.total_tiers', 2)
+            ->assertJsonPath('data.invite_url', $inviter->inviteUrl());
         $this->postJson('/api/v1/activities/invite-tasks/rental/claim', ['tier_id' => $rental->id])
             ->assertOk()->assertJsonPath('data.credited_cents', 1000);
         $this->assertSame(1000, $inviter->refresh()->balance_cents);
