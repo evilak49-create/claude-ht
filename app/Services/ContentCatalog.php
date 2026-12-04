@@ -106,7 +106,7 @@ class ContentCatalog
 
     public function queueTranslation(ContentSource $source, string $language): bool
     {
-        if ($language === self::DEFAULT_LANGUAGE || $source->source_text === '' || in_array($source->key, self::SETTINGS, true)) {
+        if ($language === self::DEFAULT_LANGUAGE || $source->source_text === '' || in_array($source->key, self::SETTINGS, true) || str_starts_with($source->key, FrontendCopy::PACK_PREFIX)) {
             return false;
         }
 

@@ -23,7 +23,7 @@ class HelpArticleResource extends Resource
 {
     protected static ?string $model = HelpArticle::class;
 
-    protected static string|UnitEnum|null $navigationGroup = '内容与客服';
+    protected static string|UnitEnum|null $navigationGroup = '内容管理';
 
     protected static ?string $modelLabel = '帮助文章';
 
@@ -64,7 +64,7 @@ class HelpArticleResource extends Resource
             $article->fill($data);
             if ($payoutArticle->source_text === $article->slug && ! $article->published) {
                 $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
-                throw ValidationException::withMessages(["{$path}.published" => '请先在站点文案中更换收款地址帮助文章。']);
+                throw ValidationException::withMessages(["{$path}.published" => '请先在文案管理中更换收款地址帮助文章。']);
             }
             $article->save();
 

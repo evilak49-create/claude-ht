@@ -152,7 +152,50 @@ class ContentSupportTest extends TestCase
                 'home' => 'Start', 'account.changePassword' => 'Update password',
             ])])
             ->assertHasNoActionErrors();
-        $this->getJson('/api/v1/languages/en/pack')->assertJsonPath('data.messages.home', 'Start')->assertJsonPath('data.version', 2)
+        $this->getJson('/api/v1/languages/en/pack')->assertOk()->assertJsonPath('data.messages.home', 'Start')->assertJsonPath('data.version', $english->pack_version + 1)
             ->assertJson(['data' => ['messages' => ['account.changePassword' => 'Update password']]]);
     }
+
+    public function test_copy_management_edits_both_interface_languages_and_project_fields(): void
+    {
+        $administrator = Administrator::query()->create([
+            'name' => 'Copy Editor', 'email' => 'copy-editor@example.com', 'password' => 'test-admin-password',
+        ]);
+        $this->actingAs($administrator, 'admin');
+        $this->get('/admin/site-contents')->assertOk()->assertSee('文案管理');
+
+        $copy = ContentSource::findOrFail('pack.rental.agreeToTerms');
+        Livewire::test(ManageSiteContent::class)
+            ->callAction(TestAction::make('edit')->table($copy), [
+                'source_text' => '我同意条款', 'translations' => ['en' => 'I agree to the terms'],
+            ])->assertHasNoActionErrors();
+
+        $this->getJson('/api/v1/languages/zh-CN/pack')->assertOk()
+            ->assertJson(['data' => ['messages' => ['rental.agreeToTerms' => '我同意条款']]]);
+        $this->getJson('/api/v1/languages/en/pack')->assertOk()
+            ->assertJson(['data' => ['messages' => ['rental.agreeToTerms' => 'I agree to the terms']]]);
+
+        $article = HelpArticle::query()->where('slug', 'rental')->firstOrFail();
+        Livewire::test(ManageSiteContent::class)
+            ->callAction(TestAction::make('edit')->table(ContentSource::findOrFail($article->contentKey('title'))), [
+                'source_text' => '出租操作指南', 'translations' => ['en' => 'Rental guide'],
+            ])->assertHasNoActionErrors();
+        $this->assertSame('出租操作指南', $article->refresh()->title);
+        $this->getJson('/api/v1/help/articles/rental?language=en')->assertOk()->assertJsonPath('data.title.text', 'Rental guide');
+
+        $project = \App\Models\RentalProject::query()->create([
+            'name' => '账号项目', 'cost_cents' => 1000, 'daily_cents' => 100, 'days' => 7,
+            'application_fields' => [['key' => 'account', 'label' => '账号', 'type' => 'text', 'required' => true]],
+        ]);
+        \App\Filament\Resources\RentalProjectResource::publish($project);
+        $field = ContentSource::findOrFail("rental_projects.{$project->id}.fields.account");
+        Livewire::test(ManageSiteContent::class)
+            ->callAction(TestAction::make('edit')->table($field), [
+                'source_text' => '游戏平台账号', 'translations' => ['en' => 'Game platform account'],
+            ])->assertHasNoActionErrors();
+        $this->assertSame('游戏平台账号', $project->refresh()->application_fields[0]['label']);
+        $this->withToken(User::factory()->create()->issueApiToken())->getJson("/api/v1/rentals/projects/{$project->id}?language=en")
+            ->assertOk()->assertJsonPath('data.application_fields.0.label', 'Game platform account');
+    }
+
 }

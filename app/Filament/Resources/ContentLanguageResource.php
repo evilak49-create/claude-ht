@@ -7,6 +7,7 @@ use App\Jobs\QueueLanguageTranslations;
 use App\Models\ContentLanguage;
 use App\Services\ContentAi;
 use App\Services\ContentCatalog;
+use App\Services\FrontendCopy;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\TextInput;
@@ -25,7 +26,7 @@ class ContentLanguageResource extends Resource
 {
     protected static ?string $model = ContentLanguage::class;
 
-    protected static string|UnitEnum|null $navigationGroup = '内容与客服';
+    protected static string|UnitEnum|null $navigationGroup = '内容管理';
 
     protected static ?string $modelLabel = '语言包';
 
@@ -80,6 +81,7 @@ class ContentLanguageResource extends Resource
             }
             $language->pack_version = $version === null ? 1 : $version + (int) $language->isDirty('pack');
             $language->save();
+            app(FrontendCopy::class)->syncPackIndex($language);
             if (! $wasEnabled && $language->enabled && $language->code !== ContentCatalog::DEFAULT_LANGUAGE && app(ContentAi::class)->configured()) {
                 QueueLanguageTranslations::dispatch($language->code)->afterCommit();
             }

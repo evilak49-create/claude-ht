@@ -1,0 +1,1178 @@
+{
+  "account.aboutUs": [
+    "关于我们",
+    "About us"
+  ],
+  "account.accountAndSupport": [
+    "账户与支持",
+    "Account and support"
+  ],
+  "account.accountOverview": [
+    "账户概览",
+    "Account overview"
+  ],
+  "account.cacheCleared": [
+    "缓存已清理",
+    "Cache cleared"
+  ],
+  "account.cancel": [
+    "取消",
+    "Cancel"
+  ],
+  "account.changePassword": [
+    "修改密码",
+    "Change password"
+  ],
+  "account.clearCache": [
+    "清理缓存",
+    "Clear cache"
+  ],
+  "account.confirmNewPassword": [
+    "确认新密码",
+    "Confirm new password"
+  ],
+  "account.confirmPassword": [
+    "确认密码",
+    "Confirm password"
+  ],
+  "account.confirmSignOut": [
+    "确认退出",
+    "Sign out"
+  ],
+  "account.copyInvite": [
+    "复制邀请",
+    "Copy invite"
+  ],
+  "account.copyInviteLink": [
+    "复制邀请链接",
+    "Copy invite link"
+  ],
+  "account.couldNotClearCacheTryAgain": [
+    "清理失败，请重试",
+    "Could not clear cache. Try again."
+  ],
+  "account.couldNotSaveTryAgain": [
+    "保存失败，请重试",
+    "Could not save. Try again."
+  ],
+  "account.createAnAccount": [
+    "注册新账号",
+    "Create an account"
+  ],
+  "account.createYourRenthubAccount": [
+    "注册租赁网",
+    "Create your RentHub account"
+  ],
+  "account.currentPassword": [
+    "当前密码",
+    "Current password"
+  ],
+  "account.fundsAndRecords": [
+    "资金与记录",
+    "Funds and records"
+  ],
+  "account.incorrectCurrentPassword": [
+    "当前密码不正确",
+    "Incorrect current password"
+  ],
+  "account.inviteCodeOptional": [
+    "邀请码（选填）",
+    "Invite code (optional)"
+  ],
+  "account.inviteLinkCopied": [
+    "邀请链接已复制",
+    "Invite link copied"
+  ],
+  "account.memberAccount": [
+    "会员账号",
+    "Member account"
+  ],
+  "account.newPassword": [
+    "新密码",
+    "New password"
+  ],
+  "account.options.investmentRecords": [
+    "投资记录",
+    "Investment records"
+  ],
+  "account.options.ledger": [
+    "资金明细",
+    "Balance history"
+  ],
+  "account.options.payoutAccount": [
+    "收款账户",
+    "Payout account"
+  ],
+  "account.options.rentalRecords": [
+    "出租记录",
+    "Rental records"
+  ],
+  "account.password": [
+    "密码",
+    "Password"
+  ],
+  "account.passwordUpdatedSignInAgain": [
+    "密码已修改，请重新登录",
+    "Password updated. Sign in again."
+  ],
+  "account.phoneNumberWithCountryCode": [
+    "手机号（含区号）",
+    "Phone number with country code"
+  ],
+  "account.register": [
+    "注册",
+    "Register"
+  ],
+  "account.renthubGivesMembersAnOverviewOfAccountRentals": [
+    "租赁网为会员提供账号出租、投资和收益明细。出租项目按月签约，审核通过后按天结算租金。",
+    "RentHub gives members an overview of account rentals, investments and earnings. Rental projects use monthly contracts with daily payouts after approval."
+  ],
+  "account.save": [
+    "保存",
+    "Save"
+  ],
+  "account.securityCenter": [
+    "安全中心",
+    "Security center"
+  ],
+  "account.signIn": [
+    "登录",
+    "Sign in"
+  ],
+  "account.signInFailedTryAgain": [
+    "登录失败，请重试",
+    "Sign-in failed. Try again."
+  ],
+  "account.signInToAnExistingAccount": [
+    "已有账号，去登录",
+    "Sign in to an existing account"
+  ],
+  "account.signInToRenthub": [
+    "登录租赁网",
+    "Sign in to RentHub"
+  ],
+  "account.signOut": [
+    "退出账号",
+    "Sign out"
+  ],
+  "account.signOutOfThisAccount": [
+    "确定要退出当前账号吗？",
+    "Sign out of this account?"
+  ],
+  "account.theNewPasswordsDoNotMatch": [
+    "两次输入的新密码不一致",
+    "The new passwords do not match"
+  ],
+  "account.useAtLeastEightCharacters": [
+    "新密码至少需要 8 位",
+    "Use at least eight characters"
+  ],
+  "agents": [
+    "代理争霸",
+    "Agent rankings"
+  ],
+  "api.contestCannotBeClaimed": [
+    "当前无法领取比赛奖金。",
+    "This contest prize cannot be claimed."
+  ],
+  "api.depositAddressUnavailable": [
+    "充值地址暂时无法获取，请重试。",
+    "The deposit address is temporarily unavailable. Try again."
+  ],
+  "api.incorrectCurrentPassword": [
+    "当前密码不正确。",
+    "The current password is incorrect."
+  ],
+  "api.insufficientBalance": [
+    "可用余额不足。",
+    "Insufficient available balance."
+  ],
+  "api.invalidBep20Address": [
+    "请输入有效的 BEP20 地址。",
+    "Enter a valid BEP20 address."
+  ],
+  "api.invalidCredentials": [
+    "手机号码或密码有误。",
+    "The phone number or password is incorrect."
+  ],
+  "api.investmentOrderLimit": [
+    "总金额超过单笔订单支持的范围。",
+    "The total exceeds the limit for a single order."
+  ],
+  "api.languageUnavailable": [
+    "该语言尚未启用。",
+    "This language is unavailable."
+  ],
+  "api.noCommission": [
+    "暂无可领取返佣。",
+    "There is no commission to claim."
+  ],
+  "api.noEggChances": [
+    "暂无砸蛋机会。",
+    "No golden egg chances remain."
+  ],
+  "api.passwordFormat": [
+    "密码最多支持 72 字节，且不能包含空字符。",
+    "The password must be at most 72 bytes and cannot contain a null character."
+  ],
+  "api.payoutAddressRequired": [
+    "请先绑定 BEP20 收款地址。",
+    "Add a BEP20 payout address first."
+  ],
+  "api.phoneTaken": [
+    "此手机号已注册。",
+    "This phone number is already registered."
+  ],
+  "api.projectClosed": [
+    "项目暂未开放。",
+    "This project is currently unavailable."
+  ],
+  "api.projectQuoteChanged": [
+    "项目条件已更新，请重新确认。",
+    "The project terms have changed. Review them and confirm again."
+  ],
+  "api.rateLimited": [
+    "操作过于频繁，请稍后再试。",
+    "Too many requests. Try again later."
+  ],
+  "api.rentalTermsChanged": [
+    "租赁条款已更新，请重新阅读并确认。",
+    "The rental terms have changed. Read and confirm them again."
+  ],
+  "api.requestConflict": [
+    "此请求编号已用于其他提交。",
+    "This request number is already in use."
+  ],
+  "api.supportRequestConflict": [
+    "客服请求编号已用于其他消息。",
+    "This support request number is already in use."
+  ],
+  "api.supportUnavailable": [
+    "客服暂时无法回复，请重试。",
+    "Support cannot reply right now. Try again."
+  ],
+  "api.termsUnavailable": [
+    "租赁条款尚未发布。",
+    "The rental terms have not been published."
+  ],
+  "api.tierCannotBeClaimed": [
+    "当前无法领取此档位奖励。",
+    "This invitation tier cannot be claimed."
+  ],
+  "api.unauthenticated": [
+    "请先登录。",
+    "Sign in to continue."
+  ],
+  "api.unexpectedResponse": [
+    "暂时无法获取数据，请重试。",
+    "The data is temporarily unavailable. Try again."
+  ],
+  "api.unrecognizedAccountFields": [
+    "申请包含当前项目未配置的字段。",
+    "The application contains fields outside this project’s requirements."
+  ],
+  "api.withdrawalBalanceTooLow": [
+    "可用余额不足以支付提现金额和手续费。",
+    "The available balance cannot cover the withdrawal and its fee."
+  ],
+  "api.withdrawalBelowMinimum": [
+    "提现金额低于最低提现金额。",
+    "The withdrawal amount is below the minimum."
+  ],
+  "api.withdrawalRequestConflict": [
+    "该请求标识已用于其他提现信息。",
+    "This request number is already in use for a different withdrawal."
+  ],
+  "api.withdrawalsUnavailable": [
+    "提现暂未开放。",
+    "Withdrawals are currently unavailable."
+  ],
+  "appearance.appearance": [
+    "外观",
+    "Appearance"
+  ],
+  "appearance.chooseDisplayMode": [
+    "选择显示模式",
+    "Choose display mode"
+  ],
+  "appearance.dark": [
+    "深色",
+    "Dark"
+  ],
+  "appearance.light": [
+    "浅色",
+    "Light"
+  ],
+  "appearance.system": [
+    "跟随系统",
+    "System"
+  ],
+  "balance": [
+    "可用余额",
+    "Available balance"
+  ],
+  "brand": [
+    "租赁网",
+    "RentHub"
+  ],
+  "close": [
+    "关闭",
+    "Close"
+  ],
+  "common.back": [
+    "返回",
+    "Back"
+  ],
+  "common.loading": [
+    "正在加载…",
+    "Loading…"
+  ],
+  "common.next": [
+    "下一页",
+    "Next"
+  ],
+  "common.pagination": [
+    "分页",
+    "Pagination"
+  ],
+  "common.previous": [
+    "上一页",
+    "Previous"
+  ],
+  "cost": [
+    "账号成本",
+    "Reference cost"
+  ],
+  "daily": [
+    "每日收益",
+    "Daily earnings"
+  ],
+  "days": [
+    "收益周期",
+    "Rental period"
+  ],
+  "deposit": [
+    "充值",
+    "Deposit"
+  ],
+  "egg": [
+    "砸金蛋",
+    "Golden egg"
+  ],
+  "engagement.aboutCommissions": [
+    "团队说明",
+    "About commissions"
+  ],
+  "engagement.active": [
+    "激活中",
+    "Active"
+  ],
+  "engagement.activityUnavailable": [
+    "活动暂未开放",
+    "Activity unavailable"
+  ],
+  "engagement.allRewardsClaimed": [
+    "全部奖励已领取",
+    "All rewards claimed"
+  ],
+  "engagement.articleNotFound": [
+    "文章不存在",
+    "Article not found"
+  ],
+  "engagement.attemptsLeft": [
+    "剩余砸蛋机会",
+    "Attempts left"
+  ],
+  "engagement.available": [
+    "可领取",
+    "Available"
+  ],
+  "engagement.availableCommission": [
+    "可领取返佣",
+    "Available commission"
+  ],
+  "engagement.claim": [
+    "领取",
+    "Claim"
+  ],
+  "engagement.claimCommission": [
+    "领取返佣",
+    "Claim commission"
+  ],
+  "engagement.claimed": [
+    "已领取",
+    "Claimed"
+  ],
+  "engagement.claiming": [
+    "领取中…",
+    "Claiming…"
+  ],
+  "engagement.claimReward": [
+    "领取奖励",
+    "Claim reward"
+  ],
+  "engagement.commissionRules": [
+    "返佣以各级下级实际到账的出租租金和投资发放金额为基数，投资发放含本金。一次领取三个层级的可领取返佣。",
+    "Commission is based on rental payments and investment payouts received by members across the three levels. Investment payouts include principal. One claim collects all available levels."
+  ],
+  "engagement.copyLink": [
+    "复制链接",
+    "Copy link"
+  ],
+  "engagement.countReadyToClaim": [
+    "{count} 项可领取",
+    "{count} ready to claim"
+  ],
+  "engagement.cracking": [
+    "正在砸蛋…",
+    "Cracking…"
+  ],
+  "engagement.crackTheEgg": [
+    "砸开",
+    "Crack the egg"
+  ],
+  "engagement.currentPeriod": [
+    "本期概况",
+    "Current period"
+  ],
+  "engagement.eggReward": [
+    "砸蛋结果",
+    "Egg reward"
+  ],
+  "engagement.ends": [
+    "本期结束",
+    "Ends"
+  ],
+  "engagement.enterYourMessage": [
+    "输入你的问题",
+    "Enter your message"
+  ],
+  "engagement.expired": [
+    "已过期",
+    "Expired"
+  ],
+  "engagement.finalRanking": [
+    "最终排行榜",
+    "Final ranking"
+  ],
+  "engagement.hiICanHelpWithRentalsInvestmentsAnd": [
+    "你好，我可以帮你了解出租、投资和资金操作。",
+    "Hi, I can help with rentals, investments and balance questions."
+  ],
+  "engagement.iCouldNotFindAMatchingArticleYou": [
+    "暂时没有找到匹配的帮助文章，你可以在帮助中心浏览相关主题。",
+    "I could not find a matching article. You can browse topics in the Help Center."
+  ],
+  "engagement.inactive": [
+    "未激活",
+    "Inactive"
+  ],
+  "engagement.inProgress": [
+    "进行中",
+    "In progress"
+  ],
+  "engagement.inviteFriends": [
+    "邀请好友",
+    "Invite friends"
+  ],
+  "engagement.inviteFriendsToActivateAccountsAndCompete": [
+    "邀请好友激活账号，参与排名",
+    "Invite friends to activate accounts and compete"
+  ],
+  "engagement.inviteFriendsToEarnChances": [
+    "邀请好友，获得砸蛋机会",
+    "Invite friends to earn chances"
+  ],
+  "engagement.inviteFriendsToEarnMoreAttempts": [
+    "邀请好友加入，获得砸金蛋机会",
+    "Invite friends to earn more attempts"
+  ],
+  "engagement.inviteTasks": [
+    "邀请任务",
+    "Invite tasks"
+  ],
+  "engagement.level1": [
+    "一级",
+    "Level 1"
+  ],
+  "engagement.level2": [
+    "二级",
+    "Level 2"
+  ],
+  "engagement.level3": [
+    "三级",
+    "Level 3"
+  ],
+  "engagement.liveRanking": [
+    "实时排行榜",
+    "Live ranking"
+  ],
+  "engagement.myPrize": [
+    "本人奖金",
+    "My prize"
+  ],
+  "engagement.myRank": [
+    "我的排名",
+    "My rank"
+  ],
+  "engagement.nextPeriod": [
+    "下期开启",
+    "Next period"
+  ],
+  "engagement.noContestIsAvailable": [
+    "比赛暂未开放",
+    "No contest is available"
+  ],
+  "engagement.noHelpArticles": [
+    "暂无帮助文章",
+    "No help articles"
+  ],
+  "engagement.noMembersOnThisLevel": [
+    "本级暂无成员",
+    "No members on this level"
+  ],
+  "engagement.noPrize": [
+    "无奖金",
+    "No prize"
+  ],
+  "engagement.pending": [
+    "待结算",
+    "Pending"
+  ],
+  "engagement.people": [
+    "人",
+    "people"
+  ],
+  "engagement.prizePool": [
+    "奖金池",
+    "Prize pool"
+  ],
+  "engagement.promotions": [
+    "活动入口",
+    "Promotions"
+  ],
+  "engagement.rankingPrizeRules": [
+    "前三名按 50% / 30% / 20% 分配奖金。",
+    "The top three receive 50%, 30% and 20% of the pool."
+  ],
+  "engagement.rankingsAreBeingConfirmed": [
+    "排名确认中",
+    "Rankings are being confirmed"
+  ],
+  "engagement.retry": [
+    "重试",
+    "Retry"
+  ],
+  "engagement.roundRewardCredited": [
+    "本轮奖励已到账",
+    "Round reward credited"
+  ],
+  "engagement.roundTotal": [
+    "本轮累计",
+    "Round total"
+  ],
+  "engagement.send": [
+    "发送",
+    "Send"
+  ],
+  "engagement.shareLink": [
+    "分享链接",
+    "Share link"
+  ],
+  "engagement.sharingFailedCopyTheLinkInstead": [
+    "分享失败，请复制链接",
+    "Sharing failed. Copy the link instead."
+  ],
+  "engagement.starts": [
+    "本期开始",
+    "Starts"
+  ],
+  "engagement.teamLevel": [
+    "团队层级",
+    "Team level"
+  ],
+  "engagement.teamMembers": [
+    "团队人数",
+    "Team members"
+  ],
+  "engagement.teamMembers2": [
+    "团队成员",
+    "Team members"
+  ],
+  "engagement.tier": [
+    "档位",
+    "Tier"
+  ],
+  "engagement.timeUntilClose": [
+    "本期结束倒计时",
+    "Time until close"
+  ],
+  "engagement.timeUntilNextPeriod": [
+    "距离下期开启",
+    "Time until next period"
+  ],
+  "engagement.topThree": [
+    "前三名",
+    "Top three"
+  ],
+  "engagement.unranked": [
+    "未上榜",
+    "Unranked"
+  ],
+  "engagement.waitingForAReply": [
+    "正在等待客服回复",
+    "Waiting for a reply"
+  ],
+  "engagement.won": [
+    "获得",
+    "won"
+  ],
+  "engagement.youEarned": [
+    "本次获得",
+    "You earned"
+  ],
+  "events": [
+    "活动",
+    "Events"
+  ],
+  "funds.addPayoutAccount": [
+    "添加收款账户",
+    "Add payout account"
+  ],
+  "funds.addressCopied": [
+    "地址已复制",
+    "Address copied"
+  ],
+  "funds.amountPrecisionError": [
+    "请输入最多两位小数的金额",
+    "Enter an amount with at most two decimals"
+  ],
+  "funds.amountReceived": [
+    "实际到账",
+    "Amount received"
+  ],
+  "funds.balanceCannotCoverTheAmountAndTheFee": [
+    "可用余额不足以支付金额和手续费",
+    "Balance cannot cover the amount and the fee"
+  ],
+  "funds.belowTheMinimumWithdrawal": [
+    "低于最低提现金额",
+    "Below the minimum withdrawal"
+  ],
+  "funds.bep20PayoutAddress": [
+    "BEP20 收款地址",
+    "BEP20 payout address"
+  ],
+  "funds.checking": [
+    "正在核对…",
+    "Checking…"
+  ],
+  "funds.chooseANetwork": [
+    "选择网络",
+    "Choose a network"
+  ],
+  "funds.chooseAToken": [
+    "选择代币",
+    "Choose a token"
+  ],
+  "funds.confirmWithdrawal": [
+    "确认提现",
+    "Confirm withdrawal"
+  ],
+  "funds.continue": [
+    "下一步",
+    "Continue"
+  ],
+  "funds.copyAddress": [
+    "复制地址",
+    "Copy address"
+  ],
+  "funds.depositConfirming": [
+    "充值确认中",
+    "Deposit confirming"
+  ],
+  "funds.depositMatchingTokenNetwork": [
+    "转出平台必须选择相同的代币和网络。",
+    "The sending platform must use the same token and network."
+  ],
+  "funds.depositQrCode": [
+    "充值二维码",
+    "Deposit QR code"
+  ],
+  "funds.editPayoutAddress": [
+    "修改收款地址",
+    "Edit payout address"
+  ],
+  "funds.enterAValidBep20Address": [
+    "请输入有效的 BEP20 地址",
+    "Enter a valid BEP20 address"
+  ],
+  "funds.eventReward": [
+    "活动奖励",
+    "Event reward"
+  ],
+  "funds.failed": [
+    "失败",
+    "Failed"
+  ],
+  "funds.fee": [
+    "单笔手续费",
+    "Fee"
+  ],
+  "funds.goldenEggReward": [
+    "砸金蛋奖励",
+    "Golden egg reward"
+  ],
+  "funds.howToFindABep20Address": [
+    "如何获得 BEP20 地址",
+    "How to find a BEP20 address"
+  ],
+  "funds.income": [
+    "收入",
+    "Income"
+  ],
+  "funds.investmentPayout": [
+    "投资到账",
+    "Investment payout"
+  ],
+  "funds.investmentPurchase": [
+    "投资扣款",
+    "Investment purchase"
+  ],
+  "funds.loadingQrCode": [
+    "正在生成二维码…",
+    "Loading QR code…"
+  ],
+  "funds.minimumWithdrawal": [
+    "最低提现金额",
+    "Minimum withdrawal"
+  ],
+  "funds.noBalanceRecords": [
+    "暂无资金记录",
+    "No balance records"
+  ],
+  "funds.noDepositMethodsAreEnabled": [
+    "暂无开放的充值方式",
+    "No deposit methods are enabled"
+  ],
+  "funds.noPayoutAddressHasBeenSaved": [
+    "尚未绑定收款地址",
+    "No payout address has been saved"
+  ],
+  "funds.options.all": [
+    "全部",
+    "All"
+  ],
+  "funds.outgo": [
+    "支出",
+    "Outgo"
+  ],
+  "funds.paid": [
+    "已到账",
+    "Paid"
+  ],
+  "funds.payoutAddress": [
+    "收款地址",
+    "Payout address"
+  ],
+  "funds.payoutAddressSaved": [
+    "收款地址已保存",
+    "Payout address saved"
+  ],
+  "funds.processing": [
+    "处理中",
+    "Processing"
+  ],
+  "funds.qrCodeFailedToLoad": [
+    "二维码加载失败",
+    "QR code failed to load"
+  ],
+  "funds.rankingPrize": [
+    "代理争霸奖金",
+    "Ranking prize"
+  ],
+  "funds.rentCredited": [
+    "出租租金",
+    "Rent credited"
+  ],
+  "funds.submitting": [
+    "提交中…",
+    "Submitting…"
+  ],
+  "funds.teamCommission": [
+    "团队返佣",
+    "Team commission"
+  ],
+  "funds.tokenAndNetwork": [
+    "代币与网络",
+    "Token and network"
+  ],
+  "funds.totalDebit": [
+    "总扣款",
+    "Total debit"
+  ],
+  "funds.withdrawal": [
+    "提现",
+    "Withdrawal"
+  ],
+  "funds.withdrawalAmount": [
+    "提现金额",
+    "Withdrawal amount"
+  ],
+  "funds.withdrawalRefund": [
+    "提现退款",
+    "Withdrawal refund"
+  ],
+  "funds.withdrawalsAreCurrentlyUnavailable": [
+    "提现暂未开放",
+    "Withdrawals are currently unavailable"
+  ],
+  "help": [
+    "帮助中心",
+    "Help center"
+  ],
+  "home": [
+    "首页",
+    "Home"
+  ],
+  "homepage.activeRentals": [
+    "出租中",
+    "Active rentals"
+  ],
+  "homepage.afterApprovalTheFirstPayoutArrivesAtNoon": [
+    "审核通过后，于次日 12:00（新加坡时间）发放首笔租金。",
+    "After approval, the first payout arrives at noon the next day (Singapore time)."
+  ],
+  "homepage.chooseAnOpenProjectAndCheckItsDaily": [
+    "选择开放的项目，核对每日收益和收益周期。",
+    "Choose an open project and check its daily earnings and rental period."
+  ],
+  "homepage.couldNotLoadTheLanguageTryAgain": [
+    "语言加载失败，请重试",
+    "Could not load the language. Try again."
+  ],
+  "homepage.enterYourAccountDetailsReadTheRentalTerms": [
+    "填写账号资料，阅读租赁条款并提交申请。",
+    "Enter your account details, read the rental terms, and submit an application."
+  ],
+  "homepage.howItWorks": [
+    "如何出租",
+    "How it works"
+  ],
+  "homepage.mainNavigation": [
+    "主导航",
+    "Main navigation"
+  ],
+  "homepage.noRentalProjectsToDisplay": [
+    "暂无出租项目",
+    "No rental projects to display"
+  ],
+  "homepage.previewOnly": [
+    "仅展示",
+    "Preview only"
+  ],
+  "homepage.rentOut": [
+    "出租账号",
+    "Rent out"
+  ],
+  "homepage.rentOutAccount": [
+    "出租账号",
+    "Rent out account"
+  ],
+  "homepage.rentOutYourAccountsAndEarnHighReturns": [
+    "出租你的账号，获得超高收益",
+    "Rent out your accounts and earn high returns"
+  ],
+  "homepage.theAccountCostIsAReferenceValueYou": [
+    "项目卡中的账号成本是参考值，申请时无需支付这笔金额。",
+    "The account cost is a reference value. You do not pay this amount to apply."
+  ],
+  "invest": [
+    "投资",
+    "Invest"
+  ],
+  "investment.completed": [
+    "已完成",
+    "Completed"
+  ],
+  "investment.confirmInvestment": [
+    "确认投资",
+    "Confirm investment"
+  ],
+  "investment.costPerUnit": [
+    "每份投入",
+    "Cost per unit"
+  ],
+  "investment.customRange": [
+    "自选日期",
+    "Custom range"
+  ],
+  "investment.dailyPayout": [
+    "每日到账",
+    "Daily payout"
+  ],
+  "investment.dailyPayoutPerUnit": [
+    "每份每日到账",
+    "Daily payout per unit"
+  ],
+  "investment.date": [
+    "时间",
+    "Date"
+  ],
+  "investment.decreaseUnits": [
+    "减少份数",
+    "Decrease units"
+  ],
+  "investment.earning": [
+    "收益中",
+    "Earning"
+  ],
+  "investment.endDate": [
+    "结束日期",
+    "End date"
+  ],
+  "investment.exception": [
+    "异常",
+    "Exception"
+  ],
+  "investment.increaseUnits": [
+    "增加份数",
+    "Increase units"
+  ],
+  "investment.insufficientBalanceDeposit": [
+    "余额不足 · 去充值",
+    "Insufficient balance · Deposit"
+  ],
+  "investment.invalidDateRange": [
+    "结束日期不能早于开始日期",
+    "End date must be on or after start date"
+  ],
+  "investment.investmentPlans": [
+    "投资项目",
+    "Investment plans"
+  ],
+  "investment.noInvestmentProjects": [
+    "暂无投资项目",
+    "No investment projects"
+  ],
+  "investment.noInvestmentsToday": [
+    "今天暂无投资记录",
+    "No investments today"
+  ],
+  "investment.noRecordsInTheSelectedRange": [
+    "所选范围暂无投资记录",
+    "No records in the selected range"
+  ],
+  "investment.notOpenYet": [
+    "暂未开放",
+    "Not open yet"
+  ],
+  "investment.progress": [
+    "周期进度",
+    "Progress"
+  ],
+  "investment.received": [
+    "已到账金额",
+    "Received"
+  ],
+  "investment.recordUnits": [
+    "投资份数",
+    "Units"
+  ],
+  "investment.startDate": [
+    "开始日期",
+    "Start date"
+  ],
+  "investment.status": [
+    "状态",
+    "Status"
+  ],
+  "investment.today": [
+    "今天",
+    "Today"
+  ],
+  "investment.totalCost": [
+    "本次投入",
+    "Total cost"
+  ],
+  "investment.totalPayoutInclPrincipal": [
+    "周期总到账（含本金）",
+    "Total payout incl. principal"
+  ],
+  "investment.totalPayoutPerUnit": [
+    "周期总到账（含本金）",
+    "Total payout per unit, incl. principal"
+  ],
+  "investment.units": [
+    "份数",
+    "Units"
+  ],
+  "language": [
+    "语言",
+    "Language"
+  ],
+  "notices.additionalInformationIsRequired": [
+    "资料需要补充",
+    "Additional information is required"
+  ],
+  "notices.checkTheAddressAndBalanceBeforeWithdrawing": [
+    "当前无法提交提现，请检查地址与余额",
+    "Check the address and balance before withdrawing"
+  ],
+  "notices.commissionCredited": [
+    "返佣已到账 ",
+    "Commission credited "
+  ],
+  "notices.copyFailed": [
+    "复制失败，请长按文本复制",
+    "Copy failed. Press and hold the text to copy it."
+  ],
+  "notices.depositCredited": [
+    "充值已到账 ",
+    "Deposit credited "
+  ],
+  "notices.enterAValidNumberOfUnits": [
+    "请输入有效份数",
+    "Enter a valid number of units"
+  ],
+  "notices.insufficientBalance": [
+    "可用余额不足",
+    "Insufficient balance"
+  ],
+  "notices.notAvailableYet": [
+    "暂未开放",
+    "Not available yet"
+  ],
+  "notices.prizeCredited": [
+    "奖金已到账 ",
+    "Prize credited "
+  ],
+  "notices.projectTermsChangedReviewAndConfirmAgain": [
+    "项目条件已更新，请重新确认",
+    "Project terms changed. Review and confirm again."
+  ],
+  "notices.rewardCredited": [
+    "奖励已到账 ",
+    "Reward credited "
+  ],
+  "notices.withdrawalDetailsChangedConfirmAgain": [
+    "提现信息已更新，请重新确认",
+    "Withdrawal details changed. Confirm again."
+  ],
+  "profile": [
+    "个人",
+    "Profile"
+  ],
+  "profit": [
+    "收益率",
+    "Return rate"
+  ],
+  "projects": [
+    "出租项目",
+    "Rental projects"
+  ],
+  "projectTotal": [
+    "总收益",
+    "Total earnings"
+  ],
+  "rent": [
+    "出租",
+    "Rent out"
+  ],
+  "rental.accountDetails": [
+    "账号信息",
+    "Account details"
+  ],
+  "rental.active": [
+    "出租中",
+    "Active"
+  ],
+  "rental.agreeToTerms": [
+    "我已阅读并同意租赁条款",
+    "I have read and agree to the rental terms"
+  ],
+  "rental.confirmRental": [
+    "确认出租",
+    "Confirm rental"
+  ],
+  "rental.earningsOverview": [
+    "收益概览",
+    "Earnings overview"
+  ],
+  "rental.expired": [
+    "已到期",
+    "Expired"
+  ],
+  "rental.noRentalRecords": [
+    "暂无出租记录",
+    "No rental records"
+  ],
+  "rental.pendingReview": [
+    "待审核",
+    "Pending review"
+  ],
+  "rental.projectNotFound": [
+    "项目不存在",
+    "Project not found"
+  ],
+  "rental.readTheRentalTerms": [
+    "查看《租赁条款》",
+    "Read the rental terms"
+  ],
+  "rental.rejected": [
+    "审核未通过",
+    "Rejected"
+  ],
+  "rental.rentalApplication": [
+    "出租申请",
+    "Rental application"
+  ],
+  "rental.rentalTerms": [
+    "租赁条款",
+    "Rental terms"
+  ],
+  "rental.showingActiveRentals": [
+    "仅显示出租中的账号",
+    "Showing active rentals"
+  ],
+  "rental.submitted": [
+    "已提交",
+    "Submitted"
+  ],
+  "rental.submittedExplanation": [
+    "账号已提交，等待审核。审核通过后，首笔租金将于次日 12:00（新加坡时间）发放。",
+    "Your account is pending review. The first rental payment is scheduled for noon Singapore time on the day after approval."
+  ],
+  "rental.viewRecord": [
+    "查看",
+    "View record"
+  ],
+  "support": [
+    "在线客服",
+    "Live support"
+  ],
+  "supportNoAnswer": [
+    "帮助中心暂未提供这方面的信息。",
+    "The help center does not currently cover this question."
+  ],
+  "team": [
+    "团队",
+    "Team"
+  ],
+  "today": [
+    "今日收益",
+    "Today’s earnings"
+  ],
+  "total": [
+    "总收益",
+    "Total earnings"
+  ],
+  "unit": [
+    "天",
+    "days"
+  ],
+  "withdraw": [
+    "提现",
+    "Withdraw"
+  ]
+}
