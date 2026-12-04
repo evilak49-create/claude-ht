@@ -117,6 +117,19 @@ class ContentSupportTest extends TestCase
         $this->getJson('/api/v1/support/conversation')->assertJsonCount(2, 'data.messages');
     }
 
+    public function test_guest_support_answers_public_questions_without_creating_member_history(): void
+    {
+        config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
+        Http::fake(['example.test/*' => Http::response(['choices' => [['message' => ['content' => json_encode([
+            'answer' => 'Use BEP20 for the payout address.', 'article_slugs' => ['bep20'],
+        ])]]]])]);
+        $this->postJson('/api/v1/support/guest', ['message' => 'Which payout network?', 'language' => 'en'])
+            ->assertOk()->assertExactJson(['data' => ['reply' => 'Use BEP20 for the payout address.']]);
+        Http::assertSent(fn ($request) => json_decode($request['messages'][1]['content'], true)['history'] === []);
+        $this->assertDatabaseCount('support_conversations', 0);
+        $this->assertDatabaseCount('support_exchanges', 0);
+    }
+
     public function test_administrator_can_publish_content_and_edit_the_live_language_pack(): void
     {
         $administrator = Administrator::query()->create([

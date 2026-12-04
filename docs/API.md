@@ -16,8 +16,11 @@
 
 | 方法 | 路径 | 登录 | 输入和成功响应 |
 |---|---|---|---|
-| POST | `/auth/register` | 否 | `phone`、`password`、`password_confirmation` 必填，可传 `invite_code` 和 `name`。201 返回登录凭据及会员。 |
+| GET | `/auth/region` | 否 | 根据连接 IP 离线查询，返回两位 `country` 代码或 `null`。 |
+| GET | `/auth/register/captcha` | 否 | 返回验证码 `id`、PNG 数据地址 `image` 和有效期 `expires_in`。 |
+| POST | `/auth/register` | 否 | `phone`、`password`、`password_confirmation`、`captcha_id`、`captcha_answer` 必填。可传 `phone_country`、`telegram`、`whatsapp`、`invite_code`、`name`。201 返回登录凭据及会员。验证码在核对时一次性消费。 |
 | POST | `/auth/login` | 否 | `phone`、`password` 必填。200 返回登录凭据及会员。 |
+| POST | `/support/guest` | 否 | 必填 `message`，可传 `language`。返回公开帮助内容支持的 `reply`，无需会员登录。 |
 | POST | `/auth/logout` | 是 | 空请求体。200 返回 `logged_out: true`。 |
 | GET | `/me` | 是 | 200 返回会员对象。 |
 | PUT | `/me/password` | 是 | `current_password`、`password`、`password_confirmation`。200 返回 `logged_out: true`。 |

@@ -7,6 +7,7 @@ use App\Services\Wallet;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class MemberApiTest extends TestCase
@@ -21,9 +22,17 @@ class MemberApiTest extends TestCase
             'password' => 'member-password',
             'password_confirmation' => 'member-password',
             'invite_code' => 'INVITER2026',
+            'phone_country' => 'SG',
+            'telegram' => '@member2026',
+            'whatsapp' => '+6585556666',
+            ...$this->captcha(),
         ])->assertCreated()->assertJsonPath('data.member.phone', '+6583334444');
         $member = User::query()->where('phone', '+6583334444')->firstOrFail();
         $this->assertSame($inviter->id, $member->inviter_id);
+        $this->assertSame('SG', $member->phone_country);
+        $this->assertSame('member2026', $member->telegram);
+        $this->assertSame('+6585556666', $member->whatsapp);
+        $registration->assertJsonMissingPath('data.member.telegram')->assertJsonMissingPath('data.member.whatsapp');
         $this->assertNotSame('member-password', $member->password);
         $this->getJson('/api/v1/me')->assertUnauthorized();
 
@@ -41,6 +50,50 @@ class MemberApiTest extends TestCase
         ])->assertOk();
         $this->withToken($login->json('data.access_token'))->postJson('/api/v1/auth/logout')->assertOk();
         $this->getJson('/api/v1/me')->assertUnauthorized();
+    }
+
+    public function test_registration_requires_a_fresh_and_correct_image_code(): void
+    {
+        $payload = ['phone' => '+6583334444', 'password' => 'member-password', 'password_confirmation' => 'member-password'];
+        $this->postJson('/api/v1/auth/register', $payload)->assertUnprocessable()->assertJsonValidationErrors('captcha_id');
+
+        $captcha = $this->captcha();
+        $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha, 'captcha_answer' => 'WRONG'])
+            ->assertUnprocessable()->assertJsonValidationErrors('captcha_answer');
+        $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha])
+            ->assertUnprocessable()->assertJsonValidationErrors('captcha_answer');
+
+        $captcha = $this->captcha();
+        $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha])->assertCreated();
+        $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha, 'phone' => '+6588889999'])
+            ->assertUnprocessable()->assertJsonValidationErrors('captcha_answer');
+        $this->assertDatabaseCount('users', 1);
+
+        $expired = $this->captcha();
+        $this->travel(6)->minutes();
+        $this->postJson('/api/v1/auth/register', [...$payload, ...$expired, 'phone' => '+6588889999'])
+            ->assertUnprocessable()->assertJsonValidationErrors('captcha_answer');
+    }
+
+    public function test_registration_region_returns_only_the_country_from_the_local_database(): void
+    {
+        $this->withServerVariables(['REMOTE_ADDR' => '127.0.0.1'])->getJson('/api/v1/auth/region')
+            ->assertOk()->assertExactJson(['data' => ['country' => null]]);
+        $this->withServerVariables(['REMOTE_ADDR' => '8.8.8.8'])->withHeader('X-Forwarded-For', '1.1.1.1')
+            ->getJson('/api/v1/auth/region')->assertOk()->assertExactJson(['data' => ['country' => 'US']]);
+    }
+
+    private function captcha(): array
+    {
+        Str::createRandomStringsUsing(fn () => 'A7F9K');
+        try {
+            $response = $this->getJson('/api/v1/auth/register/captcha')->assertOk()->assertJsonMissingPath('data.answer');
+        } finally {
+            Str::createRandomStringsNormally();
+        }
+        $this->assertStringStartsWith('data:image/png;base64,', $response->json('data.image'));
+
+        return ['captcha_id' => $response->json('data.id'), 'captcha_answer' => 'a7f9k'];
     }
 
     public function test_home_income_uses_credit_timestamp_in_singapore_and_excludes_deposits(): void

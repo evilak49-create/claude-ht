@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\PublicContentController;
+use App\Http\Controllers\MemberSupportController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('languages', [PublicContentController::class, 'languages']);
@@ -10,3 +11,4 @@ Route::get('content/versions', [PublicContentController::class, 'versions']);
 Route::get('help/articles', [PublicContentController::class, 'articles']);
 Route::get('help/articles/{slug}', [PublicContentController::class, 'article']);
 Route::get('help/payout-address', [PublicContentController::class, 'payoutAddress']);
+Route::post('support/guest', [MemberSupportController::class, 'guest'])->middleware('throttle:guest-support');

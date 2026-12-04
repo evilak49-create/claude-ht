@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\Promotions;
+use App\Services\RegistrationCaptcha;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -13,6 +14,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use MaxMind\Db\Reader;
 use Throwable;
 
 class MemberAccountController extends Controller
@@ -21,7 +23,30 @@ class MemberAccountController extends Controller
 
     private const AVATAR_DIRECTORY = 'member-avatars';
 
-    public function register(Request $request): JsonResponse
+    public function registrationRegion(Request $request): JsonResponse
+    {
+        $ip = $request->ip();
+        $database = resource_path('geo/dbip-country-lite.mmdb');
+        $country = null;
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false && is_readable($database)) {
+            $reader = new Reader($database);
+            try {
+                $record = $reader->get($ip);
+                $country = $record['country']['iso_code'] ?? null;
+            } finally {
+                $reader->close();
+            }
+        }
+
+        return response()->json(['data' => ['country' => $country]])->header('Cache-Control', 'no-store');
+    }
+
+    public function registrationCaptcha(RegistrationCaptcha $captcha): JsonResponse
+    {
+        return response()->json(['data' => $captcha->issue()])->header('Cache-Control', 'no-store');
+    }
+
+    public function register(Request $request, RegistrationCaptcha $captcha): JsonResponse
     {
         $this->normalizePhone($request);
         $data = $request->validate([
@@ -29,7 +54,13 @@ class MemberAccountController extends Controller
             'name' => ['nullable', 'string', 'max:80'],
             'password' => ['required', 'string', 'min:8', 'confirmed', $this->validatePasswordBytes(...)],
             'invite_code' => ['nullable', 'string', 'max:24', Rule::exists('users', 'invite_code')],
+            'phone_country' => ['nullable', 'string', 'regex:/^[A-Z]{2}$/D'],
+            'telegram' => ['nullable', 'string', 'regex:/^@?[A-Za-z0-9_]{1,32}$/D'],
+            'whatsapp' => ['nullable', 'string', self::PHONE_RULE],
+            'captcha_id' => ['required', 'uuid'],
+            'captcha_answer' => ['required', 'string', 'regex:/^[A-Za-z0-9]{5}$/D'],
         ]);
+        $captcha->consume($data['captcha_id'], $data['captcha_answer']);
 
         try {
             return DB::transaction(function () use ($data): JsonResponse {
@@ -38,6 +69,9 @@ class MemberAccountController extends Controller
                     : null;
                 $member = User::query()->create([
                     'phone' => $data['phone'],
+                    'phone_country' => $data['phone_country'] ?? null,
+                    'telegram' => isset($data['telegram']) ? ltrim($data['telegram'], '@') : null,
+                    'whatsapp' => $data['whatsapp'] ?? null,
                     'name' => $data['name'] ?? $data['phone'],
                     'password' => $data['password'],
                     'invite_code' => strtoupper(Str::random(16)),

@@ -6,8 +6,10 @@ use App\Http\Controllers\MemberWalletController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
-    Route::post('auth/register', [MemberAccountController::class, 'register'])->middleware('throttle:5,1');
-    Route::post('auth/login', [MemberAccountController::class, 'login'])->middleware('throttle:10,1');
+    Route::post('auth/register', [MemberAccountController::class, 'register'])->middleware('throttle:auth-register');
+    Route::get('auth/register/captcha', [MemberAccountController::class, 'registrationCaptcha'])->middleware('throttle:auth-captcha');
+    Route::get('auth/region', [MemberAccountController::class, 'registrationRegion'])->middleware('throttle:auth-region');
+    Route::post('auth/login', [MemberAccountController::class, 'login'])->middleware('throttle:auth-login');
 
     require __DIR__.'/content-public.php';
     Route::get('rentals/showcase', [MemberProjectsController::class, 'rentalShowcase'])->middleware('throttle:120,1');

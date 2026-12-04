@@ -17,6 +17,24 @@ class MemberSupportController extends Controller
 {
     public function __construct(private readonly ContentCatalog $catalog) {}
 
+    public function guest(Request $request, HelpAssistant $assistant): JsonResponse
+    {
+        $params = $request->validate([
+            'message' => ['required', 'string', 'max:500'],
+            'language' => ['sometimes', 'string', 'max:16'],
+        ]);
+        $language = $this->catalog->language($params['language'] ?? null);
+        try {
+            $answer = $assistant->answerQuestion($language, $params['message']);
+        } catch (Throwable $error) {
+            Log::warning('Guest support AI could not answer.', ['exception_type' => $error::class]);
+
+            return response()->json(['message' => '客服暂时无法回复，请重试。'], 503)->header('Cache-Control', 'no-store');
+        }
+
+        return response()->json(['data' => ['reply' => $answer]])->header('Cache-Control', 'no-store');
+    }
+
     public function conversation(Request $request): JsonResponse
     {
         $params = $request->validate([
