@@ -9,6 +9,8 @@
 | `GET /deposits/methods` | 无 | 数组，每项 `token`、`network`、`contract`、`confirmations`，仅列已开放的组合 |
 | `POST /deposits/address` | `token` 和 `network`，均必填 | `token`、`network`、`address`，二维码由前端使用 `address` 本地生成。同一会员同一网络复用地址 |
 | `GET /deposits/status` | 可选 `after`。如查询选定充值方式的确认中记录，同时传 `token` 和 `network` | `confirming`、`credited`、`cursor`、`has_more`、`balance_cents` |
+| `POST /deposits/checks` | `token` 和 `network`，均必填，须已获取充值地址 | 以 202 返回查询状态。同一组合确认期间复用现有查询 |
+| `GET /deposits/checks` | `token` 和 `network`，均必填 | 未发起时返回 `null`，否则返回 `status`（`checking`、`credited`、`chain_pending` 或 `timed_out`）和 `amount_cents` |
 | `GET /payout-address` | 无 | `network` 和 `address`，未绑定为 null |
 | `PUT /payout-address` | `address`，有效的 BEP20 地址 | `network` 和 `address`。保存后替换原地址 |
 | `GET /withdrawals/settings` | 无 | 提现确认信息，金额相关字段为 null |
@@ -46,6 +48,7 @@
 | 应用发往网关 | JSON 字段 | 处理约定 |
 | --- | --- | --- |
 | `POST /addresses` | `reference=address:{network}:{member_id}`、`network`、`member_reference` | 返回 `{"address":"..."}`，同一编号始终返回相同地址。一个地址在该网络归属一个会员 |
+| `POST /deposit-checks` | `reference=deposit-check:{id}`、`token`、`network`、`contract`、`address`、`expires_at`（ISO 8601） | 接单后返回 200/202。按地址和合约查询已广播的转账，并持续查询至指定时间，使用原有签名充值回调报告检测和确认结果。重复编号复用查询。普通充值回调继续处理迟到的转账 |
 | `POST /payouts` | `reference=withdrawal:{id}`、`token=USDT`、`network=BEP20`、`address`、`amount_cents` | 接收并跟踪转账，最终通过签名回调报告结果。重复编号对应同一笔链上转账 |
 | `POST /sweeps` | `reference=sweep:{deposit_id}:{attempt}`、`token`、`network`、`contract`、`address`（归集目标）、`source_address`、`source_transaction_hash`、`source_transfer_index`、`amount`（链上十进制字符串） | 接收并跟踪归集，最终通过签名回调报告结果。归集完成后会员余额保持原入账结果 |
 

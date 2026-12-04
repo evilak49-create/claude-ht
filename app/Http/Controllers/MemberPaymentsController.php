@@ -6,6 +6,7 @@ use App\Models\Deposit;
 use App\Models\User;
 use App\Models\Withdrawal;
 use App\Services\ChainAddress;
+use App\Services\DepositChecks;
 use App\Services\PaymentGateway;
 use App\Services\Payments;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -65,6 +66,33 @@ class MemberPaymentsController extends Controller
             'has_more' => $new->count() > 50,
             'balance_cents' => $request->user()->fresh()->balance_cents,
         ]]);
+    }
+
+    public function startDepositCheck(Request $request, DepositChecks $checks): JsonResponse
+    {
+        $input = $request->validate(['token' => ['required', 'in:USDT,USDC'], 'network' => ['required', 'in:TRC20,BEP20']]);
+        abort_unless($this->gateway->available(), 503, '链上查询暂时不可用，请稍后重试。');
+
+        return response()->json(['data' => $checks->start($request->user()->id, $input['token'], $input['network'])], 202);
+    }
+
+    public function depositCheck(Request $request, DepositChecks $checks): JsonResponse
+    {
+        $input = $request->validate(['token' => ['required', 'in:USDT,USDC'], 'network' => ['required', 'in:TRC20,BEP20']]);
+
+        return response()->json(['data' => $checks->current($request->user()->id, $input['token'], $input['network'])]);
+    }
+
+    public function depositRecords(Request $request): JsonResponse
+    {
+        $request->validate(['page' => ['sometimes', 'integer', 'min:1']]);
+        $records = Deposit::query()->with('method')->where('user_id', $request->user()->id)
+            ->latest('created_at')->latest('id')->paginate(20);
+
+        return response()->json([
+            'data' => $records->getCollection()->map($this->depositPayload(...)),
+            'meta' => ['page' => $records->currentPage(), 'last_page' => $records->lastPage(), 'total' => $records->total()],
+        ]);
     }
 
     public function payoutAddress(Request $request): JsonResponse

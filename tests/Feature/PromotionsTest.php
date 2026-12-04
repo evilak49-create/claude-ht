@@ -126,6 +126,64 @@ class PromotionsTest extends TestCase
         $this->assertSame(103, array_sum($contest->prizes()));
     }
 
+    public function test_team_level_totals_include_members_on_other_pages_and_count_activation_once(): void
+    {
+        $parent = $this->member('13800001234');
+        $child = $this->member('13800001235', $parent);
+        User::factory()->count(30)->create(['inviter_id' => $parent->id]);
+        $grandchild = $this->member('13800001236', $child);
+        $greatGrandchild = $this->member('13800001237', $grandchild);
+
+        $rentalProject = DB::table('rental_projects')->insertGetId([
+            'name' => 'Test rental', 'daily_cents' => 100, 'days' => 5, 'application_fields' => '[]',
+        ]);
+        $rental = [
+            'rental_project_id' => $rentalProject,
+            'project_name' => 'Test rental',
+            'cost_cents' => 0,
+            'daily_cents' => 100,
+            'days' => 5,
+            'account_data' => '{}',
+            'application_fields' => '[]',
+            'terms_version' => 1,
+            'status' => 'active',
+            'expires_at' => now()->addDay(),
+        ];
+        DB::table('rental_applications')->insert([
+            ['user_id' => $child->id, ...$rental],
+            ['user_id' => $child->id, ...$rental],
+            ['user_id' => $greatGrandchild->id, ...$rental, 'expires_at' => now()->subMinute()],
+        ]);
+        $investmentProject = DB::table('investment_projects')->insertGetId([
+            'name' => 'Test investment', 'price_cents' => 1000, 'daily_cents' => 100, 'days' => 5,
+        ]);
+        $order = [
+            'investment_project_id' => $investmentProject,
+            'project_name' => 'Test investment',
+            'price_cents' => 1000,
+            'daily_cents' => 100,
+            'shares' => 1,
+            'days' => 5,
+            'status' => 'active',
+        ];
+        DB::table('investment_orders')->insert([
+            ['user_id' => $child->id, ...$order],
+            ['user_id' => $grandchild->id, ...$order],
+        ]);
+
+        $expected = [1 => ['total_members' => 31, 'active_members' => 1], 2 => ['total_members' => 1, 'active_members' => 1], 3 => ['total_members' => 1, 'active_members' => 0]];
+        $firstPage = $this->withToken($parent->issueApiToken())->getJson('/api/v1/team?level=1')
+            ->assertOk()->assertJsonCount(30, 'data.members')
+            ->assertJsonPath('data.total_members', 33)->assertJsonPath('data.level_totals', $expected);
+        $this->assertNotContains(true, array_column($firstPage->json('data.members'), 'active'));
+        $this->getJson('/api/v1/team?level=1&page=2')->assertOk()
+            ->assertJsonPath('data.level_totals', $expected)->assertJsonPath('data.members.0.active', true);
+        $this->getJson('/api/v1/team?level=2')->assertOk()
+            ->assertJsonPath('data.level_totals', $expected)->assertJsonPath('data.members.0.active', true);
+        $this->getJson('/api/v1/team?level=3')->assertOk()
+            ->assertJsonPath('data.level_totals', $expected)->assertJsonPath('data.members.0.active', false);
+    }
+
     public function test_contest_uses_cutoff_rentals_then_freezes_prizes(): void
     {
         $this->travelTo(now()->startOfDay());

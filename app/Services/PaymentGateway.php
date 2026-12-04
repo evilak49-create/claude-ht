@@ -45,6 +45,11 @@ class PaymentGateway
         $this->send('/sweeps', $reference, $transfer);
     }
 
+    public function checkDeposit(string $reference, array $target): void
+    {
+        $this->send('/deposit-checks', $reference, $target);
+    }
+
     private function send(string $path, string $reference, array $payload): array
     {
         if (! $this->available()) {

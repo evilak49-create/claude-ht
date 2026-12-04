@@ -15,6 +15,10 @@ Route::prefix('v1')->group(function (): void {
 
     Route::middleware(['member', 'throttle:120,1'])->group(function (): void {
         Route::get('me', [MemberAccountController::class, 'profile']);
+        Route::middleware('throttle:8,1,member-avatar')->group(function (): void {
+            Route::post('me/avatar', [MemberAccountController::class, 'uploadAvatar']);
+            Route::delete('me/avatar', [MemberAccountController::class, 'resetAvatar']);
+        });
         Route::put('me/password', [MemberAccountController::class, 'password'])->middleware('throttle:8,1');
         Route::post('auth/logout', [MemberAccountController::class, 'logout']);
         Route::get('home', [MemberWalletController::class, 'home']);

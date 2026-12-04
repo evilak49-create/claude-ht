@@ -6,6 +6,7 @@ use App\Models\InvitationTier;
 use App\Models\PromotionSetting;
 use App\Models\User;
 use App\Models\WalletEntry;
+use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -237,11 +238,16 @@ class Promotions
     public function team(User $user, int $level): array
     {
         $query = User::query()->where('inviter_id', $user->id);
+        $asOf = now();
         $total = 0;
         $levels = [];
+        $levelTotals = [];
         foreach ([1, 2, 3] as $depth) {
             $levels[$depth] = clone $query;
-            $total += $query->count();
+            $count = $query->count();
+            $activeCount = $count === 0 ? 0 : $this->activeTeamMembers(clone $query, $asOf)->count();
+            $levelTotals[$depth] = ['total_members' => $count, 'active_members' => $activeCount];
+            $total += $count;
             $query = User::query()->whereIn('inviter_id', $query->select('id'));
         }
 
@@ -249,13 +255,11 @@ class Promotions
         $ids = $members->getCollection()->pluck('id');
         $sums = DB::table('team_commissions')->where('user_id', $user->id)->whereIn('downline_id', $ids)
             ->groupBy('downline_id')->selectRaw('downline_id, SUM(amount_cents) AS total')->pluck('total', 'downline_id');
-        $active = DB::table('rental_applications')->whereIn('user_id', $ids)
-            ->where('status', 'active')->where('expires_at', '>', now())->distinct()->pluck('user_id')
-            ->merge(DB::table('investment_orders')->whereIn('user_id', $ids)
-                ->where('status', 'active')->distinct()->pluck('user_id'))->flip();
+        $active = $this->activeTeamMembers(User::query()->whereIn('id', $ids), $asOf)->pluck('id')->flip();
 
         return [
             'total_members' => $total,
+            'level_totals' => $levelTotals,
             'level' => $level,
             'claimable_cents' => (int) $this->pendingCommissions($user)->sum('amount_cents'),
             'rates_bps' => PromotionSetting::current()->commissionRates(),
@@ -272,6 +276,17 @@ class Promotions
                 'last_page' => $members->lastPage(),
             ],
         ];
+    }
+
+    private function activeTeamMembers(EloquentBuilder $query, Carbon $asOf): EloquentBuilder
+    {
+        $rentals = DB::table('rental_applications')->selectRaw('1')
+            ->whereColumn('rental_applications.user_id', 'users.id')
+            ->where('status', 'active')->where('expires_at', '>', $asOf);
+        $investments = DB::table('investment_orders')->selectRaw('1')
+            ->whereColumn('investment_orders.user_id', 'users.id')->where('status', 'active');
+
+        return $query->where(fn (EloquentBuilder $members) => $members->whereExists($rentals)->orWhereExists($investments));
     }
 
     public function claimCommission(User $user, string $requestId): array

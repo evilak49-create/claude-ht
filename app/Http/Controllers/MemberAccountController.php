@@ -9,13 +9,17 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class MemberAccountController extends Controller
 {
     private const PHONE_RULE = 'regex:/^\+[1-9][0-9]{6,14}$/D';
+
+    private const AVATAR_DIRECTORY = 'member-avatars';
 
     public function register(Request $request): JsonResponse
     {
@@ -78,6 +82,50 @@ class MemberAccountController extends Controller
         return response()->json(['data' => $this->member($request->user())]);
     }
 
+    public function uploadAvatar(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=2048,max_height=2048'],
+        ]);
+        $path = $data['avatar']->store(self::AVATAR_DIRECTORY, 'public');
+        abort_if($path === false, 500);
+
+        return $this->replaceAvatar($request->user(), $path);
+    }
+
+    public function resetAvatar(Request $request): JsonResponse
+    {
+        return $this->replaceAvatar($request->user(), null);
+    }
+
+    private function replaceAvatar(User $user, ?string $path): JsonResponse
+    {
+        $disk = Storage::disk('public');
+
+        try {
+            $previous = DB::transaction(function () use ($user, $path): ?string {
+                $member = User::query()->lockForUpdate()->findOrFail($user->getKey());
+                $previous = $member->avatar_path;
+                $member->avatar_path = $path;
+                $member->save();
+
+                return $previous;
+            }, 3);
+        } catch (Throwable $error) {
+            if ($path !== null) {
+                $disk->delete($path);
+            }
+
+            throw $error;
+        }
+
+        if (is_string($previous) && str_starts_with($previous, self::AVATAR_DIRECTORY.'/')) {
+            $disk->delete($previous);
+        }
+
+        return response()->json(['data' => ['avatar_url' => $this->avatarUrl($path)]]);
+    }
+
     public function logout(Request $request): JsonResponse
     {
         DB::table('member_api_tokens')->where('digest', hash('sha256', $request->bearerToken()))->delete();
@@ -136,12 +184,17 @@ class MemberAccountController extends Controller
             'id' => $member->id,
             'name' => $member->name,
             'phone' => $member->phone,
-            'avatar_url' => null,
+            'avatar_url' => $this->avatarUrl($member->avatar_path),
             'invite_code' => $member->invite_code,
             'invite_url' => $member->inviteUrl(),
             'balance_cents' => $member->balance_cents,
             'currency' => 'USD',
             'created_at' => $member->created_at->toISOString(),
         ];
+    }
+
+    private function avatarUrl(?string $path): ?string
+    {
+        return $path === null ? null : '/storage/'.$path;
     }
 }

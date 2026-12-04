@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Services\Wallet;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class MemberApiTest extends TestCase
@@ -56,6 +58,40 @@ class MemberApiTest extends TestCase
             ->assertJsonPath('data.balance_cents', 11700)
             ->assertJsonPath('data.today_income_cents', 1200)
             ->assertJsonPath('data.total_income_cents', 1700);
+    }
+
+    public function test_members_can_replace_and_reset_their_own_avatar(): void
+    {
+        $disk = Storage::fake('public');
+        $member = User::factory()->create();
+        $other = User::factory()->create();
+
+        $this->post('/api/v1/me/avatar', ['avatar' => UploadedFile::fake()->image('avatar.png')], ['Accept' => 'application/json'])
+            ->assertUnauthorized();
+
+        $this->withToken($member->issueApiToken())->getJson('/api/v1/me')
+            ->assertOk()->assertJsonPath('data.avatar_url', null);
+        $this->post('/api/v1/me/avatar', ['avatar' => UploadedFile::fake()->create('not-an-image.txt')], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors('avatar');
+
+        $upload = $this->post('/api/v1/me/avatar', ['avatar' => UploadedFile::fake()->image('custom.png', 128, 128)], ['Accept' => 'application/json'])
+            ->assertOk();
+        $firstPath = $member->fresh()->avatar_path;
+        $upload->assertJsonPath('data.avatar_url', '/storage/'.$firstPath);
+        $disk->assertExists($firstPath);
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.avatar_url', '/storage/'.$firstPath);
+
+        $this->post('/api/v1/me/avatar', ['avatar' => UploadedFile::fake()->image('replacement.jpg')], ['Accept' => 'application/json'])
+            ->assertOk();
+        $replacement = $member->fresh()->avatar_path;
+        $this->assertNotSame($firstPath, $replacement);
+        $disk->assertMissing($firstPath);
+        $disk->assertExists($replacement);
+        $this->assertNull($other->fresh()->avatar_path);
+
+        $this->deleteJson('/api/v1/me/avatar')->assertOk()->assertJsonPath('data.avatar_url', null);
+        $disk->assertMissing($replacement);
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.avatar_url', null);
     }
 
     public function test_wallet_replay_cannot_credit_twice_and_members_only_see_their_ledger(): void

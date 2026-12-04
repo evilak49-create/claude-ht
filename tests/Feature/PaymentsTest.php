@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\Payments\Pages\ManageDepositMethods;
+use App\Jobs\CheckDepositChain;
 use App\Models\Administrator;
 use App\Models\Deposit;
 use App\Models\DepositAddress;
@@ -15,6 +16,7 @@ use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -22,6 +24,49 @@ use Tests\TestCase;
 class PaymentsTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_deposit_check_queues_once_expires_and_can_still_report_a_late_credit(): void
+    {
+        $this->configureGateway();
+        Queue::fake();
+        Http::fake(['https://gateway.example/deposit-checks' => Http::response([], 202)]);
+        $member = User::factory()->create();
+        $other = User::factory()->create();
+        $address = '0x'.str_repeat('1', 40);
+        $contract = '0x'.str_repeat('2', 40);
+        PaymentNetwork::query()->whereKey('BEP20')->update(['enabled' => true]);
+        DepositMethod::query()->create(['token' => 'USDT', 'network' => 'BEP20', 'contract' => $contract, 'confirmations' => 2, 'enabled' => true]);
+        DepositAddress::query()->create(['user_id' => $member->id, 'network' => 'BEP20', 'address' => $address]);
+        $headers = ['Authorization' => 'Bearer '.$member->issueApiToken()];
+        $otherHeaders = ['Authorization' => 'Bearer '.$other->issueApiToken()];
+        $input = ['token' => 'USDT', 'network' => 'BEP20'];
+        $path = '/api/v1/deposits/checks';
+        $query = $path.'?'.http_build_query($input);
+
+        $this->postJson($path, $input, $otherHeaders)->assertNotFound();
+        $this->getJson($query, $headers)->assertOk()->assertJsonPath('data', null);
+        $this->postJson($path, $input, $headers)->assertAccepted()->assertJsonPath('data.status', 'checking');
+        $this->postJson($path, $input, $headers)->assertAccepted()->assertJsonPath('data.status', 'checking');
+        Queue::assertPushed(CheckDepositChain::class, 1);
+        app()->call([Queue::pushed(CheckDepositChain::class)->sole(), 'handle']);
+        Http::assertSent(fn (Request $request) => $request['address'] === $address && $request['contract'] === $contract
+            && $request['reference'] === $request->header('Idempotency-Key')[0]);
+        $this->getJson($query, $otherHeaders)->assertOk()->assertJsonPath('data', null);
+        $this->travel(3)->minutes();
+        $this->getJson($query, $headers)->assertOk()->assertJsonPath('data.status', 'timed_out');
+
+        $event = ['type' => 'deposit', 'contract' => $contract, 'address' => $address,
+            'transaction_hash' => str_repeat('e', 64), 'transfer_index' => 1, 'amount' => '25.20', 'confirmations' => 1] + $input;
+        $this->sendCallback($event)->assertNoContent();
+        $this->getJson($query, $headers)->assertOk()->assertJsonPath('data.status', 'chain_pending');
+        $this->postJson($path, $input, $headers)->assertAccepted()->assertJsonPath('data.status', 'chain_pending');
+        Queue::assertPushed(CheckDepositChain::class, 1);
+        $event['confirmations'] = 2;
+        $this->sendCallback($event)->assertNoContent();
+        $this->getJson($query, $headers)->assertOk()->assertJsonPath('data.status', 'credited')->assertJsonPath('data.amount_cents', 2520);
+        $this->postJson($path, $input, $headers)->assertAccepted()->assertJsonPath('data.status', 'checking');
+        Queue::assertPushed(CheckDepositChain::class, 2);
+    }
 
     public function test_withdrawal_checks_confirmed_details_and_refunds_the_entire_debit_once(): void
     {
@@ -119,11 +164,18 @@ class PaymentsTest extends TestCase
         $this->sendCallback($event)->assertNoContent();
         $this->getJson('/api/v1/deposits/status?after=0&token=USDT&network=BEP20', $headers)->assertOk()->assertJsonCount(0, 'data.confirming');
         $this->getJson('/api/v1/deposits/status?after=0&token=USDC&network=BEP20', $headers)->assertOk()->assertJsonCount(1, 'data.confirming');
+        $this->getJson('/api/v1/deposits/records', $headers)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.status', 'confirming')->assertJsonPath('data.0.amount_cents', null);
         $event['confirmations'] = 2;
         $this->sendCallback($event)->assertNoContent();
         $result = $this->getJson('/api/v1/deposits/status?after=0', $headers)->assertOk()->assertJsonPath('data.credited.0.amount_cents', 2500);
         $this->getJson('/api/v1/deposits/status?after='.$result->json('data.cursor'), $headers)->assertOk()->assertJsonCount(0, 'data.credited');
         $this->getJson('/api/v1/deposits/status?after=0', $otherHeaders)->assertOk()->assertJsonCount(0, 'data.credited');
+        $this->getJson('/api/v1/deposits/records', $headers)->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.status', 'credited')->assertJsonPath('data.0.amount_cents', 2500)
+            ->assertJsonPath('data.0.token', 'USDC')->assertJsonPath('data.0.network', 'BEP20');
+        $this->getJson('/api/v1/deposits/records', $otherHeaders)->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/deposits/records')->assertUnauthorized();
     }
 
     public function test_gateway_dispatches_only_approved_payouts_and_completes_a_sweep_without_another_credit(): void
