@@ -10,6 +10,7 @@ use App\Models\DepositAddress;
 use App\Models\DepositMethod;
 use App\Models\PaymentNetwork;
 use App\Models\User;
+use App\Models\Withdrawal;
 use App\Models\WithdrawalSetting;
 use App\Services\Payments;
 use Filament\Actions\Testing\TestAction;
@@ -97,6 +98,37 @@ class PaymentsTest extends TestCase
         $this->assertDatabaseCount('wallet_entries', 2);
     }
 
+    public function test_withdrawal_records_are_scoped_and_summarize_the_entire_date_range(): void
+    {
+        $member = User::factory()->create();
+        $other = User::factory()->create();
+        $base = ['address' => '0x'.str_repeat('1', 40), 'fee_cents' => 200];
+        $create = fn (User $owner, string $status, int $amount, string $created, string $key) => Withdrawal::query()->create([
+            'user_id' => $owner->id, 'status' => $status, 'amount_cents' => $amount, 'total_debit_cents' => $amount + 200,
+            'idempotency_key' => $key, 'created_at' => $created,
+        ] + $base);
+        $create($member, 'completed', 7000, '2026-12-03 15:59:59', 'previous-day');
+        $create($member, 'review', 2500, '2026-12-03 16:00:00', 'review');
+        $create($member, 'transfer', 1000, '2026-12-04 03:00:00', 'transfer');
+        $create($member, 'completed', 5000, '2026-12-04 03:01:00', 'completed');
+        $create($member, 'failed', 2000, '2026-12-04 03:02:00', 'failed');
+        $create($other, 'completed', 9000, '2026-12-04 03:03:00', 'other');
+
+        $path = '/api/v1/withdrawals/records';
+        $this->getJson($path)->assertUnauthorized();
+        $range = $path.'?date_from=2026-12-04&date_to=2026-12-04';
+        $this->withToken($member->issueApiToken())->getJson($range.'&status=processing')
+            ->assertOk()->assertJsonCount(2, 'data')->assertJsonPath('data.0.status', 'processing')
+            ->assertJsonPath('data.0.amount_cents', 1000)->assertJsonPath('data.0.total_debit_cents', 1200)
+            ->assertJsonPath('meta.completed_cents', 5000)->assertJsonPath('meta.processing_cents', 3500);
+        $this->getJson($range.'&status=failed')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.status', 'failed')->assertJsonPath('meta.completed_cents', 5000);
+        $this->getJson($path.'?status=completed')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('meta.completed_cents', 12000);
+        $this->getJson($path.'?date_from=2026-12-05&date_to=2026-12-04')
+            ->assertUnprocessable()->assertJsonValidationErrors('date_to');
+    }
+
     public function test_withdrawal_does_not_debit_when_gateway_configuration_is_missing(): void
     {
         config(['payments.gateway_url' => null]);
@@ -136,6 +168,7 @@ class PaymentsTest extends TestCase
 
     public function test_member_address_and_deposit_feed_are_scoped_and_credits_use_a_cursor(): void
     {
+        $this->travelTo(now()->parse('2026-12-03T15:59:59Z'));
         $this->configureGateway();
         $user = User::factory()->create();
         $otherUser = User::factory()->create();
@@ -165,7 +198,8 @@ class PaymentsTest extends TestCase
         $this->getJson('/api/v1/deposits/status?after=0&token=USDT&network=BEP20', $headers)->assertOk()->assertJsonCount(0, 'data.confirming');
         $this->getJson('/api/v1/deposits/status?after=0&token=USDC&network=BEP20', $headers)->assertOk()->assertJsonCount(1, 'data.confirming');
         $this->getJson('/api/v1/deposits/records', $headers)->assertOk()->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.status', 'confirming')->assertJsonPath('data.0.amount_cents', null);
+            ->assertJsonPath('data.0.status', 'confirming')->assertJsonPath('data.0.amount_cents', null)
+            ->assertJsonPath('data.0.transfer_amount', '25')->assertJsonPath('meta.confirming_cents', 2500);
         $event['confirmations'] = 2;
         $this->sendCallback($event)->assertNoContent();
         $result = $this->getJson('/api/v1/deposits/status?after=0', $headers)->assertOk()->assertJsonPath('data.credited.0.amount_cents', 2500);
@@ -176,6 +210,23 @@ class PaymentsTest extends TestCase
             ->assertJsonPath('data.0.token', 'USDC')->assertJsonPath('data.0.network', 'BEP20');
         $this->getJson('/api/v1/deposits/records', $otherHeaders)->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/api/v1/deposits/records')->assertUnauthorized();
+
+        $this->travelTo(now()->parse('2026-12-03T16:00:00Z'));
+        $this->sendCallback(array_replace($event, [
+            'transaction_hash' => str_repeat('e', 64), 'amount' => '30', 'confirmations' => 1,
+        ]))->assertNoContent();
+        $this->sendCallback(array_replace($event, [
+            'transaction_hash' => str_repeat('f', 64), 'amount' => '0.004',
+        ]))->assertNoContent();
+        $records = '/api/v1/deposits/records?status=below_precision';
+        $this->getJson($records, $headers)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.credited_cents', 2500)->assertJsonPath('meta.confirming_cents', 3000)
+            ->assertJsonPath('data.0.transfer_amount', '0.004')->assertJsonPath('data.0.amount_cents', null);
+        $this->getJson($records.'&date_from=2026-12-04&date_to=2026-12-04', $headers)->assertOk()
+            ->assertJsonPath('meta.credited_cents', 0)->assertJsonPath('meta.confirming_cents', 3000)
+            ->assertJsonPath('meta.total', 1);
+        $this->getJson($records.'&date_from=2026-12-05&date_to=2026-12-04', $headers)
+            ->assertUnprocessable()->assertJsonValidationErrors('date_to');
     }
 
     public function test_gateway_dispatches_only_approved_payouts_and_completes_a_sweep_without_another_credit(): void

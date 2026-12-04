@@ -35,7 +35,7 @@
 | 方法 | 路径 | 用途 |
 |---|---|---|
 | GET | `/rentals/projects` | 已开放项目，按后台排序。可传 `language`。 |
-| GET | `/rentals/projects/{project}` | 项目详情及共享租赁条款 `terms`。可传 `language`。 |
+| GET | `/rentals/projects/{project}` | 项目详情及共享租赁条款 `terms`。可传 `language`。`registration_tutorial_slug` 对应已发布的注册教程，未配置时为 `null`。 |
 | POST | `/rentals/applications` | 提交前端确认的租金、周期、条款与账号资料。返回 201 及出租记录。 |
 | GET | `/rentals/applications` | 查询会员自己的出租记录。可传 `status`、`page`、`per_page`、`language`、`date_from` 和 `date_to`（新加坡提交日期，含起止日）。`meta` 返回所选时间段的状态数量、出租中每日收益及实际已获收益，金额单位为分。 |
 | GET | `/rentals/applications/{application}` | 按申请 ID 定位会员自己的单条记录。可传 `language`。 |
@@ -56,7 +56,7 @@
 }
 ```
 
-记录包含 `id`、`project_id`、`name`、`icon_url`、`status`、`review_reason`、`cost_cents`、`daily_cents`、`days`、`paid_days`、`received_cents`、`created_at`。状态为 `pending` 待审核、`active` 出租中、`expired` 已到期、`rejected` 审核未通过。审核通过次日新加坡时间 12:00 发放首笔，使用申请时保存的租金和天数。出租申请无需支付参考成本。账号资料由后台审核页查看，会员记录接口省略该字段。
+记录包含 `id`、`project_id`、`name`、`icon_url`、`status`、`review_reason`、`cost_cents`、`daily_cents`、`days`、`paid_days`、`received_cents`、`created_at`。`icon_url` 读取出租项目当前的图标，未上传时为 `null`。状态为 `pending` 待审核、`active` 出租中、`expired` 已到期、`rejected` 审核未通过。审核通过次日新加坡时间 12:00 发放首笔，使用申请时保存的租金和天数。出租申请无需支付参考成本。账号资料由后台审核页查看，会员记录接口省略该字段。
 
 ## 投资
 

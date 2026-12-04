@@ -7,6 +7,7 @@ use App\Models\ContentSource;
 use App\Models\HelpArticle;
 use App\Services\ContentCatalog;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -14,6 +15,7 @@ use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -25,13 +27,15 @@ class HelpArticleResource extends Resource
 
     protected static string|UnitEnum|null $navigationGroup = '内容管理';
 
-    protected static ?string $modelLabel = '帮助文章';
+    protected static ?string $modelLabel = '文章';
 
-    protected static ?string $pluralModelLabel = '帮助文章';
+    protected static ?string $pluralModelLabel = '文章中心';
 
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
+            Select::make('type')->label('文章类型')->options(HelpArticle::TYPES)
+                ->default(HelpArticle::HELP_CENTER)->required(),
             TextInput::make('slug')->label('文章地址标识')->required()->unique()->maxLength(100)
                 ->regex('/^[a-z0-9]+(-[a-z0-9]+)*$/D')->disabledOn('edit'),
             TextInput::make('sort_order')->label('排序')->required()->integer()->minValue(0)->default(0),
@@ -46,11 +50,14 @@ class HelpArticleResource extends Resource
         return $table
             ->columns([
                 TextColumn::make('title')->label('简体中文标题')->searchable(),
+                TextColumn::make('type')->label('文章类型')->badge()
+                    ->formatStateUsing(fn (string $state): string => HelpArticle::TYPES[$state] ?? $state),
                 TextColumn::make('slug')->label('文章地址标识'),
                 TextColumn::make('sort_order')->label('排序')->sortable(),
                 IconColumn::make('published')->label('已发布')->boolean(),
             ])
             ->defaultSort('sort_order')
+            ->filters([SelectFilter::make('type')->label('文章类型')->options(HelpArticle::TYPES)])
             ->recordActions([
                 EditAction::make()->using(fn (HelpArticle $record, array $data, ManageHelpArticles $livewire) => self::save($data, $livewire, $record)),
             ]);
@@ -62,9 +69,10 @@ class HelpArticleResource extends Resource
             $payoutArticle = ContentSource::query()->lockForUpdate()->findOrFail('help.payout_slug');
             $article = $record === null ? new HelpArticle : HelpArticle::query()->lockForUpdate()->findOrFail($record->id);
             $article->fill($data);
-            if ($payoutArticle->source_text === $article->slug && ! $article->published) {
+            if ($payoutArticle->source_text === $article->slug && (! $article->published || $article->type !== HelpArticle::HELP_CENTER)) {
                 $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
-                throw ValidationException::withMessages(["{$path}.published" => '请先在文案管理中更换收款地址帮助文章。']);
+                $field = $article->published ? 'type' : 'published';
+                throw ValidationException::withMessages(["{$path}.{$field}" => '请先在文案管理中更换收款地址帮助文章。']);
             }
             $article->save();
 

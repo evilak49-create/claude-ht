@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\HelpArticle;
 use App\Models\InvestmentOrder;
 use App\Models\InvestmentProject;
 use App\Models\RentalApplication;
@@ -47,6 +48,8 @@ class MemberProjectsController extends Controller
 
         return response()->json(['data' => $this->project($project, $this->projectTexts([$project], $language)) + [
             'terms' => $this->content->text('rental.terms', $language),
+            'registration_tutorial_slug' => $project->registrationTutorial()
+                ->where('published', true)->where('type', HelpArticle::REGISTRATION_TUTORIAL)->value('slug'),
         ]]);
     }
 
@@ -61,8 +64,9 @@ class MemberProjectsController extends Controller
             'account_data' => ['present', 'array', 'max:50'],
         ]);
         $language = $this->language($request);
+        $record = $workflow->apply($request->user(), $data, $language)->load('rentalProject:id,icon_url');
 
-        return response()->json(['data' => $this->rentalRecord($workflow->apply($request->user(), $data, $language), $language)], 201);
+        return response()->json(['data' => $this->rentalRecord($record, $language)], 201);
     }
 
     public function rentals(Request $request): JsonResponse
@@ -86,6 +90,7 @@ class MemberProjectsController extends Controller
             $counts[$state] = (int) $total->order_count;
         }
         $query->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
+            ->with('rentalProject:id,icon_url')
             ->latest('id');
 
         return $this->page($query, $filters, fn (RentalApplication $record) => $this->rentalRecord($record, $language), [
@@ -97,7 +102,8 @@ class MemberProjectsController extends Controller
 
     public function rental(Request $request, int $application): JsonResponse
     {
-        $record = RentalApplication::query()->where('user_id', $request->user()->id)->findOrFail($application);
+        $record = RentalApplication::query()->with('rentalProject:id,icon_url')
+            ->where('user_id', $request->user()->id)->findOrFail($application);
 
         return response()->json(['data' => $this->rentalRecord($record, $this->language($request))]);
     }
@@ -221,7 +227,7 @@ class MemberProjectsController extends Controller
             'id' => $record->id,
             'project_id' => $record->rental_project_id,
             'name' => $this->recordName('rental_projects', $record->rental_project_id, $record->project_name, $language),
-            'icon_url' => $record->icon_url,
+            'icon_url' => $record->rentalProject?->icon_url,
             'status' => $record->status,
             'review_reason' => $record->review_reason,
             'cost_cents' => $record->cost_cents,

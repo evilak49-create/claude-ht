@@ -5,14 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\Deposit;
 use App\Models\User;
 use App\Models\Withdrawal;
+use App\Services\BusinessCalendar;
 use App\Services\ChainAddress;
 use App\Services\DepositChecks;
 use App\Services\PaymentGateway;
 use App\Services\Payments;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use RuntimeException;
 
 class MemberPaymentsController extends Controller
@@ -85,13 +88,21 @@ class MemberPaymentsController extends Controller
 
     public function depositRecords(Request $request): JsonResponse
     {
-        $request->validate(['page' => ['sometimes', 'integer', 'min:1']]);
-        $records = Deposit::query()->with('method')->where('user_id', $request->user()->id)
+        $filters = $this->recordFilters($request, ['confirming', 'credited', 'below_precision']);
+        $query = $this->recordPeriod(Deposit::query()->where('user_id', $request->user()->id), $filters);
+        $summary = (clone $query)->whereIn('status', ['credited', 'confirming'])
+            ->selectRaw('status, SUM(amount_cents) AS amount_total')->groupBy('status')->toBase()->pluck('amount_total', 'status');
+        $records = $query->with('method')->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->latest('created_at')->latest('id')->paginate(20);
 
         return response()->json([
-            'data' => $records->getCollection()->map($this->depositPayload(...)),
-            'meta' => ['page' => $records->currentPage(), 'last_page' => $records->lastPage(), 'total' => $records->total()],
+            'data' => $records->getCollection()->map(fn (Deposit $record) => $this->depositPayload($record) + [
+                'transfer_amount' => (string) $record->amount,
+            ]),
+            'meta' => [
+                'page' => $records->currentPage(), 'last_page' => $records->lastPage(), 'total' => $records->total(),
+                'credited_cents' => (int) ($summary['credited'] ?? 0), 'confirming_cents' => (int) ($summary['confirming'] ?? 0),
+            ],
         ]);
     }
 
@@ -155,6 +166,50 @@ class MemberPaymentsController extends Controller
         $record = Withdrawal::query()->where('user_id', $request->user()->id)->findOrFail($withdrawal);
 
         return response()->json(['data' => $this->withdrawalPayload($record)]);
+    }
+
+    public function withdrawalRecords(Request $request): JsonResponse
+    {
+        $filters = $this->recordFilters($request, ['processing', 'completed', 'failed']);
+        $query = $this->recordPeriod(Withdrawal::query()->where('user_id', $request->user()->id), $filters);
+        $terminal = ['completed', 'failed'];
+        $completed = (clone $query)->where('status', 'completed')->sum('amount_cents');
+        $processing = (clone $query)->whereNotIn('status', $terminal)->sum('amount_cents');
+        $status = $filters['status'] ?? null;
+        match ($status) {
+            'processing' => $query->whereNotIn('status', $terminal),
+            'completed', 'failed' => $query->where('status', $status),
+            default => null,
+        };
+        $records = $query->latest('created_at')->latest('id')->paginate(20);
+
+        return response()->json([
+            'data' => $records->getCollection()->map($this->withdrawalPayload(...)),
+            'meta' => [
+                'page' => $records->currentPage(), 'last_page' => $records->lastPage(), 'total' => $records->total(),
+                'completed_cents' => (int) $completed, 'processing_cents' => (int) $processing,
+            ],
+        ]);
+    }
+
+    private function recordFilters(Request $request, array $statuses): array
+    {
+        return $request->validate([
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'status' => ['sometimes', Rule::in($statuses)],
+            'date_from' => ['required_with:date_to', 'date_format:Y-m-d'],
+            'date_to' => ['required_with:date_from', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+        ]);
+    }
+
+    private function recordPeriod(Builder $query, array $filters): Builder
+    {
+        if (isset($filters['date_from'], $filters['date_to'])) {
+            $query->where('created_at', '>=', BusinessCalendar::dayStart($filters['date_from']))
+                ->where('created_at', '<', BusinessCalendar::dayStart($filters['date_to'])->addDay());
+        }
+
+        return $query;
     }
 
     private function depositPayload(Deposit $deposit): array

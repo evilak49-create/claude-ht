@@ -9,6 +9,7 @@
 | `GET /deposits/methods` | 无 | 数组，每项 `token`、`network`、`contract`、`confirmations`，仅列已开放的组合 |
 | `POST /deposits/address` | `token` 和 `network`，均必填 | `token`、`network`、`address`，二维码由前端使用 `address` 本地生成。同一会员同一网络复用地址 |
 | `GET /deposits/status` | 可选 `after`。如查询选定充值方式的确认中记录，同时传 `token` 和 `network` | `confirming`、`credited`、`cursor`、`has_more`、`balance_cents` |
+| `GET /deposits/records` | 可传 `page`、`status`（`confirming`、`credited` 或 `below_precision`），以及一对含起止日的新加坡检测日期 `date_from`、`date_to` | 充值记录及精确链上金额 `transfer_amount`。分页元数据中的 `credited_cents` 和 `confirming_cents` 是所选日期内的合计，不受状态筛选或页码影响 |
 | `POST /deposits/checks` | `token` 和 `network`，均必填，须已获取充值地址 | 以 202 返回查询状态。同一组合确认期间复用现有查询 |
 | `GET /deposits/checks` | `token` 和 `network`，均必填 | 未发起时返回 `null`，否则返回 `status`（`checking`、`credited`、`chain_pending` 或 `timed_out`）和 `amount_cents` |
 | `GET /payout-address` | 无 | `network` 和 `address`，未绑定为 null |
@@ -16,6 +17,7 @@
 | `GET /withdrawals/settings` | 无 | 提现确认信息，金额相关字段为 null |
 | `POST /withdrawals/quote` | `amount_cents` | 完整提现确认信息，一并返回当前余额和 `can_submit` |
 | `POST /withdrawals` | `amount_cents`、`confirmed_address`、`confirmed_fee_cents`，请求头 `Idempotency-Key` | 提现详情和 `balance_cents`。新申请 201，重复提交已成功的同一申请 200 |
+| `GET /withdrawals/records` | 可传 `page`、`status`（`processing`、`completed` 或 `failed`）及一对含起止日的新加坡申请日期 `date_from`、`date_to` | 会员提现详情数组。分页元数据的 `completed_cents` 和 `processing_cents` 按日期范围汇总申请金额，不受状态筛选或页码影响 |
 | `GET /withdrawals/{withdrawal}` | 提现编号 | 当前会员的提现详情 |
 
 ### 充值状态轮询

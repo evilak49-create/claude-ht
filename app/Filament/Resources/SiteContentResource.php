@@ -69,7 +69,8 @@ class SiteContentResource extends Resource
             $key = $record->key;
             if ($key === 'help.payout_slug') {
                 return [Select::make('source_text')->label(self::LABELS[$key])->required()
-                    ->options(fn () => HelpArticle::query()->where('published', true)->orderBy('sort_order')->pluck('title', 'slug'))];
+                    ->options(fn () => HelpArticle::query()->where('published', true)
+                        ->where('type', HelpArticle::HELP_CENTER)->orderBy('sort_order')->pluck('title', 'slug'))];
             }
             if ($key === 'support.avatar_url') {
                 return [PublicImageUpload::make('source_text')->label(self::LABELS[$key])->directory('images/support')->required()];
@@ -135,7 +136,7 @@ class SiteContentResource extends Resource
         return DB::transaction(function () use ($record, $text, $translations, $livewire) {
             if ($record->key === 'help.payout_slug') {
                 ContentSource::query()->lockForUpdate()->findOrFail($record->key);
-                if (! HelpArticle::query()->where('slug', $text)->where('published', true)->exists()) {
+                if (! HelpArticle::query()->where('slug', $text)->where('published', true)->where('type', HelpArticle::HELP_CENTER)->exists()) {
                     $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
                     throw ValidationException::withMessages(["{$path}.source_text" => '请选择已发布的帮助文章。']);
                 }

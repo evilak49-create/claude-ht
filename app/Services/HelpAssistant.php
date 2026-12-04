@@ -27,7 +27,8 @@ class HelpAssistant
         $language = ContentLanguage::findOrFail($languageCode);
         $articles = [];
         $characters = 0;
-        $articlesQuery = HelpArticle::query()->where('published', true)->orderBy('sort_order')->orderBy('id');
+        $articlesQuery = HelpArticle::query()->where('published', true)
+            ->where('type', HelpArticle::HELP_CENTER)->orderBy('sort_order')->orderBy('id');
         foreach ($articlesQuery->cursor() as $article) {
             $body = mb_substr($article->body, 0, 6000);
             $characters += mb_strlen($article->title) + mb_strlen($body);

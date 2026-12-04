@@ -99,6 +99,19 @@ class ContentSupportTest extends TestCase
             ->assertJsonCount(0, 'data.messages');
     }
 
+    public function test_guest_support_answers_public_questions_without_creating_member_history(): void
+    {
+        config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
+        Http::fake(['example.test/*' => Http::response(['choices' => [['message' => ['content' => json_encode([
+            'answer' => 'Use BEP20 for the payout address.', 'article_slugs' => ['bep20'],
+        ])]]]])]);
+        $this->postJson('/api/v1/support/guest', ['message' => 'Which payout network?', 'language' => 'en'])
+            ->assertOk()->assertExactJson(['data' => ['reply' => 'Use BEP20 for the payout address.']]);
+        Http::assertSent(fn ($request) => json_decode($request['messages'][1]['content'], true)['history'] === []);
+        $this->assertDatabaseCount('support_conversations', 0);
+        $this->assertDatabaseCount('support_exchanges', 0);
+    }
+
     public function test_support_can_use_published_articles_without_an_ai_provider(): void
     {
         config(['content-ai.endpoint' => null, 'content-ai.model' => null]);
@@ -134,19 +147,6 @@ class ContentSupportTest extends TestCase
         $this->getJson('/api/v1/support/conversation')->assertJsonCount(2, 'data.messages');
     }
 
-    public function test_guest_support_answers_public_questions_without_creating_member_history(): void
-    {
-        config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
-        Http::fake(['example.test/*' => Http::response(['choices' => [['message' => ['content' => json_encode([
-            'answer' => 'Use BEP20 for the payout address.', 'article_slugs' => ['bep20'],
-        ])]]]])]);
-        $this->postJson('/api/v1/support/guest', ['message' => 'Which payout network?', 'language' => 'en'])
-            ->assertOk()->assertExactJson(['data' => ['reply' => 'Use BEP20 for the payout address.']]);
-        Http::assertSent(fn ($request) => json_decode($request['messages'][1]['content'], true)['history'] === []);
-        $this->assertDatabaseCount('support_conversations', 0);
-        $this->assertDatabaseCount('support_exchanges', 0);
-    }
-
     public function test_administrator_can_publish_content_and_edit_the_live_language_pack(): void
     {
         $administrator = Administrator::query()->create([
@@ -154,7 +154,7 @@ class ContentSupportTest extends TestCase
         ]);
         $this->actingAs($administrator, 'admin');
         $this->get('/admin/site-contents')->assertOk();
-        $this->get('/admin/help-articles')->assertOk();
+        $this->get('/admin/help-articles')->assertOk()->assertSee('文章中心');
         $this->get('/admin/content-languages')->assertOk();
 
         Livewire::test(ManageSiteContent::class)
@@ -184,6 +184,31 @@ class ContentSupportTest extends TestCase
             ->assertHasNoActionErrors();
         $this->getJson('/api/v1/languages/en/pack')->assertOk()->assertJsonPath('data.messages.home', 'Start')->assertJsonPath('data.version', $english->pack_version + 1)
             ->assertJson(['data' => ['messages' => ['account.changePassword' => 'Update password']]]);
+    }
+
+    public function test_article_center_classifies_articles_without_changing_active_rental_terms(): void
+    {
+        $administrator = Administrator::query()->create([
+            'name' => 'Article Editor', 'email' => 'article-editor@example.com', 'password' => 'test-admin-password',
+        ]);
+        $this->actingAs($administrator, 'admin');
+        $terms = $this->getJson('/api/v1/content')->json('data.rental.terms');
+
+        foreach ([
+            'account-registration' => HelpArticle::REGISTRATION_TUTORIAL,
+            'rental-policy-explainer' => 'rental_terms',
+        ] as $slug => $type) {
+            Livewire::test(ManageHelpArticles::class)
+                ->callAction('create', [
+                    'slug' => $slug, 'type' => $type, 'title' => '新文章', 'body' => '正文', 'published' => true,
+                ])->assertHasNoActionErrors();
+            $this->assertDatabaseHas('help_articles', ['slug' => $slug, 'type' => $type]);
+            $this->getJson("/api/v1/help/articles/{$slug}")->assertOk()->assertJsonPath('data.type', $type);
+            $this->getJson('/api/v1/help/articles')->assertJsonMissing(['slug' => $slug]);
+        }
+
+        $this->getJson('/api/v1/help/articles')->assertJsonPath('data.0.type', HelpArticle::HELP_CENTER);
+        $this->getJson('/api/v1/content')->assertJsonPath('data.rental.terms', $terms);
     }
 
     public function test_copy_management_edits_both_interface_languages_and_project_fields(): void

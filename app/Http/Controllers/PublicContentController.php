@@ -74,7 +74,7 @@ class PublicContentController extends Controller
     public function articles(Request $request): JsonResponse
     {
         $language = $this->language($request);
-        $articles = $this->published()->orderBy('sort_order')->orderBy('id')->get();
+        $articles = $this->published()->where('type', HelpArticle::HELP_CENTER)->orderBy('sort_order')->orderBy('id')->get();
         $titles = $this->catalog->texts($articles->mapWithKeys(fn (HelpArticle $article) => [$article->contentKey('title') => $article->title])->all(), $language);
 
         return response()->json(['data' => $articles->map(fn (HelpArticle $article) => $this->summarize($article, $titles[$article->contentKey('title')]))]);
@@ -92,7 +92,7 @@ class PublicContentController extends Controller
     {
         $language = $this->language($request);
         $slug = $this->catalog->text('help.payout_slug', ContentCatalog::DEFAULT_LANGUAGE)['text'];
-        $article = $this->published()->where('slug', $slug)->firstOrFail();
+        $article = $this->published()->where('type', HelpArticle::HELP_CENTER)->where('slug', $slug)->firstOrFail();
 
         return response()->json(['data' => $this->detail($article, $language)]);
     }
@@ -111,7 +111,7 @@ class PublicContentController extends Controller
 
     private function summarize(HelpArticle $article, array $title): array
     {
-        return ['id' => $article->id, 'slug' => $article->slug, 'sort_order' => $article->sort_order, 'title' => $title];
+        return ['id' => $article->id, 'slug' => $article->slug, 'type' => $article->type, 'sort_order' => $article->sort_order, 'title' => $title];
     }
 
     private function detail(HelpArticle $article, string $language): array

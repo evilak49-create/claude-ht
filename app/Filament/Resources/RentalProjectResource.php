@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\Forms\PublicImageUpload;
 use App\Filament\Resources\RentalProjectResource\Pages\ManageRentalProjects;
+use App\Models\HelpArticle;
 use App\Models\RentalProject;
 use App\Services\ContentCatalog;
 use Filament\Actions\EditAction;
@@ -16,6 +17,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class RentalProjectResource extends Resource
 {
@@ -34,6 +36,10 @@ class RentalProjectResource extends Resource
         return $schema->components([
             TextInput::make('name')->label('项目名称（简体中文）')->required()->maxLength(255),
             PublicImageUpload::make('icon_url')->label('项目图标')->directory('images/rental-projects'),
+            Select::make('registration_tutorial_id')->label('账号注册教程')
+                ->relationship('registrationTutorial', 'title', fn (Builder $query) => $query
+                    ->where('published', true)->where('type', HelpArticle::REGISTRATION_TUTORIAL))
+                ->searchable()->helperText('请先在内容管理的文章中心发布注册教程，再选择对应文章。留空时，前台显示通用注册步骤。'),
             TextInput::make('cost_cents')->label('账号参考成本（USD 分）')->integer()->minValue(0)->maxValue(100000000000)->default(0)->required(),
             TextInput::make('daily_cents')->label('每日租金（USD 分）')->integer()->minValue(1)->maxValue(100000000000)->required(),
             TextInput::make('days')->label('发放天数')->integer()->minValue(1)->maxValue(3650)->required(),

@@ -3,10 +3,16 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class RentalProject extends Model
 {
     protected $guarded = [];
+
+    public function registrationTutorial(): BelongsTo
+    {
+        return $this->belongsTo(HelpArticle::class, 'registration_tutorial_id');
+    }
 
     protected function casts(): array
     {

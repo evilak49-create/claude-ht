@@ -30,4 +30,9 @@ class RentalApplication extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    public function rentalProject(): BelongsTo
+    {
+        return $this->belongsTo(RentalProject::class);
+    }
 }
