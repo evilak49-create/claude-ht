@@ -34,7 +34,7 @@
 | GET | `/rentals/projects` | 已开放项目，按后台排序。可传 `language`。 |
 | GET | `/rentals/projects/{project}` | 项目详情及共享租赁条款 `terms`。可传 `language`。 |
 | POST | `/rentals/applications` | 提交前端确认的租金、周期、条款与账号资料。返回 201 及出租记录。 |
-| GET | `/rentals/applications` | 按状态查询会员自己的记录。可传 `status`、`page`、`per_page`、`language`。省略状态查询全部。 |
+| GET | `/rentals/applications` | 查询会员自己的出租记录。可传 `status`、`page`、`per_page`、`language`、`date_from` 和 `date_to`（新加坡提交日期，含起止日）。`meta` 返回所选时间段的状态数量、出租中每日收益及实际已获收益，金额单位为分。 |
 | GET | `/rentals/applications/{application}` | 按申请 ID 定位会员自己的单条记录。可传 `language`。 |
 
 项目对象包含 `id`、`name` 内容对象、`icon_url`、`is_open`、`cost_cents`、`daily_cents`、`days`、`total_cents`、`return_percent` 和有序的 `application_fields`。参考成本为 0 时 `return_percent` 为 null。申请字段包含 `key`、`label`、`label_content`、`type`、`required`。支持的 `type` 为 `text`、`textarea`、`password`、`email`、`number`。输入值按字符串提交。
@@ -62,7 +62,7 @@
 | GET | `/investments/projects` | 项目列表，含未开放项目。可传 `language`。 |
 | GET | `/investments/projects/{project}` | 项目最新配置。可传 `language`。 |
 | POST | `/investments/orders` | 按会员确认的份数和条件扣钱包余额。201 返回订单和 `balance_cents`。 |
-| GET | `/investments/orders` | 按 `status`、`date_from`、`date_to`、`page`、`per_page`、`language` 筛选。默认新加坡时间今天，指定时间时需同时提供起止日期。 |
+| GET | `/investments/orders` | 按 `status`、`date_from`、`date_to`、`page`、`per_page`、`language` 筛选。默认新加坡时间今天。指定时间时须同时提供起止日期，也可传 `all_dates=1` 查询全部时间。状态数量和累计已到账金额按整个时间范围汇总。 |
 | GET | `/investments/orders/{order}` | 按 ID 读取会员自己的订单。可传 `language`。 |
 
 项目包含 `id`、`name` 内容对象、`icon_url`、`is_open`、`price_cents`（每份投入）、`daily_cents`（每份每日到账）、`days` 和 `total_per_share_cents`。
@@ -86,7 +86,7 @@
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/wallet/entries` | 会员流水，由新到旧。可传 `direction=all|income|expense`、`page`、`per_page`。 |
+| GET | `/wallet/entries` | 会员流水，由新到旧。可传 `direction=all|income|expense`、`page`、`per_page`、`from`、`to`（新加坡日期，含起止日）。`meta.summary` 返回所选时间段的收入和支出总额，`meta.days` 返回本页涉及日期按收支筛选后的完整笔数和净额，金额单位为分。 |
 | GET | `/wallet/entries/{entry}` | 根据提现提交返回的 `wallet_entry_id` 或其他流水标识定位。 |
 
 流水包含 `id`、`type`、`reference`、`amount_cents`、`balance_after_cents`、`currency`、`direction`、`status`、`withdrawal_id`、`activity_kind`、`created_at`。`type` 为 `deposit` 充值、`withdrawal` 提现、`withdrawal_refund` 提现退款、`rental` 出租租金、`investment_purchase` 投资支出、`investment` 投资发放、`commission` 返佣或 `activity_reward` 活动奖励。活动子类型为 `agent_contest`、`golden_egg` 或 `invite_task`。已记账流水的状态为 `posted`，提现支出用 `processing`、`completed` 或 `failed`。失败退款单列正向记录。

@@ -69,14 +69,30 @@ class MemberProjectsController extends Controller
     {
         $filters = $request->validate([
             'status' => ['nullable', Rule::in(array_keys(RentalApplication::STATUSES))],
+            'date_from' => ['required_with:date_to', 'nullable', 'date_format:Y-m-d'],
+            'date_to' => ['required_with:date_from', 'nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             ...$this->pageRules(),
         ]);
         $language = $this->language($request);
-        $query = RentalApplication::query()->where('user_id', $request->user()->id)
-            ->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
+        $query = RentalApplication::query()->where('user_id', $request->user()->id);
+        if (isset($filters['date_from'], $filters['date_to'])) {
+            $query->where('created_at', '>=', BusinessCalendar::dayStart($filters['date_from']))
+                ->where('created_at', '<', BusinessCalendar::dayStart($filters['date_to'])->addDay());
+        }
+        $totals = (clone $query)->selectRaw('status, COUNT(*) AS order_count, SUM(daily_cents) AS daily_cents, SUM(received_cents) AS received_cents')
+            ->groupBy('status')->toBase()->get()->keyBy('status');
+        $counts = array_fill_keys(array_keys(RentalApplication::STATUSES), 0);
+        foreach ($totals as $state => $total) {
+            $counts[$state] = (int) $total->order_count;
+        }
+        $query->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
             ->latest('id');
 
-        return $this->page($query, $filters, fn (RentalApplication $record) => $this->rentalRecord($record, $language));
+        return $this->page($query, $filters, fn (RentalApplication $record) => $this->rentalRecord($record, $language), [
+            'status_counts' => $counts,
+            'active_daily_cents' => (int) ($totals->get('active')->daily_cents ?? 0),
+            'received_cents' => $totals->sum(fn (object $total) => (int) $total->received_cents),
+        ]);
     }
 
     public function rental(Request $request, int $application): JsonResponse
@@ -122,19 +138,31 @@ class MemberProjectsController extends Controller
     {
         $filters = $request->validate([
             'status' => ['nullable', Rule::in(array_keys(InvestmentOrder::STATUSES))],
+            'all_dates' => ['sometimes', 'boolean'],
             'date_from' => ['required_with:date_to', 'nullable', 'date_format:Y-m-d'],
             'date_to' => ['required_with:date_from', 'nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             ...$this->pageRules(),
         ]);
-        $start = BusinessCalendar::dayStart($filters['date_from'] ?? null);
-        $end = BusinessCalendar::dayStart($filters['date_to'] ?? null)->addDay();
         $language = $this->language($request);
-        $query = InvestmentOrder::query()->where('user_id', $request->user()->id)
-            ->where('created_at', '>=', $start)->where('created_at', '<', $end)
-            ->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
+        $query = InvestmentOrder::query()->where('user_id', $request->user()->id);
+        if (isset($filters['date_from']) || ! ($filters['all_dates'] ?? false)) {
+            $start = BusinessCalendar::dayStart($filters['date_from'] ?? null);
+            $end = BusinessCalendar::dayStart($filters['date_to'] ?? null)->addDay();
+            $query->where('created_at', '>=', $start)->where('created_at', '<', $end);
+        }
+        $totals = (clone $query)->selectRaw('status, COUNT(*) AS order_count, SUM(received_cents) AS received_cents')
+            ->groupBy('status')->toBase()->get()->keyBy('status');
+        $counts = array_fill_keys(array_keys(InvestmentOrder::STATUSES), 0);
+        foreach ($totals as $state => $total) {
+            $counts[$state] = (int) $total->order_count;
+        }
+        $query->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
             ->latest('id');
 
-        return $this->page($query, $filters, fn (InvestmentOrder $record) => $this->investmentRecord($record, $language));
+        return $this->page($query, $filters, fn (InvestmentOrder $record) => $this->investmentRecord($record, $language), [
+            'status_counts' => $counts,
+            'received_cents' => $totals->sum(fn (object $total) => (int) $total->received_cents),
+        ]);
     }
 
     public function investment(Request $request, int $order): JsonResponse
@@ -201,12 +229,19 @@ class MemberProjectsController extends Controller
             'days' => $record->days,
             'paid_days' => $record->paid_days,
             'received_cents' => $record->received_cents,
+            'expires_at' => $record->expires_at?->toISOString(),
             'created_at' => $record->created_at->toISOString(),
         ];
     }
 
     private function investmentRecord(InvestmentOrder $record, string $language): array
     {
+        $end = match ($record->status) {
+            'completed' => $record->completed_at,
+            'active' => $record->next_payout_at?->addDays(max(0, $record->days - $record->paid_days - 1)),
+            default => null,
+        };
+
         return [
             'id' => $record->id,
             'project_id' => $record->investment_project_id,
@@ -220,6 +255,7 @@ class MemberProjectsController extends Controller
             'days' => $record->days,
             'paid_days' => $record->paid_days,
             'received_cents' => $record->received_cents,
+            'end_at' => $end?->toISOString(),
             'created_at' => $record->created_at->toISOString(),
         ];
     }
@@ -241,13 +277,13 @@ class MemberProjectsController extends Controller
         return ['page' => ['nullable', 'integer', 'min:1'], 'per_page' => ['nullable', 'integer', 'between:1,100']];
     }
 
-    private function page(Builder $query, array $filters, callable $serialize): JsonResponse
+    private function page(Builder $query, array $filters, callable $serialize, array $meta = []): JsonResponse
     {
         $page = $query->paginate($filters['per_page'] ?? 20);
 
         return response()->json([
             'data' => $page->getCollection()->map($serialize),
-            'meta' => ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()],
+            'meta' => ['page' => $page->currentPage(), 'per_page' => $page->perPage(), 'total' => $page->total(), 'last_page' => $page->lastPage()] + $meta,
         ]);
     }
 }

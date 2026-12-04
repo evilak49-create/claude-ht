@@ -96,7 +96,10 @@ class ProjectWorkflowTest extends TestCase
             ->assertHasNoActionErrors();
         $application = RentalApplication::query()->findOrFail($id);
         $this->assertSame('2026-12-03T04:00:00.000000Z', $application->next_payout_at->toISOString());
-        $this->getJson('/api/v1/rentals/applications?status=active')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/rentals/applications?status=active&date_from=2026-12-02&date_to=2026-12-02')
+            ->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.status_counts.active', 1)->assertJsonPath('meta.active_daily_cents', 500)
+            ->assertJsonPath('meta.received_cents', 0)->assertJsonPath('data.0.expires_at', '2026-12-04T04:00:00.000000Z');
         $this->artisan('rental:settle')->expectsOutput('0 payouts posted.')->assertSuccessful();
 
         $this->travelTo(now()->parse('2026-12-04T04:00:00Z'));
@@ -104,6 +107,11 @@ class ProjectWorkflowTest extends TestCase
         $this->artisan('rental:settle')->expectsOutput('0 payouts posted.')->assertSuccessful();
         $this->getJson("/api/v1/rentals/applications/$id")->assertOk()
             ->assertJsonPath('data.status', 'expired')->assertJsonPath('data.received_cents', 1000);
+        $this->getJson('/api/v1/rentals/applications?status=active&date_from=2026-12-02&date_to=2026-12-02')
+            ->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.status_counts.expired', 1)
+            ->assertJsonPath('meta.active_daily_cents', 0)->assertJsonPath('meta.received_cents', 1000);
+        $this->getJson('/api/v1/rentals/applications?date_from=2026-12-03&date_to=2026-12-03')
+            ->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.received_cents', 0);
         $this->assertSame(1000, $member->fresh()->balance_cents);
     }
 
@@ -125,6 +133,9 @@ class ProjectWorkflowTest extends TestCase
             ->assertConflict()->assertJsonPath('code', 'insufficient_balance');
         $this->assertDatabaseCount('investment_orders', 1);
         $this->assertSame('2026-12-03T04:00:00.000000Z', InvestmentOrder::query()->findOrFail($one)->next_payout_at->toISOString());
+        $this->getJson('/api/v1/investments/orders')
+            ->assertOk()->assertJsonPath('data.0.end_at', '2026-12-04T04:00:00.000000Z')
+            ->assertJsonPath('meta.status_counts.active', 1)->assertJsonPath('meta.received_cents', 0);
 
         $project->update(['daily_cents' => 3000]);
         $this->travelTo(now()->parse('2026-12-04T04:00:00Z'));
@@ -132,6 +143,9 @@ class ProjectWorkflowTest extends TestCase
         $this->getJson('/api/v1/investments/orders')->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/api/v1/investments/orders?status=completed&date_from=2026-12-02&date_to=2026-12-02')
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.paid_days', 2)->assertJsonPath('data.0.received_cents', 36000);
+        $this->getJson('/api/v1/investments/orders?status=active&all_dates=1')
+            ->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.status_counts.completed', 1)
+            ->assertJsonPath('meta.received_cents', 36000);
         $this->assertSame(56000, $member->fresh()->balance_cents);
         $this->assertSame(2, WalletEntry::query()->where('type', 'investment')->count());
         $other = User::factory()->create();

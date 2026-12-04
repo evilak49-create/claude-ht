@@ -108,4 +108,33 @@ class MemberApiTest extends TestCase
             ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $entry->id);
         $this->assertSame(1000, $member->fresh()->balance_cents);
     }
+
+    public function test_ledger_date_totals_cover_all_pages_and_use_the_singapore_day(): void
+    {
+        $member = User::factory()->create();
+        $other = User::factory()->create();
+        $wallet = app(Wallet::class);
+        $this->travelTo(now()->parse('2026-12-03T15:59:59Z'));
+        $wallet->credit($member->id, 500, 'deposit', 'before-range');
+        $this->travelTo(now()->parse('2026-12-03T16:00:00Z'));
+        $wallet->credit($member->id, 4000, 'deposit', 'range-start');
+        $wallet->credit($other->id, 10000, 'deposit', 'other-member');
+        $this->travelTo(now()->parse('2026-12-04T15:59:59Z'));
+        $wallet->credit($member->id, 1200, 'rental', 'range-credit');
+        $wallet->debit($member->id, 2000, 'investment_purchase', 'range-debit');
+        $this->travelTo(now()->parse('2026-12-04T16:00:00Z'));
+        $wallet->credit($member->id, 800, 'deposit', 'after-range');
+        $range = '/api/v1/wallet/entries?from=2026-12-04&to=2026-12-04&per_page=1';
+
+        $this->withToken($member->issueApiToken())->getJson($range)
+            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.summary.income_cents', 5200)->assertJsonPath('meta.summary.expense_cents', 2000)
+            ->assertJsonPath('meta.days.2026-12-04.count', 3)->assertJsonPath('meta.days.2026-12-04.net_cents', 3200);
+        $this->getJson($range.'&direction=income&page=2')
+            ->assertOk()->assertJsonPath('data.0.amount_cents', 4000)
+            ->assertJsonPath('meta.summary.expense_cents', 2000)
+            ->assertJsonPath('meta.days.2026-12-04.count', 2)->assertJsonPath('meta.days.2026-12-04.net_cents', 5200);
+        $this->getJson('/api/v1/wallet/entries?from=2026-12-05&to=2026-12-04')
+            ->assertUnprocessable()->assertJsonValidationErrors('to');
+    }
 }
