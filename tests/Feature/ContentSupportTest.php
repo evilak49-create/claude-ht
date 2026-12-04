@@ -99,6 +99,23 @@ class ContentSupportTest extends TestCase
             ->assertJsonCount(0, 'data.messages');
     }
 
+    public function test_support_can_use_published_articles_without_an_ai_provider(): void
+    {
+        config(['content-ai.endpoint' => null, 'content-ai.model' => null]);
+        Http::fake();
+        $article = $this->getJson('/api/v1/help/articles/bep20?language=en')->assertOk()->json('data.body.text');
+        $this->postJson('/api/v1/support/guest', ['message' => 'Where is the payout address?', 'language' => 'en'])
+            ->assertOk()->assertJsonPath('data.reply', $article);
+        $this->postJson('/api/v1/support/guest', ['message' => 'How do I bake bread?', 'language' => 'en'])
+            ->assertOk()->assertJsonPath('data.reply', 'The help center does not currently cover this question.');
+
+        $member = User::factory()->create();
+        $this->withToken($member->issueApiToken())->postJson('/api/v1/support/messages', [
+            'message' => 'BEP20', 'language' => 'en', 'request_id' => 'ee857463-2e0a-4c6f-b61c-762dde93f301',
+        ])->assertCreated()->assertJsonPath('data.reply.message', $article);
+        Http::assertNothingSent();
+    }
+
     public function test_a_failed_support_request_can_be_retried_without_duplicate_messages(): void
     {
         config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
