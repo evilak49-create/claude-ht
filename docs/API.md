@@ -58,32 +58,21 @@
 
 记录包含 `id`、`project_id`、`name`、`icon_url`、`status`、`review_reason`、`cost_cents`、`daily_cents`、`days`、`paid_days`、`received_cents`、`created_at`。`icon_url` 读取出租项目当前的图标，未上传时为 `null`。状态为 `pending` 待审核、`active` 出租中、`expired` 已到期、`rejected` 审核未通过。审核通过次日新加坡时间 12:00 发放首笔，使用申请时保存的租金和天数。出租申请无需支付参考成本。账号资料由后台审核页查看，会员记录接口省略该字段。
 
-## 投资
+## 商城
+
+商城商品直接读取开放出租、且配置了商城售价的出租项目。后台另设每个账号的提货费。下单时保存成交价、单个提货费和 30 天操作期限。一笔订单按数量生成独立的账号购买记录。下单时后台不分配账号。
 
 | 方法 | 路径 | 用途 |
 |---|---|---|
-| GET | `/investments/projects` | 项目列表，含未开放项目。可传 `language`。 |
-| GET | `/investments/projects/{project}` | 项目最新配置。可传 `language`。 |
-| POST | `/investments/orders` | 按会员确认的份数和条件扣钱包余额。201 返回订单和 `balance_cents`。 |
-| GET | `/investments/orders` | 按 `status`、`date_from`、`date_to`、`page`、`per_page`、`language` 筛选。默认新加坡时间今天。指定时间时须同时提供起止日期，也可传 `all_dates=1` 查询全部时间。状态数量和累计已到账金额按整个时间范围汇总。 |
-| GET | `/investments/orders/{order}` | 按 ID 读取会员自己的订单。可传 `language`。 |
+| GET | /shop/products | 商品名称、图片、商城售价及单个提货费。 |
+| GET | /shop/orders | 分页列出会员自己的账号购买记录，可传 page、status、language。 |
+| POST | /shop/orders | 以 project_id、quantity、unit_price_cents、pickup_fee_cents 确认购买，扣减可用余额。 |
+| GET | /shop/items/{item} | 读取单个已购账号的状态、当前出租条件和租赁条款。 |
+| POST | /shop/items/{item}/rent | 核对 daily_cents、days、terms_version 和 terms_accepted，提交后立即进入出租中。 |
+| POST | /shop/items/{item}/pickup | 按购买记录保存的单个提货费扣款并进入待交付。 |
+| GET | /shop/items/{item}/delivery | 会员本人读取已交付的账号详情。 |
 
-项目包含 `id`、`name` 内容对象、`icon_url`、`is_open`、`price_cents`（每份投入）、`daily_cents`（每份每日到账）、`days` 和 `total_per_share_cents`。
-
-提交示例
-
-```json
-{
-  "project_id": 1,
-  "price_cents": 10000,
-  "daily_cents": 400,
-  "days": 30,
-  "shares": 3,
-  "language": "zh-CN"
-}
-```
-
-示例订单扣款 300 USD，每日到账 12 USD，周期内共到账 360 USD，已包含本金。记录包含 `id`、`project_id`、`name`、`icon_url`、`status`、`exception_reason`、`price_cents`、`daily_cents`、`shares`、`days`、`paid_days`、`received_cents`、`created_at`。状态为 `active` 收益中、`exception` 异常、`completed` 已完成。进度使用 `paid_days / days`。投资记录按下单时间筛选，发放时间不改变记录所属日期。
+写入请求需要 Idempotency-Key。30 天仅限制提交时间。有效期内提交的出租按完整的约定周期结算，首笔租金于次日新加坡时间 12:00 发放。有效期内已付费的提货可在期限结束后交付。出租期满、完成交付和未操作过期均为终态。
 
 ## 资金明细
 

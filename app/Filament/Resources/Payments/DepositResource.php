@@ -26,7 +26,7 @@ class DepositResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->defaultSort('id', 'desc')->columns([
-            TextColumn::make('id')->label('编号')->sortable(),
+            TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
             TextColumn::make('user.name')->label('会员')->searchable(),
             TextColumn::make('method.token')->label('代币'),
             TextColumn::make('network')->label('网络'),

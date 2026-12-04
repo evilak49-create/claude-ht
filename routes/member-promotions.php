@@ -10,7 +10,7 @@ Route::controller(MemberPromotionsController::class)->group(function (): void {
     Route::get('activities/golden-egg', 'egg');
     Route::post('activities/golden-egg/smash', 'smash');
     Route::get('activities/invite-tasks', 'tasks');
-    Route::post('activities/invite-tasks/{kind}/claim', 'claimTask')->whereIn('kind', ['rental', 'investment']);
+    Route::post('activities/invite-tasks/{kind}/claim', 'claimTask')->whereIn('kind', ['rental']);
     Route::get('team', 'team');
     Route::post('team/commission/claim', 'claimCommission');
 });

@@ -40,7 +40,6 @@ class SiteContentResource extends Resource
         'pack.' => '界面文案',
         'help.' => '帮助文章',
         'rental_projects.' => '出租项目',
-        'investment_projects.' => '投资项目',
     ];
 
     protected static ?string $model = ContentSource::class;
@@ -53,7 +52,7 @@ class SiteContentResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->where(function (Builder $query): void {
+        return parent::getEloquentQuery()->where('key', 'not like', 'pack.invest%')->where('key', 'not like', 'help.investment.%')->where(function (Builder $query): void {
             $query->whereIn('key', array_keys(self::LABELS));
             foreach (array_keys(self::GROUPS) as $group) {
                 if ($group !== 'site') {

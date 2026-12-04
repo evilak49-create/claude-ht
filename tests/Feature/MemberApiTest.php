@@ -103,7 +103,7 @@ class MemberApiTest extends TestCase
         $this->travelTo(now()->parse('2026-12-01T15:59:00Z'));
         $wallet->credit($member->id, 500, 'rental', 'previous-day');
         $this->travelTo(now()->parse('2026-12-01T16:00:00Z'));
-        $wallet->credit($member->id, 1200, 'investment', 'today-payout');
+        $wallet->credit($member->id, 1200, 'rental', 'today-payout');
         $wallet->credit($member->id, 10000, 'deposit', 'today-deposit');
 
         $this->withToken($member->issueApiToken())->getJson('/api/v1/home')

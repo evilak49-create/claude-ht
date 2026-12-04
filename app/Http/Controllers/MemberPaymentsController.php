@@ -216,6 +216,7 @@ class MemberPaymentsController extends Controller
     {
         return [
             'id' => $deposit->id,
+            'order_no' => $deposit->order_no,
             'status' => $deposit->status,
             'token' => $deposit->method->token,
             'network' => $deposit->network,
@@ -232,6 +233,7 @@ class MemberPaymentsController extends Controller
     {
         return [
             'id' => $withdrawal->id,
+            'order_no' => $withdrawal->order_no,
             'wallet_entry_id' => $withdrawal->wallet_entry_id,
             'refund_wallet_entry_id' => $withdrawal->refund_wallet_entry_id,
             'status' => $withdrawal->publicStatus(),

@@ -25,7 +25,7 @@ class WithdrawalResource extends Resource
     public static function table(Table $table): Table
     {
         return $table->defaultSort('id', 'desc')->columns([
-            TextColumn::make('id')->label('编号')->searchable(),
+            TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
             TextColumn::make('user.name')->label('会员')->searchable(),
             TextColumn::make('address')->label('BEP20 收款地址')->copyable(),
             TextColumn::make('amount_cents')->label('到账金额（USDT）')->formatStateUsing(fn (int $state) => number_format($state / 100, 2)),

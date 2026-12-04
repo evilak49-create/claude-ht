@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\InvestmentOrder;
-use App\Models\InvestmentProject;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
 use App\Models\User;
@@ -13,8 +11,6 @@ use Illuminate\Validation\ValidationException;
 
 class RentalWorkflow
 {
-    private const MAX_JSON_CENTS = 9007199254740991;
-
     public function __construct(
         private readonly Wallet $wallet,
         private readonly ContentCatalog $content,
@@ -117,64 +113,7 @@ class RentalWorkflow
         }, 3);
     }
 
-    public function invest(User $member, array $data): InvestmentOrder
-    {
-        return DB::transaction(function () use ($member, $data): InvestmentOrder {
-            $member = User::query()->lockForUpdate()->findOrFail($member->id);
-            $project = InvestmentProject::query()->lockForUpdate()->findOrFail($data['project_id']);
-            if (! $project->is_open) {
-                throw new BusinessRule('project_closed', '项目暂未开放。');
-            }
-
-            if ($project->price_cents !== (int) $data['price_cents'] || $project->daily_cents !== (int) $data['daily_cents'] || $project->days !== (int) $data['days']) {
-                throw new BusinessRule('project_quote_changed', '项目条件已更新，请重新确认。', $project->quote());
-            }
-
-            $largestAmountPerShare = max($project->price_cents, $project->daily_cents * $project->days);
-            if ((int) $data['shares'] > intdiv(self::MAX_JSON_CENTS, $largestAmountPerShare)) {
-                throw ValidationException::withMessages(['shares' => '总金额超过单笔订单支持的范围。']);
-            }
-
-            $order = InvestmentOrder::query()->create([
-                'user_id' => $member->id,
-                'investment_project_id' => $project->id,
-                'project_name' => $project->name,
-                'icon_url' => $project->icon_url,
-                'price_cents' => $project->price_cents,
-                'daily_cents' => $project->daily_cents,
-                'shares' => (int) $data['shares'],
-                'days' => $project->days,
-                'next_payout_at' => BusinessCalendar::firstPayout(now()),
-            ]);
-            $this->wallet->debit($member->id, $project->price_cents * $order->shares, 'investment_purchase', (string) $order->id);
-
-            if ($member->first_investment_at === null) {
-                $member->forceFill(['first_investment_at' => $order->created_at])->save();
-                $this->promotions->inviteQualified($member, 'investment');
-            }
-
-            return $order->refresh();
-        }, 3);
-    }
-
-    public function changeInvestmentStatus(int $id, int $administratorId, ?string $reason): void
-    {
-        DB::transaction(function () use ($id, $administratorId, $reason): void {
-            $order = InvestmentOrder::query()->lockForUpdate()->findOrFail($id);
-            $expected = $reason === null ? 'exception' : 'active';
-            if ($order->status !== $expected) {
-                throw new BusinessRule('investment_status_changed', '此订单的状态已变化，请刷新后重试。');
-            }
-
-            $order->update([
-                'status' => $reason === null ? 'active' : 'exception',
-                'exception_reason' => $reason,
-                'updated_by' => $administratorId,
-            ]);
-        }, 3);
-    }
-
-    public function settle(RentalApplication|InvestmentOrder $record): bool
+    public function settle(RentalApplication $record): bool
     {
         return DB::transaction(function () use ($record): bool {
             User::query()->lockForUpdate()->findOrFail($record->user_id);
@@ -183,10 +122,9 @@ class RentalWorkflow
                 return false;
             }
 
-            $rental = $record instanceof RentalApplication;
-            $amount = $record->daily_cents * ($rental ? 1 : $record->shares);
+            $amount = $record->daily_cents;
             $day = $record->paid_days + 1;
-            $entry = $this->wallet->credit($record->user_id, $amount, $rental ? 'rental' : 'investment', "$record->id:$day", [
+            $entry = $this->wallet->credit($record->user_id, $amount, 'rental', "$record->id:$day", [
                 'payout_day' => $day,
                 'scheduled_at' => $record->next_payout_at->toISOString(),
             ]);
@@ -195,7 +133,7 @@ class RentalWorkflow
             $record->update([
                 'paid_days' => $day,
                 'received_cents' => $record->received_cents + $amount,
-                'status' => $completed ? ($rental ? 'expired' : 'completed') : 'active',
+                'status' => $completed ? 'expired' : 'active',
                 'completed_at' => $completed ? now() : null,
                 'next_payout_at' => $completed ? null : $record->next_payout_at->addDay(),
             ]);

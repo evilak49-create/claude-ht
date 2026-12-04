@@ -21,7 +21,11 @@ class IdempotentMemberRequest
 
         $userId = $request->user()->id;
         $identity = ['user_id' => $userId, 'operation' => $request->route()->uri(), 'request_key' => $key];
-        $fingerprint = hash_hmac('sha256', json_encode($this->canonicalize($request->all()), JSON_THROW_ON_ERROR), config('app.key'));
+        $input = $this->canonicalize($request->all());
+        if ($parameters = $request->route()->originalParameters()) {
+            $input = ['parameters' => $parameters, 'body' => $input];
+        }
+        $fingerprint = hash_hmac('sha256', json_encode($input, JSON_THROW_ON_ERROR), config('app.key'));
 
         return DB::transaction(function () use ($request, $next, $userId, $identity, $fingerprint): Response {
             User::query()->lockForUpdate()->findOrFail($userId);

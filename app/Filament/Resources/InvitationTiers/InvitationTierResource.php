@@ -14,6 +14,7 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use UnitEnum;
@@ -28,7 +29,12 @@ class InvitationTierResource extends Resource
 
     protected static ?string $pluralModelLabel = '邀请任务档位';
 
-    private const TASK_LABELS = ['rental' => '邀请好友出租', 'investment' => '邀请好友投资'];
+    private const TASK_LABELS = ['rental' => '邀请好友出租'];
+
+    public static function getEloquentQuery(): Builder
+    {
+        return parent::getEloquentQuery()->where('kind', 'rental');
+    }
 
     public static function form(Schema $schema): Schema
     {

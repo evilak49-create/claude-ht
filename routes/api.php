@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\MemberAccountController;
 use App\Http\Controllers\MemberProjectsController;
+use App\Http\Controllers\MemberShopController;
 use App\Http\Controllers\MemberWalletController;
 use Illuminate\Support\Facades\Route;
 
@@ -33,11 +34,15 @@ Route::prefix('v1')->group(function (): void {
         Route::get('rentals/applications/{application}', [MemberProjectsController::class, 'rental'])->whereNumber('application');
         Route::post('rentals/applications', [MemberProjectsController::class, 'apply'])->middleware('member.idempotent');
 
-        Route::get('investments/projects', [MemberProjectsController::class, 'investmentProjects']);
-        Route::get('investments/projects/{project}', [MemberProjectsController::class, 'investmentProject'])->whereNumber('project');
-        Route::get('investments/orders', [MemberProjectsController::class, 'investments']);
-        Route::get('investments/orders/{order}', [MemberProjectsController::class, 'investment'])->whereNumber('order');
-        Route::post('investments/orders', [MemberProjectsController::class, 'invest'])->middleware('member.idempotent');
+        Route::prefix('shop')->controller(MemberShopController::class)->group(function (): void {
+            Route::get('products', 'products');
+            Route::get('orders', 'records');
+            Route::post('orders', 'buy')->middleware('member.idempotent');
+            Route::get('items/{item}', 'record')->whereNumber('item');
+            Route::post('items/{item}/rent', 'rent')->whereNumber('item')->middleware('member.idempotent');
+            Route::post('items/{item}/pickup', 'pickup')->whereNumber('item')->middleware('member.idempotent');
+            Route::get('items/{item}/delivery', 'delivery')->whereNumber('item');
+        });
 
         require __DIR__.'/member-payments.php';
         require __DIR__.'/member-promotions.php';

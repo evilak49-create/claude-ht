@@ -106,7 +106,7 @@ class PublicContentController extends Controller
 
     private function published(): Builder
     {
-        return HelpArticle::query()->where('published', true);
+        return HelpArticle::query()->where('published', true)->where('slug', '<>', 'investment');
     }
 
     private function summarize(HelpArticle $article, array $title): array

@@ -1,0 +1,127 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\RentalProject;
+use App\Models\ShopItem;
+use App\Services\ContentCatalog;
+use App\Services\ShopWorkflow;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
+
+class MemberShopController extends Controller
+{
+    public function __construct(private readonly ContentCatalog $content, private readonly ShopWorkflow $shop) {}
+
+    public function products(Request $request): JsonResponse
+    {
+        $language = $this->language($request);
+        $products = RentalProject::query()->where('is_open', true)->where('sale_price_cents', '>', 0)->orderBy('sort_order')->orderBy('id')->get();
+
+        return response()->json(['data' => $products->map(fn (RentalProject $project) => [
+            'id' => $project->id,
+            'name' => $this->content->text("rental_projects.{$project->id}.name", $language, $project->name)['text'],
+            'icon_url' => $project->icon_url ? url($project->icon_url) : null,
+            'unit_price_cents' => $project->sale_price_cents, 'pickup_fee_cents' => $project->pickup_fee_cents,
+        ])]);
+    }
+
+    public function buy(Request $request): JsonResponse
+    {
+        $order = $this->shop->purchase($request->user(), $request->validate([
+            'project_id' => ['required', 'integer', 'min:1'], 'quantity' => ['required', 'integer', 'between:1,'.ShopWorkflow::MAX_QUANTITY],
+            'unit_price_cents' => ['required', 'integer', 'between:1,100000000000'], 'pickup_fee_cents' => ['required', 'integer', 'between:0,100000000000'],
+        ]));
+
+        return response()->json(['data' => ['order_id' => $order->id, 'order_no' => $order->order_no, 'item_ids' => $order->items->modelKeys(),
+            'balance_cents' => $request->user()->fresh()->balance_cents]], 201);
+    }
+
+    public function records(Request $request): JsonResponse
+    {
+        $filters = $request->validate(['status' => ['sometimes', Rule::in(array_keys(ShopItem::STATES))], 'page' => ['sometimes', 'integer', 'min:1']]);
+        $query = ShopItem::query()->whereHas('shopOrder', fn ($q) => $q->where('user_id', $request->user()->id))
+            ->with(['shopOrder.rentalProject', 'rentalApplication']);
+        $status = $filters['status'] ?? null;
+        match ($status) {
+            'owned' => $query->where('state', 'owned')->whereHas('shopOrder', fn ($q) => $q->where('action_deadline', '>', now())),
+            'expired' => $query->where('state', 'owned')->whereHas('shopOrder', fn ($q) => $q->where('action_deadline', '<=', now())),
+            'rented' => $query->where('state', 'rented')->whereHas('rentalApplication', fn ($q) => $q->where('status', 'active')),
+            'rental_ended' => $query->where('state', 'rented')->whereHas('rentalApplication', fn ($q) => $q->where('status', 'expired')),
+            'awaiting_delivery', 'delivered' => $query->where('state', $status),
+            default => null,
+        };
+        $items = $query->latest('id')->paginate(20);
+        $language = $this->language($request);
+
+        return response()->json(['data' => $items->getCollection()->map(fn (ShopItem $item) => $this->item($item, $language)),
+            'meta' => ['last_page' => $items->lastPage(), 'page' => $items->currentPage()]])->header('Cache-Control', 'no-store');
+    }
+
+    public function record(Request $request, int $item): JsonResponse
+    {
+        $language = $this->language($request);
+        $record = $this->shop->findItem($request->user(), $item);
+        $data = $this->item($record, $language);
+        $project = $record->shopOrder->rentalProject;
+        $fields = $project->application_fields ?? [];
+        $labels = $this->content->texts(collect($fields)->mapWithKeys(fn (array $field) => [
+            "rental_projects.{$project->id}.fields.{$field['key']}" => $field['label'],
+        ])->all(), $language);
+        $data['fields'] = array_map(fn (array $field) => ['key' => $field['key'],
+            'label' => $labels["rental_projects.{$project->id}.fields.{$field['key']}"]['text']], $fields);
+        $data['terms'] = $this->content->text('rental.terms', $language);
+
+        return response()->json(['data' => $data])->header('Cache-Control', 'no-store');
+    }
+
+    public function rent(Request $request, int $item): JsonResponse
+    {
+        $result = $this->shop->rent($request->user(), $item, $request->validate([
+            'daily_cents' => ['required', 'integer', 'min:1'], 'days' => ['required', 'integer', 'between:1,3650'],
+            'terms_version' => ['required', 'integer', 'min:1'], 'terms_accepted' => ['accepted', 'required'],
+        ]), $this->language($request));
+
+        return response()->json(['data' => ['rental_id' => $result->rental_application_id, 'order_no' => $result->rentalApplication->order_no]], 201);
+    }
+
+    public function pickup(Request $request, int $item): JsonResponse
+    {
+        $this->shop->requestPickup($request->user(), $item);
+
+        return response()->json(['data' => ['balance_cents' => $request->user()->fresh()->balance_cents]]);
+    }
+
+    public function delivery(Request $request, int $item): JsonResponse
+    {
+        $item = $this->shop->findItem($request->user(), $item);
+        abort_unless($item->state === 'delivered', 404);
+
+        return response()->json(['data' => ['details' => $item->delivery_details]])->header('Cache-Control', 'no-store');
+    }
+
+    private function item(ShopItem $item, string $language): array
+    {
+        $order = $item->shopOrder;
+        $project = $order->rentalProject;
+
+        return [
+            'id' => $item->id, 'order_no' => $item->order_no, 'order_id' => $order->id, 'purchase_order_no' => $order->order_no,
+            'status' => $item->status(), 'unit_price_cents' => $order->unit_price_cents,
+            'pickup_fee_cents' => $order->pickup_fee_cents, 'icon_url' => $order->icon_url ? url($order->icon_url) : null,
+            'name' => $this->content->text("rental_projects.{$project->id}.name", $language, $order->project_name)['text'],
+            'daily_cents' => $item->rentalApplication?->daily_cents ?? $project->daily_cents,
+            'days' => $item->rentalApplication?->days ?? $project->days,
+            'purchased_at' => $order->created_at->toISOString(), 'action_deadline' => $order->action_deadline->toISOString(),
+            'rental_id' => $item->rental_application_id,
+        ];
+    }
+
+    private function language(Request $request): string
+    {
+        $language = $request->validate(['language' => ['sometimes', 'string', 'max:16']]);
+
+        return $this->content->language($language['language'] ?? null);
+    }
+}

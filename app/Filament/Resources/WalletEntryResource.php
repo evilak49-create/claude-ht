@@ -24,8 +24,10 @@ class WalletEntryResource extends Resource
         'withdrawal' => '提现',
         'withdrawal_refund' => '提现退款',
         'rental' => '出租租金',
-        'investment_purchase' => '投资支出',
-        'investment' => '投资发放',
+        'shop_purchase' => '商城购买',
+        'shop_pickup' => '账号提货费',
+        'investment_purchase' => '历史业务支出',
+        'investment' => '历史业务入账',
         'commission' => '团队返佣',
         'activity_reward' => '活动奖励',
     ];

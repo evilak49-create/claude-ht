@@ -25,14 +25,14 @@ class RentalApplicationResource extends Resource
 
     protected static ?string $pluralModelLabel = '出租申请';
 
-    protected static string|\UnitEnum|null $navigationGroup = '出租与投资';
+    protected static string|\UnitEnum|null $navigationGroup = '出租与商城';
 
     protected static ?int $navigationSort = 20;
 
     public static function table(Table $table): Table
     {
         return $table->columns([
-            TextColumn::make('id')->label('申请编号')->searchable(),
+            TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
             TextColumn::make('user.phone')->label('会员手机')->searchable(),
             TextColumn::make('project_name')->label('项目')->searchable(),
             TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => RentalApplication::STATUSES[$state]),

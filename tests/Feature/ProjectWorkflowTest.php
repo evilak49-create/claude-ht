@@ -5,8 +5,6 @@ namespace Tests\Feature;
 use App\Filament\Resources\RentalApplicationResource\Pages\ListRentalApplications;
 use App\Models\Administrator;
 use App\Models\HelpArticle;
-use App\Models\InvestmentOrder;
-use App\Models\InvestmentProject;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
 use App\Models\User;
@@ -156,40 +154,10 @@ class ProjectWorkflowTest extends TestCase
         $this->assertSame(1000, $member->fresh()->balance_cents);
     }
 
-    public function test_buying_validates_quote_handles_retries_and_finishes_with_inclusive_date_filters(): void
+    public function test_retired_investment_api_rejects_new_and_historical_requests(): void
     {
-        $this->travelTo(now()->parse('2026-12-01T16:10:00Z'));
-        $member = User::factory()->create();
-        app(Wallet::class)->credit($member->id, 50000, 'deposit', 'test-credit');
-        $project = InvestmentProject::query()->create(['name' => '测试项目', 'price_cents' => 10000, 'daily_cents' => 6000, 'days' => 2]);
-        $input = [
-            'project_id' => $project->id, 'price_cents' => 10000, 'daily_cents' => 6000, 'days' => 2, 'shares' => 3,
-        ];
-        $this->withToken($member->issueApiToken())->withHeader('Idempotency-Key', 'purchase-example');
-        $one = $this->postJson('/api/v1/investments/orders', $input)->assertCreated()->assertJsonPath('data.balance_cents', 20000)->json('data.id');
-        $this->postJson('/api/v1/investments/orders', $input)->assertCreated()->assertJsonPath('data.id', $one);
-        $this->postJson('/api/v1/investments/orders', array_replace($input, ['shares' => 1]))
-            ->assertConflict()->assertJsonPath('code', 'idempotency_conflict');
-        $this->withHeader('Idempotency-Key', 'purchase-without-funds')->postJson('/api/v1/investments/orders', $input)
-            ->assertConflict()->assertJsonPath('code', 'insufficient_balance');
-        $this->assertDatabaseCount('investment_orders', 1);
-        $this->assertSame('2026-12-03T04:00:00.000000Z', InvestmentOrder::query()->findOrFail($one)->next_payout_at->toISOString());
-        $this->getJson('/api/v1/investments/orders')
-            ->assertOk()->assertJsonPath('data.0.end_at', '2026-12-04T04:00:00.000000Z')
-            ->assertJsonPath('meta.status_counts.active', 1)->assertJsonPath('meta.received_cents', 0);
-
-        $project->update(['daily_cents' => 3000]);
-        $this->travelTo(now()->parse('2026-12-04T04:00:00Z'));
-        $this->artisan('rental:settle')->expectsOutput('2 payouts posted.')->assertSuccessful();
-        $this->getJson('/api/v1/investments/orders')->assertOk()->assertJsonCount(0, 'data');
-        $this->getJson('/api/v1/investments/orders?status=completed&date_from=2026-12-02&date_to=2026-12-02')
-            ->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.paid_days', 2)->assertJsonPath('data.0.received_cents', 36000);
-        $this->getJson('/api/v1/investments/orders?status=active&all_dates=1')
-            ->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.status_counts.completed', 1)
-            ->assertJsonPath('meta.received_cents', 36000);
-        $this->assertSame(56000, $member->fresh()->balance_cents);
-        $this->assertSame(2, WalletEntry::query()->where('type', 'investment')->count());
-        $other = User::factory()->create();
-        $this->withToken($other->issueApiToken())->getJson("/api/v1/investments/orders/$one")->assertNotFound();
+        $this->withToken(User::factory()->create()->issueApiToken());
+        $this->postJson('/api/v1/investments/orders')->assertNotFound();
+        $this->getJson('/api/v1/investments/orders')->assertNotFound();
     }
 }

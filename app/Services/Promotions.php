@@ -143,7 +143,6 @@ class Promotions
 
         return [
             'rental' => [...$this->task($user, 'rental'), 'total_tiers' => (int) ($tierCounts['rental'] ?? 0)],
-            'investment' => [...$this->task($user, 'investment'), 'total_tiers' => (int) ($tierCounts['investment'] ?? 0)],
             'invite_url' => $user->inviteUrl(),
         ];
     }
@@ -207,7 +206,7 @@ class Promotions
 
     public function accrueCommission(WalletEntry $entry): void
     {
-        if ($entry->amount_cents <= 0 || ! in_array($entry->type, ['rental', 'investment'], true)) {
+        if ($entry->amount_cents <= 0 || $entry->type !== 'rental') {
             return;
         }
 
@@ -283,10 +282,7 @@ class Promotions
         $rentals = DB::table('rental_applications')->selectRaw('1')
             ->whereColumn('rental_applications.user_id', 'users.id')
             ->where('status', 'active')->where('expires_at', '>', $asOf);
-        $investments = DB::table('investment_orders')->selectRaw('1')
-            ->whereColumn('investment_orders.user_id', 'users.id')->where('status', 'active');
-
-        return $query->where(fn (EloquentBuilder $members) => $members->whereExists($rentals)->orWhereExists($investments));
+        return $query->whereExists($rentals);
     }
 
     public function claimCommission(User $user, string $requestId): array

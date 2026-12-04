@@ -10,7 +10,7 @@ use LogicException;
 
 class Wallet
 {
-    public const INCOME_TYPES = ['rental', 'investment', 'commission', 'activity_reward'];
+    public const INCOME_TYPES = ['rental', 'commission', 'activity_reward'];
 
     public function credit(int $userId, int $cents, string $type, string $reference, array $metadata = []): WalletEntry
     {

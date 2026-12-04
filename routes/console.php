@@ -1,6 +1,5 @@
 <?php
 
-use App\Models\InvestmentOrder;
 use App\Models\RentalApplication;
 use App\Services\RentalWorkflow;
 use Illuminate\Support\Facades\Artisan;
@@ -11,8 +10,8 @@ Artisan::command('rental:settle', function (RentalWorkflow $workflow): int {
     $settled = 0;
     $failed = false;
 
-    foreach ([RentalApplication::query(), InvestmentOrder::query()] as $query) {
-        $query->where('status', 'active')->where('next_payout_at', '<=', now())->chunkById(100, function ($records) use ($workflow, &$settled, &$failed): void {
+    RentalApplication::query()->where('status', 'active')->where('next_payout_at', '<=', now())
+        ->chunkById(100, function ($records) use ($workflow, &$settled, &$failed): void {
             foreach ($records as $record) {
                 try {
                     while ($workflow->settle($record)) {
@@ -25,12 +24,11 @@ Artisan::command('rental:settle', function (RentalWorkflow $workflow): int {
                 }
             }
         });
-    }
 
     $this->info("$settled payouts posted.");
 
     return $failed ? 1 : 0;
-})->purpose('Post due rental and investment payouts');
+})->purpose('Post due rental payouts');
 
 Artisan::command('member:prune-tokens', function (): void {
     DB::table('member_api_tokens')->where('expires_at', '<=', now())->delete();

@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\ContentLanguage;
 use App\Models\ContentSource;
 use App\Models\HelpArticle;
-use App\Models\InvestmentProject;
 use App\Models\RentalProject;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -119,8 +118,6 @@ class FrontendCopy
     {
         if (preg_match('/^help\.([a-z0-9-]+)\.(title|body)$/D', $key, $matches)) {
             HelpArticle::query()->where('slug', $matches[1])->lockForUpdate()->firstOrFail()->update([$matches[2] => $text]);
-        } elseif (preg_match('/^investment_projects\.(\d+)\.name$/D', $key, $matches)) {
-            InvestmentProject::query()->lockForUpdate()->findOrFail($matches[1])->update(['name' => $text]);
         } elseif (preg_match('/^rental_projects\.(\d+)\.(name|fields\.([a-z0-9_]+))$/D', $key, $matches)) {
             $project = RentalProject::query()->lockForUpdate()->findOrFail($matches[1]);
             if ($matches[2] === 'name') {

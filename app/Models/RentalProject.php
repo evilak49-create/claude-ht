@@ -18,6 +18,8 @@ class RentalProject extends Model
     {
         return [
             'cost_cents' => 'integer',
+            'sale_price_cents' => 'integer',
+            'pickup_fee_cents' => 'integer',
             'daily_cents' => 'integer',
             'days' => 'integer',
             'application_fields' => 'array',

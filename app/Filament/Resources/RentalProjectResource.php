@@ -27,7 +27,7 @@ class RentalProjectResource extends Resource
 
     protected static ?string $pluralModelLabel = '出租项目';
 
-    protected static string|\UnitEnum|null $navigationGroup = '出租与投资';
+    protected static string|\UnitEnum|null $navigationGroup = '出租与商城';
 
     protected static ?int $navigationSort = 10;
 
@@ -41,6 +41,8 @@ class RentalProjectResource extends Resource
                     ->where('published', true)->where('type', HelpArticle::REGISTRATION_TUTORIAL))
                 ->searchable()->helperText('请先在内容管理的文章中心发布注册教程，再选择对应文章。留空时，前台显示通用注册步骤。'),
             TextInput::make('cost_cents')->label('账号参考成本（USD 分）')->integer()->minValue(0)->maxValue(100000000000)->default(0)->required(),
+            TextInput::make('sale_price_cents')->label('商城售价（USD 分）')->integer()->minValue(1)->maxValue(100000000000)->helperText('开放出租且设置售价的项目会出现在商城。'),
+            TextInput::make('pickup_fee_cents')->label('每个账号提货费（USD 分）')->integer()->minValue(0)->maxValue(100000000000)->default(2500)->required(),
             TextInput::make('daily_cents')->label('每日租金（USD 分）')->integer()->minValue(1)->maxValue(100000000000)->required(),
             TextInput::make('days')->label('发放天数')->integer()->minValue(1)->maxValue(3650)->required(),
             TextInput::make('sort_order')->label('排序')->integer()->minValue(0)->maxValue(1000000)->default(0)->required(),
@@ -64,6 +66,8 @@ class RentalProjectResource extends Resource
         return $table->columns([
             TextColumn::make('name')->label('项目名称')->searchable(),
             TextColumn::make('cost_cents')->label('参考成本')->money('USD', divideBy: 100),
+            TextColumn::make('sale_price_cents')->label('商城售价')->money('USD', divideBy: 100),
+            TextColumn::make('pickup_fee_cents')->label('单个提货费')->money('USD', divideBy: 100),
             TextColumn::make('daily_cents')->label('每日租金')->money('USD', divideBy: 100),
             TextColumn::make('days')->label('周期'),
             TextColumn::make('sort_order')->label('排序')->sortable(),

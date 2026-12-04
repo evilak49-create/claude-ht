@@ -1,0 +1,88 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Administrator;
+use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
+use App\Models\ShopItem;
+use App\Models\RentalApplication;
+use App\Models\RentalProject;
+use App\Models\User;
+use App\Services\BusinessCalendar;
+use App\Services\Wallet;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class ShopTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_shop_purchases_rent_or_take_delivery_per_account(): void
+    {
+        $this->travelTo(now()->parse('2026-12-01T16:10:00Z'));
+        $member = User::factory()->create();
+        app(Wallet::class)->credit($member->id, 15000, 'deposit', 'fixture');
+        $project = RentalProject::query()->create(['name' => '账号项目', 'is_open' => true, 'application_fields' => [['key' => 'account', 'label' => '账号', 'type' => 'text']],
+            'cost_cents' => 11000, 'sale_price_cents' => 4000, 'pickup_fee_cents' => 2500, 'daily_cents' => 300, 'days' => 5]);
+        RentalProject::query()->create(['name' => '仅供出租', 'is_open' => true, 'application_fields' => [], 'daily_cents' => 300, 'days' => 5]);
+        $this->withToken($member->issueApiToken());
+        $this->getJson('/api/v1/shop/products')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.unit_price_cents', 4000);
+
+        $purchase = ['project_id' => $project->id, 'quantity' => 3, 'unit_price_cents' => 4000, 'pickup_fee_cents' => 2500];
+        $this->withHeader('Idempotency-Key', 'buy-stale-price')->postJson('/api/v1/shop/orders', array_replace($purchase, ['unit_price_cents' => 1]))
+            ->assertConflict()->assertJsonPath('code', 'shop_quote_changed');
+        $this->withHeader('Idempotency-Key', 'buy-test-order');
+        $receipt = $this->postJson('/api/v1/shop/orders', $purchase)->assertCreated()->assertJsonPath('data.balance_cents', 3000)->json('data');
+        $ids = $receipt['item_ids'];
+        $this->assertMatchesRegularExpression('/^AI[A-Za-z0-9]{12}$/D', $receipt['order_no']);
+        $this->postJson('/api/v1/shop/orders', $purchase)->assertCreated()->assertJsonPath('data.item_ids', $ids)->assertJsonPath('data.order_no', $receipt['order_no']);
+        $this->assertDatabaseCount('shop_orders', 1);
+        $this->assertDatabaseCount('shop_items', 3);
+        $this->assertDatabaseHas('shop_items', ['id' => $ids[0], 'state' => 'owned', 'delivery_details' => null]);
+
+        $this->travel(29)->days();
+        $item = $this->getJson('/api/v1/shop/items/'.$ids[0])->assertOk()->json('data');
+        $this->assertSame([['key' => 'account', 'label' => '账号']], $item['fields']);
+        $this->assertArrayNotHasKey('account_data', $item);
+        $numbers = ShopItem::query()->pluck('order_no')->all();
+        $this->assertCount(4, array_unique([$receipt['order_no'], ...$numbers]));
+        foreach ($numbers as $number) {
+            $this->assertMatchesRegularExpression('/^AI[A-Za-z0-9]{12}$/D', $number);
+        }
+        $start = ['daily_cents' => $item['daily_cents'], 'days' => $item['days'], 'terms_version' => $item['terms']['version'], 'terms_accepted' => true];
+        $rentalId = $this->withHeader('Idempotency-Key', 'rent-unit-one')->postJson('/api/v1/shop/items/'.$ids[0].'/rent', $start)
+            ->assertCreated()->json('data.rental_id');
+        $rental = RentalApplication::query()->findOrFail($rentalId);
+        $this->assertMatchesRegularExpression('/^AI[A-Za-z0-9]{12}$/D', $rental->order_no);
+        $this->assertSame(4000, $rental->cost_cents);
+        $this->assertSame('active', $rental->status);
+        $this->assertEquals(BusinessCalendar::firstPayout(now()), $rental->next_payout_at);
+        $this->withHeader('Idempotency-Key', 'pickup-unit-one')->postJson('/api/v1/shop/items/'.$ids[0].'/pickup')->assertConflict();
+        $this->withHeader('Idempotency-Key', 'pickup-unit-two')->postJson('/api/v1/shop/items/'.$ids[1].'/pickup')
+            ->assertOk()->assertJsonPath('data.balance_cents', 500);
+        $this->postJson('/api/v1/shop/items/'.$ids[2].'/pickup')->assertConflict()->assertJsonPath('code', 'idempotency_conflict');
+        $this->withHeader('Idempotency-Key', 'pickup-unit-three')->postJson('/api/v1/shop/items/'.$ids[2].'/pickup')
+            ->assertConflict()->assertJsonPath('code', 'insufficient_balance');
+
+        $this->travel(7)->days();
+        $this->withToken($member->issueApiToken());
+        $this->artisan('rental:settle')->expectsOutput('5 payouts posted.')->assertSuccessful();
+        $this->getJson('/api/v1/shop/orders?status=rental_ended')->assertOk()->assertJsonPath('data.0.id', $ids[0]);
+        $this->getJson('/api/v1/shop/orders?status=expired')->assertOk()->assertJsonPath('data.0.id', $ids[2]);
+        $this->withHeader('Idempotency-Key', 'expired-unit-rent')->postJson('/api/v1/shop/items/'.$ids[2].'/rent', $start)->assertConflict();
+        $this->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertNotFound();
+
+        $administrator = Administrator::query()->create(['name' => 'Test', 'email' => 'shop-admin@example.test', 'password' => 'fixture-password']);
+        $this->actingAs($administrator, 'admin');
+        Livewire::test(ListShopItems::class)->callAction(TestAction::make('deliver')->table(ShopItem::findOrFail($ids[1])), [
+            'details' => 'Test delivery account',
+        ])->assertHasNoActionErrors();
+        $this->assertStringNotContainsString('Test delivery account', DB::table('shop_items')->where('id', $ids[1])->value('delivery_details'));
+        $this->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertOk()->assertJsonPath('data.details', 'Test delivery account');
+        $this->withHeader('Idempotency-Key', 'delivered-item-rent')->postJson('/api/v1/shop/items/'.$ids[1].'/rent', $start)->assertConflict();
+        $this->withToken(User::factory()->create()->issueApiToken())->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertNotFound();
+    }
+}

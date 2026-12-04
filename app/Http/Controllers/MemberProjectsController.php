@@ -3,8 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\HelpArticle;
-use App\Models\InvestmentOrder;
-use App\Models\InvestmentProject;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
 use App\Services\BusinessCalendar;
@@ -108,76 +106,6 @@ class MemberProjectsController extends Controller
         return response()->json(['data' => $this->rentalRecord($record, $this->language($request))]);
     }
 
-    public function investmentProjects(Request $request): JsonResponse
-    {
-        $projects = InvestmentProject::query()->orderBy('sort_order')->orderBy('id')->get();
-        $texts = $this->projectTexts($projects, $this->language($request));
-
-        return response()->json(['data' => $projects->map(fn (InvestmentProject $project) => $this->project($project, $texts))]);
-    }
-
-    public function investmentProject(Request $request, int $project): JsonResponse
-    {
-        $project = InvestmentProject::query()->findOrFail($project);
-
-        return response()->json(['data' => $this->project($project, $this->projectTexts([$project], $this->language($request)))]);
-    }
-
-    public function invest(Request $request, RentalWorkflow $workflow): JsonResponse
-    {
-        $data = $request->validate([
-            'project_id' => ['required', 'integer', 'min:1'],
-            'price_cents' => ['required', 'integer', 'min:1'],
-            'daily_cents' => ['required', 'integer', 'min:1'],
-            'days' => ['required', 'integer', 'between:1,3650'],
-            'shares' => ['required', 'integer', 'between:1,1000000'],
-        ]);
-        $language = $this->language($request);
-        $order = $workflow->invest($request->user(), $data);
-
-        return response()->json(['data' => $this->investmentRecord($order, $language) + [
-            'balance_cents' => $request->user()->fresh()->balance_cents,
-        ]], 201);
-    }
-
-    public function investments(Request $request): JsonResponse
-    {
-        $filters = $request->validate([
-            'status' => ['nullable', Rule::in(array_keys(InvestmentOrder::STATUSES))],
-            'all_dates' => ['sometimes', 'boolean'],
-            'date_from' => ['required_with:date_to', 'nullable', 'date_format:Y-m-d'],
-            'date_to' => ['required_with:date_from', 'nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
-            ...$this->pageRules(),
-        ]);
-        $language = $this->language($request);
-        $query = InvestmentOrder::query()->where('user_id', $request->user()->id);
-        if (isset($filters['date_from']) || ! ($filters['all_dates'] ?? false)) {
-            $start = BusinessCalendar::dayStart($filters['date_from'] ?? null);
-            $end = BusinessCalendar::dayStart($filters['date_to'] ?? null)->addDay();
-            $query->where('created_at', '>=', $start)->where('created_at', '<', $end);
-        }
-        $totals = (clone $query)->selectRaw('status, COUNT(*) AS order_count, SUM(received_cents) AS received_cents')
-            ->groupBy('status')->toBase()->get()->keyBy('status');
-        $counts = array_fill_keys(array_keys(InvestmentOrder::STATUSES), 0);
-        foreach ($totals as $state => $total) {
-            $counts[$state] = (int) $total->order_count;
-        }
-        $query->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
-            ->latest('id');
-
-        return $this->page($query, $filters, fn (InvestmentOrder $record) => $this->investmentRecord($record, $language), [
-            'status_counts' => $counts,
-            'received_cents' => $totals->sum(fn (object $total) => (int) $total->received_cents),
-        ]);
-    }
-
-    public function investment(Request $request, int $order): JsonResponse
-    {
-        $record = InvestmentOrder::query()->where('user_id', $request->user()->id)->findOrFail($order);
-
-        return response()->json(['data' => $this->investmentRecord($record, $this->language($request))]);
-    }
-
     private function projectTexts(iterable $projects, string $language): array
     {
         $fallbacks = [];
@@ -194,7 +122,7 @@ class MemberProjectsController extends Controller
         return $this->content->texts($fallbacks, $language);
     }
 
-    private function projectSummary(RentalProject|InvestmentProject $project, array $texts): array
+    private function projectSummary(RentalProject $project, array $texts): array
     {
         return [
             'id' => $project->id,
@@ -205,7 +133,7 @@ class MemberProjectsController extends Controller
         ];
     }
 
-    private function project(RentalProject|InvestmentProject $project, array $texts): array
+    private function project(RentalProject $project, array $texts): array
     {
         $prefix = $project->getTable().'.'.$project->id;
 
@@ -225,6 +153,7 @@ class MemberProjectsController extends Controller
     {
         return [
             'id' => $record->id,
+            'order_no' => $record->order_no,
             'project_id' => $record->rental_project_id,
             'name' => $this->recordName('rental_projects', $record->rental_project_id, $record->project_name, $language),
             'icon_url' => $record->rentalProject?->icon_url,
@@ -240,31 +169,6 @@ class MemberProjectsController extends Controller
         ];
     }
 
-    private function investmentRecord(InvestmentOrder $record, string $language): array
-    {
-        $end = match ($record->status) {
-            'completed' => $record->completed_at,
-            'active' => $record->next_payout_at?->addDays(max(0, $record->days - $record->paid_days - 1)),
-            default => null,
-        };
-
-        return [
-            'id' => $record->id,
-            'project_id' => $record->investment_project_id,
-            'name' => $this->recordName('investment_projects', $record->investment_project_id, $record->project_name, $language),
-            'icon_url' => $record->icon_url,
-            'status' => $record->status,
-            'exception_reason' => $record->exception_reason,
-            'price_cents' => $record->price_cents,
-            'daily_cents' => $record->daily_cents,
-            'shares' => $record->shares,
-            'days' => $record->days,
-            'paid_days' => $record->paid_days,
-            'received_cents' => $record->received_cents,
-            'end_at' => $end?->toISOString(),
-            'created_at' => $record->created_at->toISOString(),
-        ];
-    }
 
     private function recordName(string $table, int $id, string $snapshot, string $language): array
     {

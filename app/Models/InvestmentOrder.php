@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasOrderNumber;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class InvestmentOrder extends Model
 {
+    use HasOrderNumber;
+
     public const STATUSES = ['active' => '收益中', 'exception' => '异常', 'completed' => '已完成'];
 
     protected $guarded = [];

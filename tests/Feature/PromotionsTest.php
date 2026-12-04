@@ -78,8 +78,7 @@ class PromotionsTest extends TestCase
             ->assertOk()->assertJsonPath('data.credited_cents', 1000)
             ->assertJsonPath('data.tasks.rental.progress', 0)
             ->assertJsonPath('data.tasks.rental.total_tiers', 2)
-            ->assertJsonPath('data.tasks.investment.progress', 1)
-            ->assertJsonPath('data.tasks.investment.total_tiers', 1);
+            ->assertJsonMissingPath('data.tasks.investment');
         $promotions->inviteQualified($third, 'rental');
         $this->getJson('/api/v1/activities/invite-tasks')->assertOk()
             ->assertJsonPath('data.rental.progress', 1)
@@ -171,7 +170,7 @@ class PromotionsTest extends TestCase
             ['user_id' => $grandchild->id, ...$order],
         ]);
 
-        $expected = [1 => ['total_members' => 31, 'active_members' => 1], 2 => ['total_members' => 1, 'active_members' => 1], 3 => ['total_members' => 1, 'active_members' => 0]];
+        $expected = [1 => ['total_members' => 31, 'active_members' => 1], 2 => ['total_members' => 1, 'active_members' => 0], 3 => ['total_members' => 1, 'active_members' => 0]];
         $firstPage = $this->withToken($parent->issueApiToken())->getJson('/api/v1/team?level=1')
             ->assertOk()->assertJsonCount(30, 'data.members')
             ->assertJsonPath('data.total_members', 33)->assertJsonPath('data.level_totals', $expected);
@@ -179,7 +178,7 @@ class PromotionsTest extends TestCase
         $this->getJson('/api/v1/team?level=1&page=2')->assertOk()
             ->assertJsonPath('data.level_totals', $expected)->assertJsonPath('data.members.0.active', true);
         $this->getJson('/api/v1/team?level=2')->assertOk()
-            ->assertJsonPath('data.level_totals', $expected)->assertJsonPath('data.members.0.active', true);
+            ->assertJsonPath('data.level_totals', $expected)->assertJsonPath('data.members.0.active', false);
         $this->getJson('/api/v1/team?level=3')->assertOk()
             ->assertJsonPath('data.level_totals', $expected)->assertJsonPath('data.members.0.active', false);
     }

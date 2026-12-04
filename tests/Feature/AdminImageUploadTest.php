@@ -2,12 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\InvestmentProjectResource\Pages\ManageInvestmentProjects;
 use App\Filament\Resources\RentalProjectResource\Pages\ManageRentalProjects;
 use App\Filament\Resources\SiteContentResource\Pages\ManageSiteContent;
 use App\Models\Administrator;
 use App\Models\ContentSource;
-use App\Models\InvestmentProject;
 use App\Models\RentalProject;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -41,13 +39,6 @@ class AdminImageUploadTest extends TestCase
         $rentalIcon = RentalProject::query()->sole()->icon_url;
         $this->assertStoredImage($rentalIcon, 'rental-projects');
         $this->getJson('/api/v1/rentals/showcase')->assertJsonPath('data.0.icon_url', $rentalIcon);
-
-        Livewire::test(ManageInvestmentProjects::class)
-            ->callAction('create', [
-                'name' => 'Investment project', 'icon_url' => [UploadedFile::fake()->image('investment.jpg')],
-                'price_cents' => 10000, 'daily_cents' => 600, 'days' => 30, 'sort_order' => 0,
-            ])->assertHasNoActionErrors();
-        $this->assertStoredImage(InvestmentProject::query()->sole()->icon_url, 'investment-projects');
 
         $avatar = ContentSource::findOrFail('support.avatar_url');
         Livewire::test(ManageSiteContent::class)

@@ -2,11 +2,14 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasOrderNumber;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class RentalApplication extends Model
 {
+    use HasOrderNumber;
+
     public const STATUSES = ['pending' => '待审核', 'active' => '出租中', 'expired' => '已到期', 'rejected' => '审核未通过'];
 
     protected $guarded = [];

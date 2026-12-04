@@ -28,7 +28,7 @@ class HelpAssistant
         $articles = [];
         $characters = 0;
         $articlesQuery = HelpArticle::query()->where('published', true)
-            ->where('type', HelpArticle::HELP_CENTER)->orderBy('sort_order')->orderBy('id');
+            ->where('type', HelpArticle::HELP_CENTER)->where('slug', '<>', 'investment')->orderBy('sort_order')->orderBy('id');
         foreach ($articlesQuery->cursor() as $article) {
             $body = mb_substr($article->body, 0, 6000);
             $characters += mb_strlen($article->title) + mb_strlen($body);
@@ -72,7 +72,7 @@ class HelpAssistant
         $topics = [
             'bep20' => '/\bbep\s?20\b|\b(?:wallet|payout|withdrawal) address\b|收款地址|钱包地址|提现地址/iu',
             'funds' => '/\b(?:deposit|withdraw(?:al)?|fees?)\b|充值|提现|手续费/iu',
-            'investment' => '/\binvest(?:ment)?\b|\bprincipal\b|投资|本金/iu',
+            'shop' => '/\b(?:shop|purchase|pickup)\b|商城|购买|提货/iu',
             'rental' => '/\b(?:rent|rentals?|rented|renting)\b|出租|租金/iu',
         ];
 
