@@ -74,7 +74,7 @@
 
 .ops-conversation {
     display: grid;
-    grid-template-columns: minmax(10.5rem, 26%) minmax(0, 1fr);
+    grid-template-columns: clamp(13rem, 25%, 21rem) minmax(0, 1fr);
     border: 1px solid var(--ops-dialog-edge, #e0e7f0);
     border-radius: .85rem;
     overflow: hidden;
@@ -83,24 +83,75 @@
 }
 .ops-conversation-sidebar {
     min-width: 0;
-    padding: 1rem;
+    display: flex;
+    flex-direction: column;
     background: var(--ops-soft, #f7f9fc);
     border-inline-end: 1px solid var(--ops-dialog-edge, #e0e7f0);
+}
+.ops-conversation-list-heading {
+    margin: 0;
+    padding: .95rem 1rem;
+    font-size: 1rem;
+    font-weight: 650;
+    border-bottom: 1px solid var(--ops-border);
+}
+.ops-conversation-list {
+    max-height: min(62vh, 39rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: .4rem;
+    list-style: none;
 }
 .ops-conversation-person {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
     gap: .65rem;
-    overflow-wrap: anywhere;
+    min-width: 0;
+    padding: .65rem;
+    color: var(--ops-ink);
+    border-radius: .65rem;
+}
+.ops-conversation-person:hover {
+    background: #edf3fc;
+}
+.ops-conversation-person[aria-current="page"] {
+    background: #e0ecff;
+    box-shadow: inset 3px 0 0 #316ac5;
+}
+.ops-conversation-person:focus-visible,
+.ops-conversation-pagination a:focus-visible,
+.ops-conversation-member-details summary:focus-visible {
+    outline: 2px solid var(--ops-link);
+    outline-offset: -2px;
 }
 .ops-conversation-person strong,
-.ops-conversation-person a {
+.ops-conversation-thread-identity a {
     font-weight: 650;
 }
-.ops-conversation-person a {
+.ops-conversation-thread-identity a,
+.ops-conversation-pagination a {
     color: var(--ops-link, #1d4ed8);
     text-decoration: underline;
+}
+.ops-conversation-person-text > * {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.ops-conversation-person-id,
+.ops-conversation-person-preview {
+    margin-top: .15rem;
+    color: var(--ops-muted);
+    font-size: .78rem;
+}
+.ops-conversation-pagination {
+    display: flex;
+    justify-content: space-between;
+    gap: .75rem;
+    padding: .6rem 1rem;
+    border-top: 1px solid var(--ops-border);
 }
 .ops-conversation-avatar {
     display: grid;
@@ -112,7 +163,6 @@
     color: #1e40af;
     font-weight: 700;
 }
-.ops-conversation-person p,
 .ops-conversation-contacts dt,
 .ops-conversation-thread-header span,
 .ops-conversation-message-meta,
@@ -122,6 +172,7 @@
 }
 .ops-conversation-contacts {
     display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
     gap: .65rem;
     margin-top: 1rem;
     padding-top: .8rem;
@@ -139,9 +190,30 @@
     padding: .75rem 1rem;
     border-bottom: 1px solid var(--ops-dialog-edge, #e0e7f0);
 }
+.ops-conversation-thread-identity {
+    min-width: 0;
+    display: grid;
+    gap: .15rem;
+    overflow-wrap: anywhere;
+}
+.ops-conversation-total {
+    flex: none;
+    padding: .25rem .65rem;
+    border-radius: 2rem;
+    background-color: #e7effc;
+}
+.ops-conversation-member-details {
+    padding: .45rem 1rem;
+    font-size: .875rem;
+    border-bottom: 1px solid var(--ops-border);
+}
+.ops-conversation-member-details summary {
+    cursor: pointer;
+    color: var(--ops-link);
+}
 .ops-conversation-scroll {
-    min-height: min(15rem, 38vh);
-    max-height: min(34rem, 53vh);
+    min-height: min(20rem, 50vh);
+    max-height: min(39rem, 62vh);
     overflow: auto;
     overscroll-behavior: contain;
     padding: .8rem clamp(.7rem, 2vw, 1.2rem);
@@ -195,11 +267,11 @@
 @media (max-width: 42rem) {
     .ops-conversation { grid-template-columns: minmax(0, 1fr); }
     .ops-conversation-sidebar {
-        padding: .7rem .85rem;
         border-inline-end: 0;
         border-bottom: 1px solid var(--ops-dialog-edge, #e0e7f0);
     }
-    .ops-conversation-contacts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ops-conversation-list { max-height: 11rem; }
+    .ops-conversation-scroll { min-height: min(15rem, 38vh); }
     .ops-conversation-bubble { max-width: 92%; }
 }
 

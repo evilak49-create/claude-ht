@@ -13,7 +13,6 @@ use App\Models\SupportExchange;
 use App\Models\User;
 use App\Services\ContentCatalog;
 use App\Services\FrontendCopy;
-use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -82,6 +81,11 @@ class ContentRedesignTest extends TestCase
             'question' => '如何提交？', 'request_id' => (string) Str::uuid(), 'state' => 'handoff',
             'language' => 'zh-CN', 'answer' => '人工客服', 'answered_at' => now(), 'handoff_reason' => 'requested',
         ]);
+        $member = User::factory()->create(['phone' => '+6581234567']);
+        $memberConversation = SupportConversation::create(['user_id' => $member->id]);
+        $memberConversation->exchanges()->create([
+            'question' => '会员咨询内容', 'request_id' => (string) Str::uuid(), 'state' => 'processing', 'language' => 'zh-CN',
+        ]);
 
         $this->get('/admin/announcements')->assertOk()->assertSee('首页公告')->assertSee('/admin/announcements/create');
         $this->get('/admin/language-entries?filters[language][value]=en&search=pack.home')->assertOk()
@@ -107,16 +111,22 @@ class ContentRedesignTest extends TestCase
             ->call('save')->assertHasNoFormErrors();
         $this->getJson('/api/v1/languages/en/pack')->assertJsonPath('data.messages.home', 'Start');
 
-        $details = Livewire::test(ListSupportConversations::class)
+        Livewire::test(ListSupportConversations::class)
             ->filterTable('state', 'handoff')
             ->searchTable('如何提交')
-            ->assertCanSeeTableRecords([$conversation])
-            ->mountAction(TestAction::make('details')->table($conversation));
-        $transcript = $details->instance()->getMountedAction()->getModalContent()->render();
+            ->assertCanSeeTableRecords([$conversation]);
+        $guestUrl = '/admin/support-conversations/'.$conversation->id;
+        $memberUrl = '/admin/support-conversations/'.$memberConversation->id;
+        $this->get('/admin/support-conversations')->assertOk()->assertSee($guestUrl);
+        $response = $this->get($guestUrl)->assertOk()->assertSee('对话联系人')
+            ->assertSee('访客编号')->assertSee($conversation->guest_id)->assertSee('2 条消息')->assertSee($memberUrl);
+        $this->get($memberUrl)->assertOk()->assertSee('会员账号')->assertSee('+6581234567')
+            ->assertSee('1 条消息')->assertSee('会员咨询内容')->assertSee($guestUrl);
+        $transcript = $response->getContent();
         $this->assertStringContainsString('ops-conversation-message is-visitor', $transcript);
         $this->assertStringContainsString('ops-conversation-message is-reply', $transcript);
         $this->assertStringContainsString('系统 · 转人工', $transcript);
         $this->assertStringContainsString('访客要求人工客服', $transcript);
-        $this->assertLessThan(strpos($transcript, '系统 · 转人工'), strpos($transcript, '如何提交？'));
+        $response->assertSeeInOrder(['ops-conversation-message is-visitor', '如何提交？', 'ops-conversation-message is-reply', '系统 · 转人工']);
     }
 }

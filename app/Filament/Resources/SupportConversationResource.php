@@ -5,6 +5,7 @@ namespace App\Filament\Resources;
 use App\Filament\AdminDateFilter;
 use App\Filament\AdminResource;
 use App\Filament\Resources\SupportConversationResource\Pages\ListSupportConversations;
+use App\Filament\Resources\SupportConversationResource\Pages\ViewSupportConversation;
 use App\Models\Administrator;
 use App\Models\ContentLanguage;
 use App\Models\SupportConversation;
@@ -85,28 +86,8 @@ class SupportConversationResource extends AdminResource
                         ? $query->whereHas('latestExchange', fn (Builder $exchange) => AdminDateFilter::apply($exchange, 'updated_at', $data))
                         : $query),
             ])->recordActions([
-                Action::make('details')->label('查看')->modal()->authorize(fn (): bool => self::canAccess())
-                    ->modalHeading(fn (SupportConversation $record): string => '会话记录 #'.$record->id)
-                    ->modalWidth('5xl')->stickyModalHeader()->stickyModalFooter()
-                    ->modalSubmitAction(false)->modalCancelActionLabel('关闭')
-                    ->modalContent(fn (SupportConversation $record) => view('filament.support-conversation', [
-                        'conversation' => $record,
-                        'events' => $record->exchanges()->orderBy('id')->get()->flatMap(function (SupportExchange $exchange): array {
-                            $events = [[
-                                'name' => '访客', 'text' => $exchange->question, 'date' => $exchange->created_at, 'exchange' => null,
-                            ]];
-                            if ($exchange->answer !== null && $exchange->answered_at !== null) {
-                                $events[] = [
-                                    'name' => $exchange->handoff_reason ? '系统 · 转人工' : 'AI',
-                                    'text' => $exchange->answer, 'date' => $exchange->answered_at, 'exchange' => $exchange,
-                                ];
-                            }
-
-                            return $events;
-                        })->sortBy('date'),
-                        'memberUrl' => $record->member && MemberResource::canAccess()
-                            ? MemberResource::getUrl('index', ['tableSearch' => $record->member->phone ?? $record->user_id]) : null,
-                    ])),
+                Action::make('details')->label('查看')->authorize(fn (): bool => self::canAccess())
+                    ->url(fn (SupportConversation $record): string => self::getUrl('view', ['record' => $record])),
             ]);
     }
 
@@ -117,6 +98,9 @@ class SupportConversationResource extends AdminResource
 
     public static function getPages(): array
     {
-        return ['index' => ListSupportConversations::route('/')];
+        return [
+            'index' => ListSupportConversations::route('/'),
+            'view' => ViewSupportConversation::route('/{record}'),
+        ];
     }
 }

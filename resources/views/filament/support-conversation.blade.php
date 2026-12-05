@@ -1,38 +1,67 @@
 @php
     $member = $conversation->member;
-    $name = $member?->name ?? '游客';
-    $contacts = ['phone' => '手机号', 'email' => '邮箱', 'telegram' => 'Telegram', 'whatsapp' => 'WhatsApp'];
+    $identity = $member ? ($member->phone ?: '#'.$member->id) : $conversation->guest_id;
+    $contactFields = ['phone' => '手机号', 'email' => '邮箱', 'telegram' => 'Telegram', 'whatsapp' => 'WhatsApp'];
 @endphp
 
-<div class="ops-conversation">
-    <aside class="ops-conversation-sidebar" aria-label="访客资料">
-        <div class="ops-conversation-person">
-            <span class="ops-conversation-avatar" aria-hidden="true">{{ mb_substr($name, 0, 1) }}</span>
-            <div>
-                @if ($memberUrl)
-                    <a href="{{ $memberUrl }}">{{ $name }}</a>
-                @else
-                    <strong>{{ $name }}</strong>
-                @endif
-                <p>{{ $member ? '会员 #'.$conversation->user_id : $conversation->guest_id }}</p>
+<x-filament-panels::page>
+<div class="ops-conversation ops-conversation-workspace">
+    <nav class="ops-conversation-sidebar" aria-label="对话联系人">
+        <h2 class="ops-conversation-list-heading">对话联系人</h2>
+        <ul class="ops-conversation-list">
+            @foreach ($contacts as $contact)
+                @php
+                    $active = $contact->is($conversation);
+                    $contactName = $contact->member?->name ?: ($contact->member ? '会员' : '访客');
+                    $contactIdentity = $contact->member
+                        ? ($contact->member->phone ?: '#'.$contact->user_id)
+                        : $contact->guest_id;
+                @endphp
+                <li>
+                    <a class="ops-conversation-person" @if ($active) aria-current="page" @endif
+                        href="{{ \App\Filament\Resources\SupportConversationResource::getUrl('view', ['record' => $contact, 'contacts' => $contacts->currentPage()]) }}">
+                        <span class="ops-conversation-avatar" aria-hidden="true">{{ mb_substr($contactName, 0, 1) }}</span>
+                        <span class="ops-conversation-person-text">
+                            <strong>{{ $contactName }}</strong>
+                            <span class="ops-conversation-person-id" title="{{ $contactIdentity }}">{{ $contactIdentity }}</span>
+                            <span class="ops-conversation-person-preview">{{ $contact->latestExchange?->answer ?? $contact->latestExchange?->question }}</span>
+                        </span>
+                    </a>
+                </li>
+            @endforeach
+        </ul>
+        @if ($contacts->previousPageUrl() || $contacts->nextPageUrl())
+            <div class="ops-conversation-pagination">
+                @if ($contacts->previousPageUrl()) <a href="{{ $contacts->previousPageUrl() }}">上一页</a> @endif
+                @if ($contacts->nextPageUrl()) <a href="{{ $contacts->nextPageUrl() }}">下一页</a> @endif
             </div>
-        </div>
-        @if ($member)
-            <dl class="ops-conversation-contacts">
-                @foreach ($contacts as $key => $label)
-                    @if (filled($member->{$key}))
-                        <div><dt>{{ $label }}</dt><dd>{{ $member->{$key} }}</dd></div>
-                    @endif
-                @endforeach
-            </dl>
         @endif
-    </aside>
+    </nav>
 
     <section class="ops-conversation-thread" aria-label="对话记录">
         <header class="ops-conversation-thread-header">
-            <strong>对话记录</strong>
-            <span>{{ $events->count() }} 条消息</span>
+            <div class="ops-conversation-thread-identity">
+                <span>{{ $member ? '会员账号' : '访客编号' }}</span>
+                @if ($memberUrl)
+                    <a href="{{ $memberUrl }}">{{ $identity }}</a>
+                @else
+                    <strong>{{ $identity }}</strong>
+                @endif
+            </div>
+            <span class="ops-conversation-total">{{ $events->count() }} 条消息</span>
         </header>
+        @if ($member)
+            <details class="ops-conversation-member-details">
+                <summary>会员资料</summary>
+                <dl class="ops-conversation-contacts">
+                    @foreach ($contactFields as $key => $label)
+                        @if (filled($member->{$key}))
+                            <div><dt>{{ $label }}</dt><dd>{{ $member->{$key} }}</dd></div>
+                        @endif
+                    @endforeach
+                </dl>
+            </details>
+        @endif
         <div class="ops-conversation-scroll" tabindex="0" role="region" aria-label="消息列表"
             x-data x-init="$nextTick(() => $el.scrollTop = $el.scrollHeight)">
             @forelse ($events->groupBy(fn ($event) => $event['date']->copy()->timezone('Asia/Singapore')->format('Y-m-d')) as $day => $messages)
@@ -63,3 +92,4 @@
         </div>
     </section>
 </div>
+</x-filament-panels::page>
