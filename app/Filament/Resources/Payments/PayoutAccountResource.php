@@ -24,7 +24,7 @@ class PayoutAccountResource extends AdminResource
 {
     protected static ?string $model = PayoutAccount::class;
     protected static bool $shouldRegisterNavigation = false;
-    protected static ?string $pluralModelLabel = '付款地址';
+    protected static ?string $pluralModelLabel = '付款账户';
 
     public static function canAccess(): bool
     {
@@ -37,10 +37,10 @@ class PayoutAccountResource extends AdminResource
             Select::make('token')->label('币种')->options(['USDT' => 'USDT'])->default('USDT')->required()->disabledOn('edit'),
             Select::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20'])->required()->disabledOn('edit'),
             TextInput::make('address')->label('出款地址')->required()->maxLength(64)->disabledOn('edit'),
-            TextInput::make('key_prefix')->label('密钥')->password()->helperText('输入私钥前 32 位十六进制字符，不含 0x。')
+            TextInput::make('key_prefix')->label('密钥')->password()
                 ->required(fn (?PayoutAccount $record) => ! $record)
                 ->visible(fn (?PayoutAccount $record) => ! $record?->uses_split_key)
-                ->formatStateUsing(fn () => null)->dehydrated(fn ($state) => filled($state))->rule('regex:/\A[0-9a-fA-F]{32}\z/D')->maxLength(32),
+                ->formatStateUsing(fn () => null)->dehydrated(fn ($state) => filled($state)),
             Toggle::make('enabled')->label('启用')->default(true),
             Toggle::make('is_default')->label('设为默认'),
         ]);
@@ -58,8 +58,8 @@ class PayoutAccountResource extends AdminResource
         $prefix = $data['key_prefix'] ?? null;
         unset($data['key_prefix']);
         if (! $record || $prefix !== null) {
-            if ($token !== 'USDT' || $record?->uses_split_key || ! preg_match('/\A[0-9a-fA-F]{32}\z/D', $prefix ?? '')) {
-                throw ValidationException::withMessages(['mountedActions.0.data.key_prefix' => '请核对币种和密钥前半段。']);
+            if ($token !== 'USDT' || $record?->uses_split_key || ! is_string($prefix) || $prefix === '') {
+                throw ValidationException::withMessages(['mountedActions.0.data.key_prefix' => '请核对币种和密钥。']);
             }
             try {
                 $data['signing_account'] = app(PaymentCustody::class)->enrollPayoutKey($network, $address, $prefix);

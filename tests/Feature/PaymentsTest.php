@@ -62,7 +62,7 @@ class PaymentsTest extends TestCase
         ], $headers)->assertCreated()->json('data.id');
         Http::fake(['https://custody.example/payouts/authorize' => Http::sequence()
             ->push(['error' => 'payout_key_mismatch'], 422)->push(['status' => 'queued'], 202)]);
-        $suffix = str_repeat('a', 32);
+        $suffix = str_repeat('a', 55);
 
         try {
             app(Payments::class)->approve($order, null, $account->id, $suffix);
@@ -670,7 +670,9 @@ class PaymentsTest extends TestCase
         $navigation = json_decode(html_entity_decode($matches[1] ?? '', ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
         $funds = collect($navigation['groups'])->firstWhere('label', '资金管理');
         $this->assertSame(['收款管理', '出款管理', '资金明细', '资金归集'], array_column($funds['items'], 'label'));
-        $this->get('/admin/payments/withdrawals')->assertOk()->assertSee('出款配置');
+        $this->get('/admin/payments/withdrawals')->assertOk()->assertSee('付款账户')->assertSee('出款配置')
+            ->assertSee(\App\Filament\Resources\Payments\PayoutAccountResource::getUrl())
+            ->assertSee(\App\Filament\Resources\Payments\WithdrawalSettingResource::getUrl());
         $this->get('/admin/sweep-funds')->assertOk()->assertSee('归集配置');
         Livewire::test(SweepFunds::class)->callAction('configureSweep', data: [
             'network' => 'TRC20', 'address' => '0x'.str_repeat('4', 40),

@@ -4,8 +4,8 @@ import { randomBytes } from 'node:crypto';
 import { addressFor, Vault } from './vault.mjs';
 import { ChainPayouts } from './payouts.mjs';
 
-for (const network of ['BEP20', 'TRC20']) {
-    test(`${network} split key validates ownership and persists one signed transfer`, async () => {
+for (const [network, splitAt, includePrefix] of [['BEP20', 9, false], ['TRC20', 1, true], ['TRC20', 32, false]]) {
+    test(`${network} key split at ${splitAt} validates ownership and persists one signed transfer`, async () => {
         const masterKey = randomBytes(32);
         const vault = new Vault(':memory:', masterKey);
         const secret = '0x' + randomBytes(32).toString('hex');
@@ -32,13 +32,18 @@ for (const network of ['BEP20', 'TRC20']) {
         };
         const signer = new ChainPayouts(vault, { [network]: chain }, { networks: { [network]: { tokens: [token] } } });
         const reference = `payout-key:${network}:${source}`;
-        const prefix = secret.slice(2, 34);
+        const input = includePrefix ? secret : secret.slice(2);
+        const prefix = input.slice(0, splitAt);
         assert.deepEqual(signer.enroll({ network, address: source, reference, key_prefix: prefix }), { key_reference: reference });
+        assert.throws(() => signer.enroll({ network, address: source, reference, key_prefix: prefix + 'f' }), /payout_key_conflict/);
         assert.notEqual(vault.db.prepare('SELECT encrypted_prefix FROM payout_keys').get().encrypted_prefix, prefix);
         const order = { network, token: 'USDT', reference: 'withdrawal:5', source_address: source, address: destination, amount_cents: 750 };
-        await assert.rejects(signer.authorize({ ...order, key_suffix: '0'.repeat(32) }), /payout_key_mismatch/);
+        const suffix = input.slice(splitAt);
+        const last = suffix.endsWith('0') ? '1' : '0';
+        await assert.rejects(signer.authorize({ ...order, key_suffix: suffix + '0' }), /payout_key_invalid/);
+        await assert.rejects(signer.authorize({ ...order, key_suffix: suffix.slice(0, -1) + last }), /payout_key_mismatch/);
         assert.equal(prepared, 0);
-        const approval = { ...order, key_suffix: secret.slice(34) };
+        const approval = { ...order, key_suffix: suffix };
         await signer.authorize(approval);
         await signer.authorize(approval);
         await assert.rejects(signer.authorize({ ...approval, amount_cents: 751 }), /payout_reference_conflict/);

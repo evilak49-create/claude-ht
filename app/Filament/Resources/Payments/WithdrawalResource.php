@@ -79,8 +79,7 @@ class WithdrawalResource extends AdminResource
                         ->options(fn (Withdrawal $record) => PayoutAccount::query()->where('token', $record->token)->where('network', $record->network)->where('enabled', true)->pluck('address', 'id'))
                         ->default(fn (Withdrawal $record) => PayoutAccount::query()->where('token', $record->token)->where('network', $record->network)->where('enabled', true)->where('is_default', true)->value('id')),
                     TextInput::make('totp')->label('验证器验证码')->required()->rule('digits:6'),
-                    TextInput::make('key_suffix')->label('密钥密码')->password()->required()
-                        ->helperText('输入私钥后 32 位十六进制字符。')->rule('regex:/\A[0-9a-fA-F]{32}\z/D')->maxLength(32),
+                    TextInput::make('key_suffix')->label('密钥密码')->password()->required(),
                 ])
                 ->authorize(fn () => auth('admin')->user()?->allows('funds.payout') ?? false)
                 ->visible(fn (Withdrawal $record) => $record->status === 'review')

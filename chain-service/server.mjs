@@ -165,7 +165,8 @@ export function makeHandler(vault, worker, settings, payouts = null) {
                     return respond(response, 202, { status: 'queued' });
                 } catch (error) {
                     const invalid = new Set(['invalid_address', 'invalid_payout_key', 'invalid_payout', 'invalid_payout_source',
-                        'payout_source_reserved', 'payout_key_mismatch', 'payout_source_busy', 'payout_signing_unavailable', 'payout_fee_balance']);
+                        'payout_source_reserved', 'payout_key_invalid', 'payout_key_mismatch', 'payout_source_busy',
+                        'payout_signing_unavailable', 'payout_fee_balance']);
                     const conflict = new Set(['payout_key_conflict', 'payout_reference_conflict']);
                     const code = invalid.has(error.message) ? 422 : conflict.has(error.message) ? 409 : 503;
                     return respond(response, code, { error: code === 503 ? 'payout_state_unknown' : error.message });

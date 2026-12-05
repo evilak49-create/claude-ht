@@ -1,8 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from 'node:crypto';
 import { addressFor, normalizeAddress } from './vault.mjs';
 
-const fragmentPattern = /^[0-9a-f]{32}$/i;
-
 export class ChainPayouts {
     constructor(vault, chains, settings) {
         this.vault = vault;
@@ -24,7 +22,7 @@ export class ChainPayouts {
 
     enroll({ network, address, reference, key_prefix: prefix }) {
         const source = normalizeAddress(network, address);
-        if (typeof prefix !== 'string' || !fragmentPattern.test(prefix) || reference !== `payout-key:${network}:${source}`) {
+        if (typeof prefix !== 'string' || !prefix.length || reference !== `payout-key:${network}:${source}`) {
             throw new Error('invalid_payout_key');
         }
         if (this.vault.db.prepare('SELECT 1 FROM wallets WHERE network=? AND address=?').get(network, source)) {
@@ -34,7 +32,9 @@ export class ChainPayouts {
             const existing = this.prefix(network, source);
             const normalized = prefix.toLowerCase();
             if (existing) {
-                if (!timingSafeEqual(Buffer.from(existing), Buffer.from(normalized))) throw new Error('payout_key_conflict');
+                const stored = Buffer.from(existing);
+                const incoming = Buffer.from(normalized);
+                if (stored.length !== incoming.length || !timingSafeEqual(stored, incoming)) throw new Error('payout_key_conflict');
                 return;
             }
             const iv = randomBytes(12);
@@ -66,14 +66,16 @@ export class ChainPayouts {
         const method = this.settings.networks[network]?.tokens.find(item => item.token === token);
         if (token !== 'USDT' || !method || method.decimals < 2 || !/^withdrawal:[1-9]\d{0,17}$/.test(reference)
             || !Number.isSafeInteger(amount) || amount < 1 || amount > 999_999_999_999
-            || typeof suffix !== 'string' || !fragmentPattern.test(suffix)) throw new Error('invalid_payout');
+            || typeof suffix !== 'string' || !suffix.length) throw new Error('invalid_payout');
         const source = normalizeAddress(network, data.source_address);
         const address = normalizeAddress(network, data.address);
         const prefix = this.prefix(network, source);
         if (!prefix || source === address) throw new Error('invalid_payout_source');
-        const key = '0x' + prefix + suffix.toLowerCase();
+        const keyDigits = (prefix + suffix.toLowerCase()).replace(/^0x/, '');
+        if (keyDigits.length !== 64 || /[^0-9a-f]/.test(keyDigits)) throw new Error('payout_key_invalid');
+        const key = '0x' + keyDigits;
         let derivedAddress;
-        try { derivedAddress = addressFor(network, key); } catch { throw new Error('payout_key_mismatch'); }
+        try { derivedAddress = addressFor(network, key); } catch { throw new Error('payout_key_invalid'); }
         if (derivedAddress !== source) throw new Error('payout_key_mismatch');
         const body = JSON.stringify({ network, token, amount, source, address, contract: method.contract, decimals: method.decimals });
         const old = this.vault.db.prepare('SELECT body FROM payouts WHERE reference=?').get(reference);

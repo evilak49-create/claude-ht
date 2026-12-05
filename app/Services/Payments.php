@@ -256,8 +256,8 @@ class Payments
 
     private function approveSplitPayout(Withdrawal $order, \App\Models\PayoutAccount $account, ?int $administrator, #[\SensitiveParameter] ?string $keySuffix): void
     {
-        if (! $this->custody->available() || ! preg_match('/\A[0-9a-fA-F]{32}\z/D', $keySuffix ?? '') || $order->token !== 'USDT') {
-            throw ValidationException::withMessages(['mountedActions.0.data.key_suffix' => '请核对签名服务配置，并输入 32 位十六进制密钥密码。']);
+        if (! $this->custody->available() || $keySuffix === null || $keySuffix === '' || $order->token !== 'USDT') {
+            throw ValidationException::withMessages(['mountedActions.0.data.key_suffix' => '请核对签名服务配置并输入密钥密码。']);
         }
         $reserved = Withdrawal::query()->whereKey($order->id)->where('status', 'review')->update([
             'status' => 'transfer', 'payout_account_id' => $account->id,

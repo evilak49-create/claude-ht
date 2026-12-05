@@ -134,6 +134,7 @@ class PaymentCustody
 
         if ($path === '/payouts/authorize' && $response->status() === 422) {
             $message = match ($response->json('error')) {
+                'payout_key_invalid' => '密钥和密钥密码拼接后不是有效的私钥。',
                 'payout_key_mismatch' => '密钥密码与所选出款地址不匹配。',
                 'payout_source_busy' => '该出款地址还有一笔交易待确认，请稍后再试。',
                 'payout_fee_balance' => '该出款地址的链上手续费余额不足。',
