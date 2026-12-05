@@ -9,3 +9,5 @@
 /.github export-ignore
 CHANGELOG.md export-ignore
 .styleci.yml export-ignore
+
+public/js/admin-pro.js linguist-generated=true -diff -whitespace

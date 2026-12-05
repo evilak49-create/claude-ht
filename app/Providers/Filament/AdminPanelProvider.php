@@ -32,6 +32,7 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            ->darkMode(false)
             ->authGuard('admin')
             ->login(AdminLogin::class)
             ->multiFactorAuthentication(AdminAppAuthentication::make())
@@ -46,9 +47,8 @@ class AdminPanelProvider extends PanelProvider
                 'primary' => Color::Blue,
             ])
             ->renderHook(PanelsRenderHook::STYLES_AFTER, fn () => view('filament.operations-styles'))
-            ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.workspace.topbar'))
-            ->renderHook(PanelsRenderHook::TOPBAR_END, fn () => view('filament.workspace.search'))
-            ->renderHook(PanelsRenderHook::CONTENT_BEFORE, fn () => view('filament.workspace.tabs'))
+            ->renderHook(PanelsRenderHook::TOPBAR_BEFORE, fn () => view('filament.workspace.pro-layout'))
+            ->renderHook(PanelsRenderHook::CONTENT_START, fn () => view('filament.workspace.pro-breadcrumbs'))
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([

@@ -72,7 +72,7 @@ class MemberResource extends Resource
                 ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
                     'active' => $query->whereNull('disabled_at'), 'disabled' => $query->whereNotNull('disabled_at'), default => $query,
                 }),
-        ], layout: FiltersLayout::AboveContent)->recordActions([
+        ], layout: FiltersLayout::AboveContent)->recordActionsColumnLabel('操作')->recordActions([
             ViewAction::make()->label('查看详情'),
             Action::make('edit')->label('编辑')
                 ->authorize(fn () => Filament::auth()->user()?->allows('members.edit') ?? false)

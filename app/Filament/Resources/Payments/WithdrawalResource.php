@@ -54,7 +54,7 @@ class WithdrawalResource extends Resource
             SelectFilter::make('status')->label('状态')->options(self::STATUSES)->default('review'),
             SelectFilter::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC']),
             SelectFilter::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20']),
-        ], layout: FiltersLayout::AboveContent)->recordActions([
+        ], layout: FiltersLayout::AboveContent)->recordActionsColumnLabel('操作')->recordActions([
             Action::make('summary')->label('查看')->button()->color('gray')
                 ->modalHeading(fn (Withdrawal $record) => '出款详情 · '.$record->order_no)
                 ->modalContent(fn (Withdrawal $record) => view('filament.payments.withdrawal-summary', ['record' => $record]))

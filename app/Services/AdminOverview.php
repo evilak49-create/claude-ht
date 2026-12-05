@@ -29,6 +29,37 @@ class AdminOverview
         ];
     }
 
+    public function trend(CarbonImmutable $now): array
+    {
+        $today = $now->setTimezone(BusinessCalendar::TIMEZONE)->startOfDay();
+        $days = collect(range(6, 0))->map(fn (int $offset) => $today->subDays($offset));
+
+        $series = collect([
+            ['users', 'created_at'],
+            ['rental_applications', 'approved_at'],
+            ['shop_orders', 'created_at'],
+        ])->map(function (array $metric) use ($days, $today): array {
+            [$table, $date] = $metric;
+            $query = DB::table($table)
+                ->where($date, '>=', $days->first()->utc()->toDateTimeString())
+                ->where($date, '<', $today->addDay()->utc()->toDateTimeString());
+
+            foreach ($days as $index => $day) {
+                $query->selectRaw(
+                    "COUNT(CASE WHEN $date >= ? AND $date < ? THEN 1 END) AS day_$index",
+                    [$day->utc()->toDateTimeString(), $day->addDay()->utc()->toDateTimeString()],
+                );
+            }
+
+            return array_map(intval(...), array_values((array) $query->first()));
+        });
+
+        return $days->map(fn (CarbonImmutable $day, int $index) => [
+            'day' => $day->format('m.d'),
+            'values' => $series->map(fn (array $counts) => $counts[$index])->all(),
+        ])->all();
+    }
+
     private function periods(Builder $query, string $date, CarbonImmutable $today, ?string $token = null, ?string $amount = null): array
     {
         $query = $query->whereNotNull($date);

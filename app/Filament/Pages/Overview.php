@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Services\AdminOverview;
+use Carbon\CarbonImmutable;
 use Filament\Pages\Dashboard;
 
 class Overview extends Dashboard
@@ -16,6 +17,11 @@ class Overview extends Dashboard
         return ['class' => 'ops-page ops-overview'];
     }
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return auth('admin')->user()?->allows('dashboard.view') ?? false;
+    }
+
     public function mount(): void
     {
         if (! auth('admin')->user()?->allows('dashboard.view')) {
@@ -25,10 +31,12 @@ class Overview extends Dashboard
 
     public function getViewData(): array
     {
-        $summary = app(AdminOverview::class)->summarize();
+        $overview = app(AdminOverview::class);
+        $now = CarbonImmutable::now();
+        $summary = $overview->summarize($now);
         if (! auth('admin')->user()?->allows('funds.view')) {
             unset($summary['deposits'], $summary['withdrawals']);
         }
-        return ['summary' => $summary];
+        return ['summary' => $summary, 'trend' => $overview->trend($now)];
     }
 }

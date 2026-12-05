@@ -16,7 +16,15 @@
             ['出租项目', 'heroicon-o-squares-2x2', \App\Filament\Resources\RentalProjectResource::class],
             ['资金明细', 'heroicon-o-document-chart-bar', \App\Filament\Resources\WalletEntryResource::class],
         ])->filter(fn ($entry) => $entry[2]::canAccess());
+        $dashboard = [
+            'summary' => \Illuminate\Support\Arr::except($summary, ['pending']),
+            'date' => now('Asia/Singapore')->toDateString(),
+            'trend' => $trend,
+            'tasks' => $tasks->map(fn ($task) => ['label' => $task[0], 'count' => $task[3], 'url' => $task[4]()])->values(),
+            'links' => $links->map(fn ($entry) => ['label' => $entry[0], 'url' => $entry[2]::getUrl()])->values(),
+        ];
     @endphp
+    <div id="admin-pro-dashboard" data-layout="{{ json_encode($dashboard, JSON_THROW_ON_ERROR) }}"></div>
     <div @class(['ops-dashboard-layout', 'ops-dashboard-with-aside' => $tasks->isNotEmpty() || $links->isNotEmpty()])>
         <section class="ops-dashboard-main" aria-labelledby="ops-metrics-heading">
             <div class="ops-section-heading">
