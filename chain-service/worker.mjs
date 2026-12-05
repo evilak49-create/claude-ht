@@ -1,0 +1,178 @@
+import { createHmac } from 'node:crypto';
+import { parseUnits } from 'ethers';
+import { depositEvent } from './chains.mjs';
+
+export class ChainWorker {
+    constructor(vault, chains, settings, sendCallback = fetch) {
+        this.vault = vault;
+        this.chains = chains;
+        this.settings = settings;
+        this.sendCallback = sendCallback;
+    }
+
+    async scan(network) {
+        const chain = this.chains[network];
+        const settings = this.settings.networks[network];
+        const head = await chain.head();
+        const safeHead = network === 'BEP20' ? head - settings.confirmations + 1 : head;
+        if (safeHead < 1) return;
+        const cursor = this.vault.db.prepare('SELECT next_block FROM cursors WHERE network=?').get(network);
+        if (!cursor) {
+            this.vault.db.prepare('INSERT INTO cursors(network,next_block) VALUES (?,?)')
+                .run(network, settings.scanFrom ?? safeHead + 1);
+            return;
+        }
+        if (cursor.next_block > safeHead) return;
+
+        const end = Math.min(safeHead, cursor.next_block + (network === 'TRC20' ? 3 : 23));
+        const members = this.vault.memberWallets(network);
+        const transfers = await chain.scan(cursor.next_block, end, members);
+        this.vault.atomic(() => {
+            for (const transfer of transfers) {
+                const token = settings.tokens.find(item => item.contract === transfer.contract);
+                if (!token || transfer.units <= 0n) continue;
+                const event = depositEvent(network, token, transfer, settings.confirmations);
+                this.vault.notify(this.depositReference(event), event);
+            }
+            this.vault.db.prepare('UPDATE cursors SET next_block=? WHERE network=?').run(end + 1, network);
+        });
+    }
+
+    depositReference(event) {
+        return 'deposit:' + [event.network, event.transaction_hash, event.transfer_index].join(':');
+    }
+
+    async deliver() {
+        if (!this.settings.callback) return;
+        const pending = this.vault.db.prepare('SELECT * FROM notifications WHERE delivered=0 AND due_at<=? ORDER BY rowid LIMIT 16')
+            .all(Date.now());
+        for (const item of pending) {
+            this.vault.db.prepare('UPDATE notifications SET due_at=? WHERE reference=?').run(Date.now() + 15000, item.reference);
+            const timestamp = String(Math.floor(Date.now() / 1000));
+            const signature = createHmac('sha256', this.settings.webhookSecret).update(timestamp + '.' + item.body).digest('hex');
+            try {
+                const response = await this.sendCallback(this.settings.callback, {
+                    method: 'POST', body: item.body, redirect: 'error', signal: AbortSignal.timeout(8000),
+                    headers: { 'Content-Type': 'application/json', 'X-Payment-Timestamp': timestamp, 'X-Payment-Signature': signature },
+                });
+                if (response.status === 204) {
+                    this.vault.db.prepare('UPDATE notifications SET delivered=1 WHERE reference=?').run(item.reference);
+                }
+            } catch {
+                // The persisted notification remains due for a later retry.
+            }
+        }
+    }
+
+    approve(body) {
+        const cloned = JSON.stringify(body);
+        this.vault.atomic(() => {
+            const old = this.vault.db.prepare('SELECT body FROM jobs WHERE reference=?').get(body.reference);
+            if (old) {
+                if (old.body !== cloned) throw new Error('sweep_reference_conflict');
+                return;
+            }
+            const receipt = this.vault.db.prepare('SELECT body,delivered FROM notifications WHERE reference=?').get(this.depositReference({
+                network: body.network, transaction_hash: body.source_transaction_hash, transfer_index: body.source_transfer_index,
+            }));
+            const event = receipt && JSON.parse(receipt.body);
+            if (!receipt?.delivered || event.address !== body.source_address || event.token !== body.token
+                || event.contract !== body.contract || event.amount !== body.amount) {
+                throw new Error('sweep_does_not_match_credited_transfer');
+            }
+
+            // A transfer can be swept only once. A new attempt is allowed after proven failure.
+            const previous = this.vault.db.prepare(`
+                SELECT state FROM jobs WHERE network=?
+                    AND json_extract(body, '$.source_transaction_hash')=?
+                    AND json_extract(body, '$.source_transfer_index')=?
+                ORDER BY rowid DESC LIMIT 1
+            `).get(body.network, body.source_transaction_hash, body.source_transfer_index);
+            if (previous && previous.state !== 'failed') throw new Error('transfer_already_reserved');
+
+            this.vault.db.prepare('INSERT INTO jobs(reference,network,body) VALUES (?,?,?)')
+                .run(body.reference, body.network, cloned);
+        });
+    }
+
+    async sweep(network) {
+        const job = this.vault.db.prepare("SELECT * FROM jobs WHERE network=? AND state='pending' ORDER BY rowid LIMIT 1").get(network);
+        if (!job) return;
+        const chain = this.chains[network];
+        const settings = this.settings.networks[network];
+        const jobData = JSON.parse(job.body);
+        const source = this.vault.byKey(jobData.key_reference);
+        const gasWallet = this.vault.address(network, 'platform:gas');
+        const head = await chain.head();
+        const existing = this.saved(job.reference + ':token');
+        if (existing) {
+            const result = await this.chainResult(chain, existing, head);
+            if (!result) return;
+            const match = result.transfers.some(transfer => transfer.contract === jobData.contract
+                && transfer.source === jobData.source_address && transfer.address === jobData.address
+                && transfer.units === this.tokenUnits(settings, jobData));
+            if (result.ok && !match) return; // Hold for reconciliation instead of moving money again.
+            this.finish(job, jobData, result.ok ? 'completed' : 'failed', existing.hash);
+            return;
+        }
+
+        const target = { destination: jobData.address, contract: jobData.contract, units: this.tokenUnits(settings, jobData) };
+        const fundRef = job.reference + ':fee';
+        const funded = this.saved(fundRef);
+        if (funded) {
+            const result = await this.chainResult(chain, funded, head);
+            if (!result) return;
+            if (!result.ok) return this.finish(job, jobData, 'failed', null);
+        } else {
+            const { amount } = await chain.gasReserve(source.address, target);
+            if (amount > 0n) {
+                if (amount > BigInt(settings.maxTopup)) throw new Error('platform_gas_limit');
+                const signed = await chain.prepare(gasWallet, this.vault.decrypt(gasWallet), { destination: source.address, units: amount });
+                if (!signed.hash) return; // Await funds in the platform test wallet.
+                this.persist(fundRef, network, signed);
+                await this.chainResult(chain, signed, head);
+                return;
+            }
+        }
+        const signed = await chain.prepare(source, this.vault.decrypt(source), target);
+        if (!signed.hash) return;
+        this.persist(job.reference + ':token', network, signed);
+        await this.chainResult(chain, signed, head);
+    }
+
+    tokenUnits(settings, data) {
+        const token = settings.tokens.find(item => item.contract === data.contract && item.token === data.token);
+        return parseUnits(data.amount, token.decimals);
+    }
+
+    saved(key) {
+        const row = this.vault.db.prepare('SELECT hash,payload FROM signed_transactions WHERE reference=?').get(key);
+        return row && { hash: row.hash, payload: JSON.parse(row.payload) };
+    }
+
+    persist(reference, network, transaction) {
+        this.vault.db.prepare('INSERT INTO signed_transactions(reference,network,hash,payload) VALUES (?,?,?,?)')
+            .run(reference, network, transaction.hash, JSON.stringify(transaction.payload));
+    }
+
+    async chainResult(chain, signed, head) {
+        const receipt = await chain.receipt(signed.hash, head);
+        if (receipt) return receipt;
+        try {
+            await chain.broadcast(signed);
+        } catch {
+            // Reuse the persisted transaction and hash even if broadcast is uncertain.
+        }
+        return null;
+    }
+
+    finish(job, data, status, hash) {
+        this.vault.atomic(() => {
+            this.vault.db.prepare('UPDATE jobs SET state=? WHERE reference=?').run(status, job.reference);
+            this.vault.notify(job.reference, {
+                type: 'sweep', reference: job.reference, status, network: data.network,
+                address: data.address, transaction_hash: hash,
+            });
+        });
+    }
+}

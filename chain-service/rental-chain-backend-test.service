@@ -1,0 +1,23 @@
+[Unit]
+Description=Isolated rental Laravel testnet acceptance backend
+After=rental-chain-test.service
+
+[Service]
+Type=simple
+User=rental-chain-app
+Group=rental-chain-app
+EnvironmentFile=/var/lib/rental-chain-backend-test/.env
+WorkingDirectory=/var/lib/rental-chain-backend-test
+ExecStart=/usr/bin/php8.3 -d curl.cainfo=/var/lib/rental-chain-backend-test/custody-ca.crt -S 127.0.0.1:8732 /var/lib/rental-chain-backend-test/router.php
+Restart=on-failure
+RestartSec=5s
+UMask=0027
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/rental-chain-backend-test/storage /var/lib/rental-chain-backend-test
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

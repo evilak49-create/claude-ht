@@ -1,0 +1,25 @@
+[Unit]
+Description=Rental self-hosted blockchain testnet custody
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rental-chain
+Group=rental-chain
+WorkingDirectory=/opt/rental-chain-test/app
+EnvironmentFile=/etc/rental-chain-test/service.env
+ExecStart=/opt/rental-chain-test/runtime/node /opt/rental-chain-test/app/server.mjs
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/rental-chain-test
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

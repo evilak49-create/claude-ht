@@ -446,6 +446,58 @@ class PaymentsTest extends TestCase
         $this->assertDatabaseCount('wallet_entries', 1);
     }
 
+    public function test_nile_callback_credits_and_sweeps_through_the_existing_backend_workflow(): void
+    {
+        $this->configureGateway();
+        config(['payments.custody_url' => 'https://custody.example', 'payments.custody_token' => 'isolated-test-credential']);
+        $member = User::factory()->create();
+        $address = 'TA4NwJZq1sUP6H5mpK95pFoVzNZqve3A1k';
+        $destination = 'TJ5zVv4xD2c4EDK3MgygRJQ99w9xRpFWQg';
+        $contract = 'TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf';
+        PaymentNetwork::query()->whereKey('TRC20')->update(['enabled' => true, 'sweep_address' => $destination]);
+        DepositMethod::query()->create([
+            'token' => 'USDT', 'network' => 'TRC20', 'contract' => $contract, 'confirmations' => 2, 'enabled' => true,
+        ]);
+        DepositAddress::query()->create([
+            'user_id' => $member->id, 'network' => 'TRC20', 'address' => $address,
+            'custody_key_reference' => 'key_isolated_nile_wallet',
+        ]);
+
+        $event = [
+            'type' => 'deposit', 'network' => 'TRC20', 'token' => 'USDT', 'contract' => $contract,
+            'address' => $address, 'transaction_hash' => str_repeat('a', 64), 'transfer_index' => 0,
+            'amount' => '12.5', 'confirmations' => 1,
+        ];
+        $this->sendCallback($event)->assertNoContent();
+        $this->assertSame(0, $member->fresh()->balance_cents);
+        $event['confirmations'] = 2;
+        $this->sendCallback($event)->assertNoContent();
+        $this->sendCallback($event)->assertNoContent();
+        $this->assertSame(1250, $member->fresh()->balance_cents);
+
+        Http::preventStrayRequests();
+        Http::fake(['https://custody.example/sweeps' => Http::response([], 202)]);
+        $admin = Administrator::query()->create(['name' => 'Nile Operator', 'email' => 'nile-operator@example.test', 'password' => 'test-password']);
+        $totp = app(Google2FA::class);
+        $secret = $totp->generateSecretKey();
+        $admin->saveAppAuthenticationSecret($secret);
+        $sweep = app(ManualSweep::class);
+        $preview = $sweep->snapshot('TRC20', 'USDT');
+        $sweep->submit($admin, 'TRC20', 'USDT', $preview['fingerprint'], $totp->getCurrentOtp($secret));
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        $reference = 'sweep:'.Deposit::query()->sole()->id.':1';
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Idempotency-Key', $reference)
+            && $request['network'] === 'TRC20' && $request['fee_payer'] === 'platform' && $request['amount'] === '12.5');
+        $this->sendCallback([
+            'type' => 'sweep', 'reference' => $reference, 'status' => 'completed', 'network' => 'TRC20',
+            'address' => $destination, 'transaction_hash' => str_repeat('b', 64),
+        ])->assertNoContent();
+        $this->assertSame('completed', Deposit::query()->sole()->sweep_status);
+        $this->assertSame(1250, $member->fresh()->balance_cents);
+        $this->assertDatabaseCount('wallet_entries', 1);
+    }
+
+
     public function test_sweep_cannot_be_submitted_without_a_signing_service(): void
     {
         config([

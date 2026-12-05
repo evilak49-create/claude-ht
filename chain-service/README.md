@@ -1,0 +1,20 @@
+# 自有签名与查链服务（双测试网）
+
+Node.js 24、SQLite、TronWeb 和 ethers。服务仅绑定 `127.0.0.1`，通过 HTTPS 与隔离 Laravel 应用通信。本版本只启用 TRON Nile 和 BNB Smart Chain Testnet（链 ID 97）。
+
+## 服务和密钥
+
+- `rental-chain-test.service` 运行签名、补手续费、查链、回调和归集。
+- `rental-chain-backend-test.service` 运行独立 Laravel 账本，使用单独数据库和回调凭据。
+- `CHAIN_MASTER_FILE` 是部署时生成的 32 字节随机密钥文件。钱包库用 AES-256-GCM 加密私钥，并绑定钱包编号、会员归属、网络和地址。服务凭据、主密钥、数据库和 TLS 私钥均在仓库之外，受服务器文件权限保护。测试备份恢复需要数据库和主密钥。
+- `/addresses/resolve` 仅返回匹配成员和网络且已能用私钥验证的公开地址。签名服务和 Laravel 都使用不含私钥的编号；任何 HTTP 接口均不返回私钥。
+- 平台钱包和归集目标由本地钱包库生成。签名服务验证归集来源曾被本服务查链并由 Laravel 收到回调，且金额、合约、网络、目标均匹配。手续费通过平台测试钱包补给；签名交易在广播前写入数据库，超时使用同一交易哈希继续确认。
+
+## 验收入口
+
+1. 运行 `npm ci` 和 `npm test`。部署服务依赖时使用 `npm ci --omit=dev`；`npm run build:test-token` 可重新编译合约，合约构造函数限制链 ID 97。
+2. 将 `testnet.example.json` 作为服务端配置模板。TRON 可配置 Nile 水龙头公布的测试 USDT 合约；BSC 可在平台钱包获 tBNB 后用 `deploy-test-token.mjs` 部署本项目的测试代币。设置实际测试合约后重启签名服务。配置和密钥文件权限至少与独立服务用户相符。
+3. 用 `operator.mjs balances` 查看两条测试链的平台手续费钱包。测试网资产只转入对应测试网的公开地址，保持与主网资金隔离。
+4. 在隔离 Laravel 测试环境运行 `operator.php setup <network> USDT <contract> <treasury> <confirmations>`，取得会员测试充值地址。
+5. 用 `operator.mjs send-test-deposit <network> USDT <member> <amount> <test-id>` 从平台测试钱包发起测试充值。重复使用相同测试编号会查同一笔交易。
+6. 等待查链和 Laravel 签名回调，运行 `operator.php status` 确认入账金额和充值哈希。然后运行 `operator.php approve-sweep <network> USDT` 执行隔离测试管理员的二次验证归集命令，再用 `status` 核对归集哈希和会员余额。链上可见回执才算通过公网测试网验收。

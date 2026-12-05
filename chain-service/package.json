@@ -1,0 +1,1 @@
+{"name":"rental-chain-service","private":true,"type":"module","engines":{"node":">=24"},"scripts":{"start":"node server.mjs","test":"node --test","build:test-token":"node compile-test-token.mjs"},"dependencies":{"ethers":"6.17.0","tronweb":"6.5.1"},"devDependencies":{"ganache":"7.9.2","solc":"0.8.39"}}

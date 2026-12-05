@@ -1,0 +1,22 @@
+{
+    "mode": "testnet",
+    "callback": "http://127.0.0.1:8732/api/v1/payments/callback",
+    "networks": {
+        "TRC20": {
+            "rpc": "https://nile.trongrid.io",
+            "confirmations": 2,
+            "feeLimit": 40000000,
+            "bandwidthReserve": 3000000,
+            "maxTopup": "43000000",
+            "tokens": []
+        },
+        "BEP20": {
+            "rpc": "https://bsc-testnet-dataseed.bnbchain.org",
+            "confirmations": 4,
+            "maxGasPrice": "20000000000",
+            "tokenGasLimit": 150000,
+            "maxTopup": "3000000000000000",
+            "tokens": []
+        }
+    }
+}

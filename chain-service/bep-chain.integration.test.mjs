@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { Contract, ContractFactory, JsonRpcProvider, Wallet } from 'ethers';
+import ganache from 'ganache';
+import { buildBepChain } from './chains.mjs';
+import { makeHandler } from './server.mjs';
+import { Vault } from './vault.mjs';
+import { ChainWorker } from './worker.mjs';
+
+test('BEP20 deposit and sponsored sweep broadcast and settle on an isolated EVM chain', { timeout:30000 }, async t => {
+    const chainProvider=ganache.provider({ chain:{ chainId:97, networkId:97 }, logging:{quiet:true} });
+    const server=createServer(async (request,response) => {
+        let raw='';
+        for await (const chunk of request) raw+=chunk;
+        const payload=JSON.parse(raw);
+        try {
+            let result;
+            if (payload.method === 'eth_getBlockReceipts') {
+                const block = await chainProvider.request({ method:'eth_getBlockByNumber', params:[payload.params[0], false] });
+                result = await Promise.all(block.transactions.map(hash =>
+                    chainProvider.request({ method:'eth_getTransactionReceipt',params:[hash] })));
+            } else {
+                result=await chainProvider.request({ method:payload.method,params:payload.params });
+            }
+            response.end(JSON.stringify({jsonrpc:'2.0',id:payload.id,result}));
+        } catch(error) {
+            response.end(JSON.stringify({jsonrpc:'2.0',id:payload.id,error:{code:error.code || -32000,message:error.message}}));
+        }
+    });
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    t.after(async () => {
+        server.closeAllConnections();
+        await new Promise(resolve=>server.close(resolve));
+        await chainProvider.disconnect();
+    });
+    const rpcUrl='http://127.0.0.1:'+server.address().port;
+    const rpc=new JsonRpcProvider(rpcUrl,{chainId:97,name:'isolated-bep-test'},{batchMaxCount:1,cacheTimeout:-1});
+    t.after(()=>rpc.destroy());
+
+    const dir=mkdtempSync(join(tmpdir(),'rental-chain-evm-'));
+    const vault=new Vault(join(dir,'wallets.sqlite'),randomBytes(32));
+    t.after(()=>{vault.db.close();rmSync(dir,{recursive:true});});
+    const escrowKey=Object.values(chainProvider.getInitialAccounts())[0].secretKey;
+    const sponsor=vault.provision('BEP20','platform:gas',escrowKey);
+    const dest=vault.provision('BEP20','platform:treasury');
+    const member=vault.provision('BEP20','member:1');
+
+    const artifact=JSON.parse(readFileSync(new URL('./test-token.json',import.meta.url),'utf8'));
+    const signer=new Wallet(escrowKey,rpc);
+    const contract=await new ContractFactory(artifact.abi,artifact.bytecode,signer).deploy();
+    await contract.deploymentTransaction().wait();
+    const address=(await contract.getAddress()).toLowerCase();
+    const balanceReader=new Contract(address,artifact.abi,rpc);
+    const scanFrom=(await rpc.getBlockNumber())+1;
+    const conf={ rpc:rpcUrl,confirmations:1,maxGasPrice:'25000000000',tokenGasLimit:150000,maxTopup:'4000000000000000',
+        tokens:[{token:'USDT',contract:address,decimals:6}],scanFrom };
+    const chain=buildBepChain(conf);
+    const notifications=[];
+    const worker=new ChainWorker(vault,{BEP20:chain},{networks:{BEP20:conf},callback:'http://test/callback',webhookSecret:'integration-secret'},
+        async (_url,request)=>{ notifications.push(JSON.parse(request.body)); return {status:204}; });
+    await worker.scan('BEP20');
+
+    const deposit=await contract.transfer(member.address,12500000n);
+    await deposit.wait();
+    await chainProvider.request({method:'evm_mine',params:[]});
+    await new Promise(resolve=>setTimeout(resolve,350));
+    await worker.scan('BEP20');
+    await worker.deliver();
+    assert.equal(notifications[0].amount,'12.5');
+    assert.equal(notifications[0].transaction_hash,deposit.hash.slice(2));
+    assert.equal(await rpc.getBalance(member.address),0n);
+
+    worker.approve({
+        reference:'sweep:1:1',network:'BEP20',token:'USDT',contract:address,key_reference:member.key_reference,
+        source_address:member.address,address:dest.address,source_transaction_hash:notifications[0].transaction_hash,
+        source_transfer_index:notifications[0].transfer_index,amount:'12.5',
+    });
+    for (let i=0;i<6 && notifications.length<2;i++) {
+        await worker.sweep('BEP20');
+        await chainProvider.request({method:'evm_mine',params:[]});
+        await new Promise(resolve=>setTimeout(resolve,320));
+        await worker.deliver();
+    }
+    const completed=notifications[1];
+    assert.equal(completed.status,'completed');
+    assert.equal(await balanceReader.balanceOf(dest.address),12500000n);
+    assert.equal(await balanceReader.balanceOf(member.address),0n);
+    const sponsorship=vault.db.prepare("SELECT hash FROM signed_transactions WHERE reference='sweep:1:1:fee'").get();
+    assert.equal((await rpc.getTransaction('0x'+sponsorship.hash)).from.toLowerCase(),sponsor.address);
+});
