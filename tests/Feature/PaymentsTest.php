@@ -7,6 +7,7 @@ use App\Filament\Resources\Payments\Pages\ReviewWithdrawal;
 use App\Filament\Pages\SweepFunds;
 use App\Filament\Resources\Payments\Pages\ManageDepositAddresses;
 use App\Filament\Resources\Payments\Pages\ManageDepositMethods;
+use App\Filament\Resources\Payments\Pages\ManagePaymentNetworks;
 use App\Jobs\CheckDepositChain;
 use App\Models\Administrator;
 use App\Models\Deposit;
@@ -468,6 +469,62 @@ class PaymentsTest extends TestCase
             ])
             ->assertHasNoActionErrors();
         $this->assertDatabaseHas('deposit_methods', ['contract' => '0x'.str_repeat('a', 40)]);
+    }
+
+    public function test_administrator_can_delete_unused_deposit_configuration_and_recreate_the_network(): void
+    {
+        $admin = Administrator::query()->create(['name' => 'Payment Config Operator', 'email' => 'config@example.test', 'password' => 'local-password']);
+        $this->actingAs($admin, 'admin');
+        $network = PaymentNetwork::query()->findOrFail('BEP20');
+        $method = DepositMethod::query()->create([
+            'token' => 'USDT', 'network' => $network->code, 'contract' => '0x'.str_repeat('a', 40), 'confirmations' => 12,
+        ]);
+
+        Livewire::test(ManagePaymentNetworks::class)->callAction(TestAction::make('delete')->table($network))
+            ->assertNotified('无法删除充值网络');
+        $this->assertModelExists($network);
+
+        Livewire::test(ManageDepositMethods::class)->callAction(TestAction::make('delete')->table($method))
+            ->assertNotified('充值代币合约已删除');
+        $this->assertModelMissing($method);
+
+        Livewire::test(ManagePaymentNetworks::class)->callAction(TestAction::make('delete')->table($network))
+            ->assertNotified('充值网络已删除');
+        $this->assertModelMissing($network);
+
+        Livewire::test(ManagePaymentNetworks::class)->callAction(TestAction::make('create'), data: [
+            'code' => 'BEP20', 'enabled' => false, 'sweep_address' => '0x'.str_repeat('B', 40),
+        ])->assertHasNoActionErrors();
+        $this->assertDatabaseHas('payment_networks', ['code' => 'BEP20', 'enabled' => false, 'sweep_address' => '0x'.str_repeat('b', 40)]);
+    }
+
+    public function test_deposit_configuration_deletion_preserves_existing_checks_and_addresses(): void
+    {
+        $admin = Administrator::query()->create(['name' => 'Payment Config Operator', 'email' => 'config@example.test', 'password' => 'local-password']);
+        $this->actingAs($admin, 'admin');
+        $network = PaymentNetwork::query()->findOrFail('BEP20');
+        $method = DepositMethod::query()->create([
+            'token' => 'USDT', 'network' => $network->code, 'contract' => '0x'.str_repeat('a', 40), 'confirmations' => 12,
+        ]);
+        $address = DepositAddress::query()->create([
+            'user_id' => User::factory()->create()->id, 'network' => $network->code, 'address' => '0x'.str_repeat('b', 40),
+        ]);
+        $check = \App\Models\DepositCheck::query()->create([
+            'deposit_method_id' => $method->id, 'deposit_address_id' => $address->id, 'credit_cursor' => 0,
+            'expires_at' => now()->addMinute(),
+        ]);
+
+        Livewire::test(ManageDepositMethods::class)->callAction(TestAction::make('delete')->table($method))
+            ->assertNotified('无法删除充值代币合约');
+        $this->assertModelExists($method);
+        $this->assertModelExists($check);
+
+        $check->delete();
+        $method->delete();
+        Livewire::test(ManagePaymentNetworks::class)->callAction(TestAction::make('delete')->table($network))
+            ->assertNotified('无法删除充值网络');
+        $this->assertModelExists($address);
+        $this->assertModelExists($network);
     }
 
     private function createPayoutAccount(string $network, string $address): void

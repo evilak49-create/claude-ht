@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class PaymentNetwork extends Model
 {
+    public const CODES = ['TRC20', 'BEP20'];
+
     protected $primaryKey = 'code';
 
     protected $keyType = 'string';
