@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\ContentLanguageResource\Pages\ManageContentLanguages;
 use App\Jobs\QueueLanguageTranslations;
 use App\Models\ContentLanguage;
@@ -13,7 +14,6 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
-class ContentLanguageResource extends Resource
+class ContentLanguageResource extends AdminResource
 {
     protected static ?string $model = ContentLanguage::class;
 

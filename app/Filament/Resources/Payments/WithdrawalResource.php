@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Payments;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\Payments\Pages\ManageWithdrawals;
 use App\Models\Withdrawal;
 use App\Services\Payments;
@@ -13,13 +14,11 @@ use Filament\Forms\Components\Select;
 use App\Models\PayoutAccount;
 use App\Models\Administrator;
 use Illuminate\Validation\ValidationException;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
-class WithdrawalResource extends Resource
+class WithdrawalResource extends AdminResource
 {
     protected static ?string $model = Withdrawal::class;
 
@@ -67,7 +66,7 @@ class WithdrawalResource extends Resource
             SelectFilter::make('status')->label('状态')->options(self::STATUSES)->default('review'),
             SelectFilter::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC']),
             SelectFilter::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20']),
-        ], layout: FiltersLayout::AboveContent)->recordActionsColumnLabel('操作')->recordActions([
+        ])->recordActionsColumnLabel('操作')->recordActions([
             Action::make('summary')->label('查看')->button()->color('gray')
                 ->modalHeading(fn (Withdrawal $record) => '出款详情 · '.$record->order_no)
                 ->modalContent(fn (Withdrawal $record) => view('filament.payments.withdrawal-summary', ['record' => $record]))

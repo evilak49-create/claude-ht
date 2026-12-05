@@ -40,10 +40,29 @@
     @endif
     <x-filament::section>
         <x-slot name="heading">归集记录</x-slot>
-        <p><x-filament::link :href="\App\Filament\Resources\Payments\DepositAddressResource::getUrl()">查看收款地址</x-filament::link></p>
+        <div style="display:flex;gap:1rem;justify-content:space-between;align-items:flex-start">
+            <x-filament::link :href="\App\Filament\Resources\Payments\DepositAddressResource::getUrl()">查看收款地址</x-filament::link>
+            <details>
+                <summary style="cursor:pointer">筛选</summary>
+                <form wire:submit="filterBatches" style="display:grid;gap:.5rem">
+                    <span>归集日期（UTC+8）</span>
+                    <label>开始日期 <x-filament::input.wrapper><x-filament::input type="date" wire:model="batchFrom" /></x-filament::input.wrapper></label>
+                    @error('batchFrom')<p role="alert">{{ $message }}</p>@enderror
+                    <label>结束日期 <x-filament::input.wrapper><x-filament::input type="date" wire:model="batchUntil" /></x-filament::input.wrapper></label>
+                    @error('batchUntil')<p role="alert">{{ $message }}</p>@enderror
+                    <div>
+                        <x-filament::button type="submit" size="sm">应用筛选</x-filament::button>
+                        <x-filament::button type="button" color="gray" size="sm" wire:click="resetBatchFilters">重置</x-filament::button>
+                    </div>
+                </form>
+            </details>
+        </div>
+        @if (! empty($batchDates['from']) || ! empty($batchDates['until']))
+            <p>归集日期（UTC+8） {{ $batchDates['from'] ?? '不限' }} 至 {{ $batchDates['until'] ?? '不限' }}</p>
+        @endif
         <ul>
         @forelse ($batches as $batch)
-            <li><x-filament::link :href="\App\Filament\Resources\Payments\DepositResource::getUrl('index', ['tableFilters' => ['batch' => ['value' => $batch->id]]])">#{{ $batch->id }} · {{ $batch->token }} / {{ $batch->network }} · {{ $batch->created_at }}</x-filament::link></li>
+            <li><x-filament::link :href="\App\Filament\Resources\Payments\DepositResource::getUrl('index', ['tableFilters' => ['batch' => ['value' => $batch->id]]])">#{{ $batch->id }} · {{ $batch->token }} / {{ $batch->network }} · {{ \Carbon\CarbonImmutable::parse($batch->created_at, 'UTC')->timezone(\App\Services\BusinessCalendar::TIMEZONE)->format('Y-m-d H:i:s') }}</x-filament::link></li>
         @empty
             <li>暂无归集批次</li>
         @endforelse

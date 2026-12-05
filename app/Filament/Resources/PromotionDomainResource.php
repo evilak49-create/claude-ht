@@ -2,18 +2,18 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\PromotionDomainResource\Pages\ManagePromotionDomains;
 use App\Models\PromotionDomain;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
-class PromotionDomainResource extends Resource
+class PromotionDomainResource extends AdminResource
 {
     protected static ?string $model = PromotionDomain::class;
     protected static ?string $pluralModelLabel = '域名列表';

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\AdministratorResource\Pages\ManageAdministrators;
 use App\Models\Administrator;
 use App\Services\AdministratorAccounts;
@@ -13,14 +14,13 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
-class AdministratorResource extends Resource
+class AdministratorResource extends AdminResource
 {
     protected static ?string $model = Administrator::class;
 

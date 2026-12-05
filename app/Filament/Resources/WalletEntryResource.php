@@ -2,17 +2,15 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\WalletEntryResource\Pages\ListWalletEntries;
 use App\Models\WalletEntry;
 use App\Services\WalletBusinessReference;
-use Filament\Forms\Components\DatePicker;
-use Filament\Tables\Filters\Filter;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
-class WalletEntryResource extends Resource
+class WalletEntryResource extends AdminResource
 {
     protected static ?string $model = WalletEntry::class;
 
@@ -40,6 +38,10 @@ class WalletEntryResource extends Resource
         'manual_adjustment' => '人工调账',
     ];
 
+    protected static string $recordDateFilter = 'period';
+
+    protected static string $recordDateLabel = '入账日期';
+
     public static function table(Table $table): Table
     {
         return $table->columns([
@@ -60,10 +62,6 @@ class WalletEntryResource extends Resource
         ])->defaultSort('id', 'desc')->filters([
             SelectFilter::make('type')->label('类型')->options(self::TYPES),
             SelectFilter::make('member')->label('会员')->relationship('user', 'phone')->searchable(),
-            Filter::make('period')->label('入账时间')->schema([DatePicker::make('from')->label('从'), DatePicker::make('until')->label('到')])
-                ->query(fn ($query, array $data) => $query
-                    ->when($data['from'] ?? null, fn ($q, $date) => $q->where('created_at', '>=', \App\Services\BusinessCalendar::dayStart($date)))
-                    ->when($data['until'] ?? null, fn ($q, $date) => $q->where('created_at', '<', \App\Services\BusinessCalendar::dayStart($date)->addDay()))),
             SelectFilter::make('direction')->label('收支')->options(['in' => '收入', 'out' => '支出'])
                 ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
                     'in' => $query->where('amount_cents', '>', 0),

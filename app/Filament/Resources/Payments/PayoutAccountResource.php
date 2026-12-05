@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Payments;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\Payments\Pages\ManagePayoutAccounts;
 use App\Models\PayoutAccount;
 use App\Models\Withdrawal;
@@ -10,7 +11,6 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -19,7 +19,7 @@ use Filament\Tables\Table;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
-class PayoutAccountResource extends Resource
+class PayoutAccountResource extends AdminResource
 {
     protected static ?string $model = PayoutAccount::class;
     protected static bool $shouldRegisterNavigation = false;

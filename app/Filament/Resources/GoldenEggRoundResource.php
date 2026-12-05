@@ -2,19 +2,19 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\GoldenEggRoundResource\Pages\ListGoldenEggRounds;
 use App\Models\GoldenEggRound;
 use App\Services\BusinessCalendar;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
-class GoldenEggRoundResource extends Resource
+class GoldenEggRoundResource extends AdminResource
 {
     protected static ?string $model = GoldenEggRound::class;
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Payments;
 
+use App\Filament\AdminResource;
 use App\Filament\Pages\DepositQuerySettings;
 use App\Filament\Resources\Payments\Pages\ManageDeposits;
 use App\Models\Deposit;
@@ -9,12 +10,11 @@ use App\Services\PaymentDispatch;
 use App\Services\Payments;
 use Filament\Notifications\Notification;
 use Filament\Actions\Action;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
-class DepositResource extends Resource
+class DepositResource extends AdminResource
 {
     protected static ?string $model = Deposit::class;
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Forms\PublicImageUpload;
 use App\Filament\Resources\RentalProjectResource\Pages\CreateRentalProject;
 use App\Filament\Resources\RentalProjectResource\Pages\EditRentalProject;
@@ -18,7 +19,6 @@ use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -28,7 +28,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
-class RentalProjectResource extends Resource
+class RentalProjectResource extends AdminResource
 {
     protected static ?string $model = RentalProject::class;
 

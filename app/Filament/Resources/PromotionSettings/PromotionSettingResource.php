@@ -2,20 +2,20 @@
 
 namespace App\Filament\Resources\PromotionSettings;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\AgentContests\AgentContestResource;
 use App\Filament\Resources\PromotionSettings\Pages\EditPromotionSetting;
 use App\Filament\Resources\PromotionSettings\Pages\ListPromotionSettings;
 use App\Models\PromotionSetting;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
-class PromotionSettingResource extends Resource
+class PromotionSettingResource extends AdminResource
 {
     protected static ?string $model = PromotionSetting::class;
 

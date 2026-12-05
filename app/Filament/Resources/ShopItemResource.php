@@ -2,17 +2,17 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
 use App\Filament\Resources\ShopItemResource\Pages\DeliverShopItem;
 use App\Models\ShopItem;
 use Filament\Actions\Action;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
-class ShopItemResource extends Resource
+class ShopItemResource extends AdminResource
 {
     protected static ?string $model = ShopItem::class;
 

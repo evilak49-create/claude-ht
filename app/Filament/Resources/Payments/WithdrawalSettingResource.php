@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Payments;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\Payments\Pages\ManageWithdrawalSettings;
 use App\Models\WithdrawalSetting;
 use App\Services\Payments;
@@ -10,13 +11,12 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Select;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
-class WithdrawalSettingResource extends Resource
+class WithdrawalSettingResource extends AdminResource
 {
     protected static ?string $model = WithdrawalSetting::class;
 

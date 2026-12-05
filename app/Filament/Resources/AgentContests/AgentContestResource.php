@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\AgentContests;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\AgentContests\Pages\CreateAgentContest;
 use App\Filament\Resources\AgentContests\Pages\EditAgentContest;
 use App\Filament\Resources\AgentContests\Pages\ListAgentContests;
@@ -18,7 +19,6 @@ use Filament\Facades\Filament;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Infolists\Components\TextEntry;
@@ -27,7 +27,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
-class AgentContestResource extends Resource
+class AgentContestResource extends AdminResource
 {
     protected static ?string $model = AgentContest::class;
 

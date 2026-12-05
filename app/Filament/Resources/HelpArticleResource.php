@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\HelpArticleResource\Pages\CreateHelpArticle;
 use App\Filament\Resources\HelpArticleResource\Pages\EditHelpArticle;
 use App\Filament\Resources\HelpArticleResource\Pages\ManageHelpArticles;
@@ -16,7 +17,6 @@ use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -28,7 +28,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use UnitEnum;
 
-class HelpArticleResource extends Resource
+class HelpArticleResource extends AdminResource
 {
     protected static ?string $model = HelpArticle::class;
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\InvitationTiers;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\AgentContests\AgentContestResource;
 use App\Filament\Resources\InvitationTiers\Pages\CreateInvitationTier;
 use App\Filament\Resources\InvitationTiers\Pages\EditInvitationTier;
@@ -14,7 +15,6 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -23,7 +23,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use UnitEnum;
 
-class InvitationTierResource extends Resource
+class InvitationTierResource extends AdminResource
 {
     protected static ?string $model = InvitationTier::class;
 

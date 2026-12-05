@@ -9,6 +9,7 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use App\Filament\AdminDateFilter;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
@@ -41,7 +42,8 @@ class VirtualEntriesRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return $table->columns([
+        return AdminDateFilter::configure($table)
+            ->filters([AdminDateFilter::make(label: '更新日期', column: 'last_updated_at')])->columns([
             TextColumn::make('phone')->label('显示号码')->searchable(),
             TextColumn::make('contest.number')->label('期号'),
             TextColumn::make('current_count')->label('模拟人数')->numeric(),

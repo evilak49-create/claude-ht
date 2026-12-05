@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\AgentContests\RelationManagers;
 
+use App\Filament\AdminDateFilter;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -14,7 +15,8 @@ class RankingsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return $table->columns([
+        return AdminDateFilter::configure($table)
+            ->filters([AdminDateFilter::make(label: '领取日期', column: 'claimed_at')])->columns([
             TextColumn::make('rank')->label('名次'),
             TextColumn::make('phone')->label('显示号码')->searchable(),
             TextColumn::make('user_id')->label('会员 ID')

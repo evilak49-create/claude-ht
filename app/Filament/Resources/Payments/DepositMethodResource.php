@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Payments;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\Payments\Pages\ManageDepositMethods;
 use App\Models\DepositMethod;
 use App\Services\ChainAddress;
@@ -9,7 +10,6 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
@@ -17,7 +17,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Validation\Rules\Unique;
 
-class DepositMethodResource extends Resource
+class DepositMethodResource extends AdminResource
 {
     protected static ?string $model = DepositMethod::class;
 

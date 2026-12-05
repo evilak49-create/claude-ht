@@ -2,19 +2,19 @@
 
 namespace App\Filament\Resources\Payments;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\Payments\Pages\ManagePaymentNetworks;
 use App\Models\PaymentNetwork;
 use App\Services\ChainAddress;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
-class PaymentNetworkResource extends Resource
+class PaymentNetworkResource extends AdminResource
 {
     protected static ?string $model = PaymentNetwork::class;
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
 use App\Filament\Resources\MemberResource\Pages\AdjustMemberBalance;
 use App\Filament\Resources\MemberResource\Pages\ChangeMemberStatus;
@@ -16,20 +17,20 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Grid;
-use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Locale;
 use Illuminate\Validation\ValidationException;
 
-class MemberResource extends Resource
+class MemberResource extends AdminResource
 {
     protected static ?string $model = User::class;
 
@@ -39,19 +40,36 @@ class MemberResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = '会员管理';
 
+    protected static string $recordDateLabel = '注册日期';
+
     private const EDITABLE_FIELDS = ['name', 'phone', 'phone_country', 'email', 'telegram', 'whatsapp'];
 
     private const PHONE_PATTERN = '/^\+[1-9][0-9]{6,14}$/D';
 
+    private static function registrationCountry(?string $country): string
+    {
+        $code = strtoupper(trim($country ?? ''));
+
+        if (! preg_match('/^[A-Z]{2}$/D', $code) || $code === 'ZZ') {
+            return '—';
+        }
+
+        return Locale::getDisplayRegion('und_'.$code, 'zh_CN') ?: $code;
+    }
+
     public static function table(Table $table): Table
     {
-        return $table->searchPlaceholder('搜索会员编号或账号')->columns([
+        return $table->searchPlaceholder('搜索会员编号或账号')
+            ->modifyQueryUsing(fn (Builder $query) => $query->withCount([
+                'invitees',
+                'invitees as effective_invitees_count' => fn (Builder $invitees) => $invitees->whereNotNull('first_rental_at'),
+            ]))->columns([
             TextColumn::make('id')->label('编号')->searchable()->formatStateUsing(fn ($state) => '#'.$state),
             TextColumn::make('phone')->label('会员账号')->state(fn (User $record) => $record->phone ?: $record->name)
                 ->searchable(['phone', 'name'])->weight('semibold')
                 ->url(fn (User $record) => static::getUrl('view', ['record' => $record])),
-            TextColumn::make('registration_ip')->label('注册 IP')->placeholder('—'),
-            TextColumn::make('registration_country')->label('注册国家')->placeholder('—'),
+            TextColumn::make('registration_origin')->label('IP / 国家')
+                ->state(fn (User $record): string => ($record->registration_ip ?: '—').' / '.self::registrationCountry($record->registration_country)),
             TextColumn::make('member_types')->label('会员类型')->badge()->state(fn (User $record) => self::types($record)),
             TextColumn::make('account_status')->label('账号状态')->badge()->state(fn (User $record) => $record->disabled_at ? '禁用' : '正常')
                 ->color(fn (string $state) => $state === '禁用' ? 'danger' : 'success'),
@@ -59,8 +77,8 @@ class MemberResource extends Resource
             TextColumn::make('whatsapp')->label('WhatsApp')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('promotionChannel.name')->label('渠道')->placeholder('—'),
             TextColumn::make('inviter.phone')->label('上级手机号')->placeholder('—')->url(fn (User $record) => $record->inviter_id ? static::getUrl('view', ['record' => $record->inviter_id]) : null),
-            TextColumn::make('invitees_count')->label('邀请人数')->counts('invitees'),
-            TextColumn::make('effective_invitees')->label('有效人数')->state(fn (User $record) => $record->invitees()->whereNotNull('first_rental_at')->count()),
+            TextColumn::make('invitation_counts')->label('邀请人数 / 有效人数')
+                ->state(fn (User $record): string => $record->invitees_count.' / '.$record->effective_invitees_count),
             TextColumn::make('balance_cents')->label('当前余额')->money('USD', divideBy: 100)->visible(fn () => Filament::auth()->user()?->allows('funds.view') ?? false),
             TextColumn::make('invite_code')->label('邀请码')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('created_at')->label('注册时间')->dateTime('m-d H:i', timezone: 'Asia/Singapore')->sortable()
@@ -71,7 +89,7 @@ class MemberResource extends Resource
                 ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
                     'active' => $query->whereNull('disabled_at'), 'disabled' => $query->whereNotNull('disabled_at'), default => $query,
                 }),
-        ], layout: FiltersLayout::AboveContent)->recordActionsColumnLabel('操作')->recordActions([
+        ])->recordActionsColumnLabel('操作')->recordActions([
             ViewAction::make()->label('查看详情'),
             Action::make('edit')->label('编辑')
                 ->authorize(fn () => Filament::auth()->user()?->allows('members.edit') ?? false)

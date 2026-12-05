@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\PromotionChannelResource\Pages\ManagePromotionChannels;
 use App\Models\PromotionChannel;
 use App\Services\ChannelAttribution;
@@ -11,7 +12,6 @@ use Filament\Actions\EditAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -21,7 +21,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\DB;
 
-class PromotionChannelResource extends Resource
+class PromotionChannelResource extends AdminResource
 {
     private const TYPES = ['none' => '无', 'facebook' => 'Facebook', 'tiktok' => 'TikTok', 'gtm' => 'GTM'];
 
@@ -101,6 +101,8 @@ class PromotionChannelResource extends Resource
         return $record?->tracking_type === $provider && filled($record?->tracking_token);
     }
 
+    protected static ?string $recordDateColumn = null;
+
     public static function table(Table $table): Table
     {
         $metric = static function (string $key, string $label): TextColumn {
@@ -125,7 +127,7 @@ class PromotionChannelResource extends Resource
             TextColumn::make('note')->label('备注')->toggleable(),
         ])->filters([
             SelectFilter::make('domain')->label('投放域名')->relationship('domain', 'host'),
-            Filter::make('period')->label('报表日期')->schema([
+            Filter::make('period')->label('报表日期（UTC+8）')->schema([
                 DatePicker::make('from')->label('开始')->default(fn () => now('Asia/Singapore')->toDateString()),
                 DatePicker::make('until')->label('结束')->default(fn () => now('Asia/Singapore')->toDateString())->afterOrEqual('from'),
             ])->query(fn ($query) => $query),

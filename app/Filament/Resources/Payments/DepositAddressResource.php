@@ -2,14 +2,14 @@
 
 namespace App\Filament\Resources\Payments;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\Payments\Pages\ManageDepositAddresses;
 use App\Models\DepositAddress;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
-class DepositAddressResource extends Resource
+class DepositAddressResource extends AdminResource
 {
     protected static ?string $model = DepositAddress::class;
 

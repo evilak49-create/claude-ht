@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\AdminDateFilter;
 use App\Filament\Resources\Payments\PaymentNetworkResource;
 use Filament\Actions\Action;
 use Filament\Support\Icons\Heroicon;
@@ -17,6 +18,7 @@ use App\Services\ManualSweep;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\DB;
+use Livewire\Attributes\Locked;
 
 class SweepFunds extends Page
 {
@@ -28,6 +30,10 @@ class SweepFunds extends Page
     public ?string $network = null;
     public ?string $token = null;
     public ?array $preview = null;
+    public ?string $batchFrom = null;
+    public ?string $batchUntil = null;
+    #[Locked]
+    public array $batchDates = [];
     public string $totp = '';
 
     public static function canAccess(): bool
@@ -78,6 +84,22 @@ class SweepFunds extends Page
         Notification::make()->title("归集批次 #{$id} 已排队")->success()->send();
     }
 
+    public function filterBatches(): void
+    {
+        $dates = $this->validate([
+            'batchFrom' => ['nullable', 'date_format:Y-m-d'],
+            'batchUntil' => ['nullable', 'date_format:Y-m-d', ...($this->batchFrom ? ['after_or_equal:batchFrom'] : [])],
+        ], attributes: ['batchFrom' => '开始日期', 'batchUntil' => '结束日期']);
+
+        $this->batchDates = ['from' => $dates['batchFrom'], 'until' => $dates['batchUntil']];
+    }
+
+    public function resetBatchFilters(): void
+    {
+        $this->reset('batchFrom', 'batchUntil', 'batchDates');
+        $this->resetValidation(['batchFrom', 'batchUntil']);
+    }
+
     protected function getViewData(): array
     {
         $sweep = app(ManualSweep::class);
@@ -94,6 +116,9 @@ class SweepFunds extends Page
             ];
         });
 
-        return ['overview' => $overview, 'batches' => DB::table('sweep_batches')->latest('id')->limit(30)->get()];
+        $batches = AdminDateFilter::apply(DB::table('sweep_batches'), 'created_at', $this->batchDates)
+            ->latest('id')->limit(30)->get();
+
+        return ['overview' => $overview, 'batches' => $batches];
     }
 }

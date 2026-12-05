@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Forms\ProseEditor;
 use App\Filament\Forms\PublicImageUpload;
 use App\Filament\Resources\SiteContentResource\Pages\EditSiteContent;
@@ -15,7 +16,6 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -23,7 +23,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
-class SiteContentResource extends Resource
+class SiteContentResource extends AdminResource
 {
     private const LABELS = [
         'home.tagline' => '首页一句话介绍',

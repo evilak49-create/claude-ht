@@ -2,24 +2,22 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminDateFilter;
+use App\Filament\AdminResource;
 use App\Filament\Resources\SupportConversationResource\Pages\ListSupportConversations;
 use App\Models\Administrator;
 use App\Models\ContentLanguage;
 use App\Models\SupportConversation;
 use App\Models\SupportExchange;
-use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\DatePicker;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use UnitEnum;
 
-class SupportConversationResource extends Resource
+class SupportConversationResource extends AdminResource
 {
     protected static ?string $model = SupportConversation::class;
 
@@ -44,6 +42,8 @@ class SupportConversationResource extends Resource
                 ->select('updated_at')->whereColumn('support_conversation_id', 'support_conversations.id')
                 ->latest('updated_at')->latest('id')->limit(1)]);
     }
+
+    protected static ?string $recordDateColumn = null;
 
     public static function table(Table $table): Table
     {
@@ -80,15 +80,10 @@ class SupportConversationResource extends Resource
                     ->query(fn (Builder $query, array $data) => self::filterLatest($query, 'language', $data['value'] ?? null)),
                 SelectFilter::make('state')->label('AI 状态')->options(SupportExchange::STATES)
                     ->query(fn (Builder $query, array $data) => self::filterLatest($query, 'state', $data['value'] ?? null)),
-                Filter::make('message_time')->label('最近消息时间')->schema([
-                    DatePicker::make('from')->label('起始日'),
-                    DatePicker::make('until')->label('结束日'),
-                ])->query(fn (Builder $query, array $data): Builder => $query->whereHas('latestExchange',
-                    fn (Builder $exchange) => $exchange
-                        ->when($data['from'] ?? null, fn (Builder $q, string $date) => $q->where('updated_at', '>=',
-                            CarbonImmutable::parse($date, 'Asia/Singapore')->startOfDay()->setTimezone(config('app.timezone'))))
-                        ->when($data['until'] ?? null, fn (Builder $q, string $date) => $q->where('updated_at', '<',
-                            CarbonImmutable::parse($date, 'Asia/Singapore')->addDay()->startOfDay()->setTimezone(config('app.timezone')))))),
+                AdminDateFilter::make('message_time', '最近消息日期')
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['from'] ?? null) || filled($data['until'] ?? null)
+                        ? $query->whereHas('latestExchange', fn (Builder $exchange) => AdminDateFilter::apply($exchange, 'updated_at', $data))
+                        : $query),
             ])->recordActions([
                 Action::make('details')->label('查看')->modal()->authorize(fn (): bool => self::canAccess())
                     ->modalHeading(fn (SupportConversation $record): string => '会话 #'.$record->id)

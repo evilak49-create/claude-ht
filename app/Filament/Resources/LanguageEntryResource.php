@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\LanguageEntryResource\Pages\ListLanguageEntries;
 use App\Filament\Resources\LanguageEntryResource\Pages\EditLanguageEntry;
 use App\Models\Administrator;
@@ -10,13 +11,12 @@ use App\Models\ContentSource;
 use App\Services\ContentCatalog;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
-class LanguageEntryResource extends Resource
+class LanguageEntryResource extends AdminResource
 {
     protected static ?string $model = ContentSource::class;
 

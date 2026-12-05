@@ -2,26 +2,23 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\AdminResource;
 use App\Filament\Resources\RentalApplicationResource\Pages\ListRentalApplications;
 use App\Filament\Resources\RentalApplicationResource\Pages\RejectRentalApplication;
 use App\Models\Administrator;
 use App\Models\RentalApplication;
 use App\Services\BusinessRule;
-use App\Services\BusinessCalendar;
 use App\Services\RentalWorkflow;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
-use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
-use Filament\Tables\Filters\Filter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
-class RentalApplicationResource extends Resource
+class RentalApplicationResource extends AdminResource
 {
     protected static ?string $model = RentalApplication::class;
 
@@ -32,6 +29,10 @@ class RentalApplicationResource extends Resource
     protected static string|\UnitEnum|null $navigationGroup = '出租管理';
 
     protected static ?int $navigationSort = 20;
+
+    protected static string $recordDateFilter = 'submit_date';
+
+    protected static string $recordDateLabel = '提交日期';
 
     public static function table(Table $table): Table
     {
@@ -56,12 +57,6 @@ class RentalApplicationResource extends Resource
                     'shop' => $query->has('shopItem'),
                     default => $query,
                 }),
-            Filter::make('submit_date')->label('提交日期')->schema([
-                DatePicker::make('from')->label('开始日期'),
-                DatePicker::make('until')->label('结束日期')->afterOrEqual('from'),
-            ])->query(fn (Builder $query, array $data): Builder => $query
-                ->when($data['from'] ?? null, fn (Builder $orders, string $date) => $orders->where('created_at', '>=', BusinessCalendar::dayStart($date)))
-                ->when($data['until'] ?? null, fn (Builder $orders, string $date) => $orders->where('created_at', '<', BusinessCalendar::dayStart($date)->addDay()))),
         ])->recordActions([
             Action::make('details')->label('查看详情')
                 ->schema([

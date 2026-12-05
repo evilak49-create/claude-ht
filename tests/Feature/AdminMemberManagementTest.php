@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\SweepFunds;
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
 use App\Filament\Resources\MemberResource\Pages\AdjustMemberBalance;
 use App\Models\Administrator;
@@ -9,7 +10,10 @@ use App\Models\User;
 use App\Models\WalletEntry;
 use App\Services\Wallet;
 use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Filament\Tables\Enums\FiltersLayout;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -26,19 +30,83 @@ class AdminMemberManagementTest extends TestCase
             'registration_ip' => '2001:db8::10', 'registration_country' => 'SG',
         ]);
         $legacy = User::factory()->create(['name' => 'Legacy member account', 'phone' => null]);
+        User::factory()->create(['inviter_id' => $member->id, 'first_rental_at' => now()]);
+        User::factory()->create(['inviter_id' => $member->id]);
 
         Livewire::test(ListMembers::class)
             ->assertSee('会员账号')
-            ->assertSee('注册 IP')
-            ->assertSee('注册国家')
+            ->assertSee('IP / 国家')
+            ->assertSee('邀请人数 / 有效人数')
             ->assertSee($member->phone)
-            ->assertSee($member->registration_ip)
-            ->assertSee($member->registration_country)
+            ->assertSee('2001:db8::10 / 新加坡')
+            ->assertSee('2 / 1')
             ->assertSee($legacy->name)
             ->assertDontSee($member->name)
             ->searchTable($member->phone)
             ->assertCanSeeTableRecords([$member])
             ->assertCanNotSeeTableRecords([$legacy]);
+    }
+
+    public function test_member_list_uses_a_collapsed_date_filter_with_utc_plus_eight_boundaries(): void
+    {
+        $this->signInAdministrator();
+        $before = User::factory()->create(['created_at' => '2026-12-04 15:59:59']);
+        $first = User::factory()->create(['created_at' => '2026-12-04 16:00:00']);
+        $last = User::factory()->create(['created_at' => '2026-12-05 15:59:59']);
+        $after = User::factory()->create(['created_at' => '2026-12-05 16:00:00']);
+
+        $page = Livewire::test(ListMembers::class)
+            ->assertSeeInOrder(['搜索会员编号或账号', '筛选'])
+            ->filterTable('record_date', ['from' => '2026-12-05', 'until' => '2026-12-05'])
+            ->assertCanSeeTableRecords([$first, $last])
+            ->assertCanNotSeeTableRecords([$before, $after]);
+
+        $this->assertSame(FiltersLayout::Dropdown, $page->instance()->getTable()->getFiltersLayout());
+    }
+
+    public function test_backoffice_resource_lists_have_a_collapsed_date_filter(): void
+    {
+        $this->signInAdministrator();
+
+        foreach (Filament::getPanel('admin')->getResources() as $resource) {
+            $index = $resource::getPages()['index'] ?? null;
+
+            if ($index === null) {
+                continue;
+            }
+
+            $page = Livewire::test($index->getPage())->assertSuccessful();
+            $table = $page->instance()->getTable();
+            $this->assertSame(FiltersLayout::Dropdown, $table->getFiltersLayout(), $resource);
+            $dateFilter = collect($table->getFilters())->first(fn ($filter) => str_contains($filter->getLabel(), 'UTC+8'));
+            $this->assertNotNull($dateFilter, $resource);
+            $page->filterTable($dateFilter->getName(), ['from' => '2026-12-05', 'until' => '2026-12-05'])->assertSuccessful();
+        }
+    }
+
+    public function test_sweep_batch_records_can_be_filtered_and_reset(): void
+    {
+        $administrator = $this->signInAdministrator();
+        $matchingId = DB::table('sweep_batches')->insertGetId([
+            'token' => 'USDT', 'network' => 'TRC20', 'destination' => 'test',
+            'administrator_id' => $administrator->id, 'created_at' => '2026-12-04 16:00:00',
+        ]);
+        $outsideId = DB::table('sweep_batches')->insertGetId([
+            'token' => 'USDT', 'network' => 'BEP20', 'destination' => 'test',
+            'administrator_id' => $administrator->id, 'created_at' => '2026-12-05 16:00:00',
+        ]);
+
+        Livewire::test(SweepFunds::class)
+            ->assertSee('#'.$matchingId.' · USDT / TRC20')
+            ->assertSee('#'.$outsideId.' · USDT / BEP20')
+            ->set('batchFrom', '2026-12-05')
+            ->set('batchUntil', '2026-12-05')
+            ->call('filterBatches')
+            ->assertHasNoErrors()
+            ->assertSee('#'.$matchingId.' · USDT / TRC20')
+            ->assertDontSee('#'.$outsideId.' · USDT / BEP20')
+            ->call('resetBatchFilters')
+            ->assertSee('#'.$outsideId.' · USDT / BEP20');
     }
 
     public function test_admin_edits_member_contact_details_and_revokes_sessions_when_login_phone_changes(): void
