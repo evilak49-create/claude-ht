@@ -34,7 +34,9 @@ class AdminProLayoutTest extends TestCase
             ->assertSee('data-ops-tabs data-account="'.$admin->id.'"', false)
             ->assertSee('data-ops-tab-list', false)
             ->assertSee('/js/admin-workspace.js', false);
-        preg_match('/id="admin-pro-layout" data-layout="([^"]+)"/', $response->getContent(), $matches);
+        $response->assertSee('data-admin-pro-shell', false)
+            ->assertSee('admin-pro-layout-'.$admin->id, false);
+        preg_match('/id="admin-pro-layout-data" hidden data-layout="([^"]+)"/', $response->getContent(), $matches);
         $navigation = json_decode(html_entity_decode($matches[1] ?? '', ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
         $labels = array_column($navigation['groups'], 'label');
         foreach ($shown as $label) {

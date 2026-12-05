@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useLayoutEffect, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {Button, Card, ConfigProvider, Dropdown, Segmented, Select, Space} from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -23,20 +23,28 @@ const tokens = {
 
 function navigate(item) {
     if (item.newTab) window.open(item.url, '_blank', 'noopener,noreferrer');
-    else window.location.assign(item.url);
+    else {
+        const url = new URL(item.url, location.href);
+        if (window.Livewire?.navigate && url.origin === location.origin
+            && (url.pathname === '/admin' || url.pathname.startsWith('/admin/'))) {
+            if (url.href !== location.href) window.Livewire.navigate(url.href);
+        } else window.location.assign(item.url);
+    }
 }
 
 function Shell({data}) {
     const [collapsed, setCollapsed] = useState(() => matchMedia('(max-width: 767px)').matches);
     const [mobile, setMobile] = useState(() => matchMedia('(max-width: 767px)').matches);
     const [search, setSearch] = useState(false);
-    const [openKeys, setOpenKeys] = useState(() => data.groups.flatMap((group, index) => group.active ? ['group-' + index] : []));
+    const activeGroupIndex = data.groups.findIndex(group => group.active && group.label !== '数据概览');
+    const activeGroupKey = activeGroupIndex >= 0 ? 'group-' + activeGroupIndex : null;
+    const [openKeys, setOpenKeys] = useState(() => activeGroupKey ? [activeGroupKey] : []);
     const selected = data.groups.flatMap(group => group.items).find(item => item.active);
     const headerActions = [
         <Select key="search" className="admin-pro-search" aria-label="搜索菜单" placeholder="搜索菜单"
             value={null} open={search} showSearch optionFilterProp="label" onOpenChange={setSearch}
             options={data.groups.flatMap(group => group.items.map(item => ({label: item.label, value: item.url, item})))}
-            onSelect={(_, option) => navigate(option.item)} />,
+            onSelect={(_, option) => { setSearch(false); navigate(option.item); }} />,
         <Dropdown key="account" trigger={['click']} menu={{items: [
             {key: 'security', label: <a href={data.security}>账号安全</a>, icon: <SettingOutlined/>},
             {key: 'logout', label: '退出登录', icon: <LogoutOutlined/>},
@@ -60,16 +68,15 @@ function Shell({data}) {
         const viewport = matchMedia('(max-width: 767px)');
         const onResize = () => setMobile(viewport.matches);
         viewport.addEventListener('change', onResize);
-        document.body.classList.add('admin-pro-active');
-        return () => {
-            viewport.removeEventListener('change', onResize);
-            document.body.classList.remove('admin-pro-active');
-        };
+        return () => viewport.removeEventListener('change', onResize);
     }, []);
 
     useEffect(() => {
-        document.body.classList.toggle('admin-pro-compact', collapsed && !mobile);
-        return () => document.body.classList.remove('admin-pro-compact');
+        if (activeGroupKey) setOpenKeys(keys => keys.includes(activeGroupKey) ? keys : [...keys, activeGroupKey]);
+    }, [activeGroupKey]);
+
+    useLayoutEffect(() => {
+        document.getElementById('admin-pro-layout')?.toggleAttribute('data-compact', collapsed && !mobile);
     }, [collapsed, mobile]);
 
     return <>
@@ -80,13 +87,14 @@ function Shell({data}) {
             route={{routes}} location={{pathname: selected?.url || location.href}}
             layout="mix" navTheme="light" fixedHeader fixSiderbar siderWidth={212}
             collapsed={collapsed} onCollapse={setCollapsed} disableMobile={false}
-            onMenuHeaderClick={() => location.assign(data.home)}
+            onMenuHeaderClick={() => navigate({url: data.home})}
             menuProps={{openKeys: collapsed && !mobile ? undefined : openKeys,
                 onOpenChange: setOpenKeys, selectedKeys: selected ? [selected.url] : []}}
             token={{header: {colorBgHeader: '#fff'}, sider: {colorMenuBackground: '#fff',
                 colorBgMenuItemSelected: '#e7f1ff', colorTextMenuSelected: '#0958d9', colorTextMenu: '#374862'}}}
             actionsRender={() => headerActions}
             menuItemRender={(item, element) => item.link ? <a href={item.link.url}
+                data-ops-navigate={item.link.newTab ? undefined : ''}
                 aria-current={item.link.active ? 'page' : undefined}
                 target={item.link.newTab ? '_blank' : undefined}
                 rel={item.link.newTab ? 'noopener noreferrer' : undefined}>{element}</a> : element}
@@ -156,26 +164,40 @@ function Dashboard({data}) {
             <Trend days={data.trend}/>
             {Boolean(data.tasks.length || data.links.length) && <aside className="admin-pro-dashboard-side" aria-label="运营入口">
                 {Boolean(data.tasks.length) && <Card title="待审核">
-                    {data.tasks.map(task => <a key={task.url} href={task.url} className="admin-pro-task">
+                    {data.tasks.map(task => <a key={task.url} href={task.url} data-ops-navigate="" className="admin-pro-task">
                         <span>{task.label}</span><strong>{task.count} 笔 <ArrowRightOutlined/></strong>
                     </a>)}
                 </Card>}
                 {Boolean(data.links.length) && <Card title="常用入口" size="small">
-                    <Space wrap>{data.links.map(link => <Button key={link.url} href={link.url}>{link.label}</Button>)}</Space>
+                    <Space wrap>{data.links.map(link => <Button key={link.url} href={link.url} data-ops-navigate="">{link.label}</Button>)}</Space>
                 </Card>}
             </aside>}
         </div>
     </>;
 }
 
-function mount(id, Component) {
+const roots = new Map();
+
+function mount(id, Component, dataId = id) {
     const el = document.getElementById(id);
-    if (!el) return;
-    const data = JSON.parse(el.dataset.layout);
-    createRoot(el).render(<ConfigProvider locale={zhCN} theme={{token:tokens, zIndexPopupBase: 38}}>
+    const payload = document.getElementById(dataId);
+    const previous = roots.get(id);
+    if (previous && previous.element !== el) {
+        previous.root.unmount();
+        roots.delete(id);
+    }
+    if (!el || !payload) return;
+    const data = JSON.parse(payload.dataset.layout);
+    if (!roots.has(id)) roots.set(id, {element: el, root: createRoot(el)});
+    roots.get(id).root.render(<ConfigProvider locale={zhCN} theme={{token:tokens, zIndexPopupBase: 38}}>
         <Component data={data}/>
     </ConfigProvider>);
 }
 
-mount('admin-pro-layout', Shell);
-mount('admin-pro-dashboard', Dashboard);
+function renderPage() {
+    mount('admin-pro-layout', Shell, 'admin-pro-layout-data');
+    mount('admin-pro-dashboard', Dashboard);
+}
+
+document.addEventListener('livewire:navigated', renderPage);
+renderPage();

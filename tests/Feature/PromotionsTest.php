@@ -353,7 +353,7 @@ class PromotionsTest extends TestCase
         ]);
         $this->actingAs($admin, 'admin');
         $response = $this->get('/admin/golden-egg-rounds')->assertOk();
-        preg_match('/id="admin-pro-layout" data-layout="([^"]+)"/', $response->getContent(), $matches);
+        preg_match('/id="admin-pro-layout-data" hidden data-layout="([^"]+)"/', $response->getContent(), $matches);
         $layout = json_decode(html_entity_decode($matches[1] ?? '', ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
         $activities = collect($layout['groups'])->firstWhere('label', '活动管理');
         $labels = collect($activities['items'])->pluck('label')->filter(fn (string $label) => str_contains($label, '砸金蛋'));
@@ -399,7 +399,7 @@ class PromotionsTest extends TestCase
         ]);
         $this->actingAs($admin, 'admin');
         $response = $this->get('/admin/agent-contests')->assertOk();
-        preg_match('/id="admin-pro-layout" data-layout="([^"]+)"/', $response->getContent(), $matches);
+        preg_match('/id="admin-pro-layout-data" hidden data-layout="([^"]+)"/', $response->getContent(), $matches);
         $layout = json_decode(html_entity_decode($matches[1] ?? '', ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
         $activities = collect($layout['groups'])->firstWhere('label', '活动管理');
         $labels = collect($activities['items'])->pluck('label')

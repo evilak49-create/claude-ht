@@ -111,7 +111,7 @@
     align-items: center;
     gap: .6rem;
 }
-.admin-pro-active .ops-workspace-tabs { top: 56px; }
+body:has([data-admin-pro-shell]) .ops-workspace-tabs { top: 56px; }
 .ops-home-tab {
     flex: none;
     display: grid;

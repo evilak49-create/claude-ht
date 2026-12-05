@@ -533,7 +533,7 @@ class PaymentsTest extends TestCase
         $admin = Administrator::query()->create(['name' => 'Funds Operator', 'email' => 'funds-layout@example.test', 'password' => 'test-password']);
         $response = $this->actingAs($admin, 'admin')->get('/admin/payments/deposits')->assertOk()
             ->assertSee('收款配置')->assertSee('会员充值地址');
-        preg_match('/id="admin-pro-layout" data-layout="([^"]+)"/', $response->getContent(), $matches);
+        preg_match('/id="admin-pro-layout-data" hidden data-layout="([^"]+)"/', $response->getContent(), $matches);
         $navigation = json_decode(html_entity_decode($matches[1] ?? '', ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
         $funds = collect($navigation['groups'])->firstWhere('label', '资金管理');
         $this->assertSame(['收款管理', '出款管理', '资金明细', '资金归集'], array_column($funds['items'], 'label'));

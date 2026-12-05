@@ -1,4 +1,7 @@
 (() => {
+    const initializedTabs = new WeakSet();
+    const initializedSearch = new WeakSet();
+
     function readTabs(key) {
         try {
             const tabs = JSON.parse(sessionStorage.getItem(key) || '[]');
@@ -18,14 +21,24 @@
         }
     }
 
+    document.addEventListener('click', event => {
+        const link = event.target.closest?.('a[data-ops-navigate]');
+        if (!link || link.target || link.hasAttribute('download') || !samePage(link.href)
+            || event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
+            || !window.Livewire?.navigate) return;
+        event.preventDefault();
+        if (link.href !== location.href) window.Livewire.navigate(link.href);
+    });
+
     function initializeTabs(nav) {
-        if (nav.dataset.ready) return;
-        nav.dataset.ready = 'true';
+        if (initializedTabs.has(nav)) return;
+        initializedTabs.add(nav);
         const list = nav.querySelector('[data-ops-tab-list]');
         const home = samePage(nav.dataset.home);
         const key = 'rental-admin-workspace:' + nav.dataset.account;
         const current = location.pathname;
         const label = document.querySelector('.fi-header-heading')?.textContent.trim() || nav.dataset.page;
+        const lifecycle = new AbortController();
         let tabs = readTabs(key).filter(tab => samePage(tab.url));
 
         function save() {
@@ -43,6 +56,7 @@
 
                 const link = document.createElement('a');
                 link.href = target.href;
+                link.dataset.opsNavigate = '';
                 link.textContent = tab.label;
                 link.title = tab.label;
                 if (active) link.setAttribute('aria-current', 'page');
@@ -56,7 +70,9 @@
                     tabs = tabs.filter(item => item !== tab);
                     save();
                     if (active) {
-                        location.assign(samePage(tabs[Math.max(0, index - 1)]?.url)?.href || home?.href || '/admin');
+                        const url = samePage(tabs[Math.max(0, index - 1)]?.url)?.href || home?.href || '/admin';
+                        if (window.Livewire?.navigate) window.Livewire.navigate(url);
+                        else location.assign(url);
                     } else {
                         render();
                         list.children[Math.min(index, tabs.length - 1)]?.querySelector('button')?.focus();
@@ -87,15 +103,20 @@
         save();
         render();
 
-        window.addEventListener('pagehide', () => {
-            if (!nav.isConnected) return;
+        function rememberCurrentUrl() {
+            if (!nav.isConnected || location.pathname !== current) return;
             const latest = readTabs(key);
             const active = latest.find(tab => samePage(tab.url)?.pathname === current);
             if (!active) return;
             active.url = location.pathname + location.search;
             tabs = latest;
             save();
-        });
+        }
+        window.addEventListener('pagehide', rememberCurrentUrl, {signal: lifecycle.signal});
+        document.addEventListener('livewire:navigating', () => {
+            rememberCurrentUrl();
+            lifecycle.abort();
+        }, {signal: lifecycle.signal});
 
         window.addEventListener('pageshow', event => {
             if (!event.persisted || !nav.isConnected) return;
@@ -103,12 +124,12 @@
             rememberCurrentPage();
             save();
             render();
-        });
+        }, {signal: lifecycle.signal});
     }
 
     function initializeSearch(root) {
-        if (root.dataset.ready) return;
-        root.dataset.ready = 'true';
+        if (initializedSearch.has(root)) return;
+        initializedSearch.add(root);
         const button = root.querySelector('[data-ops-search-open]');
         const dialog = root.querySelector('dialog');
         const query = root.querySelector('[data-ops-search-query]');
