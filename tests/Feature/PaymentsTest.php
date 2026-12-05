@@ -7,6 +7,7 @@ use App\Filament\Resources\Payments\Pages\ReviewWithdrawal;
 use App\Filament\Pages\SweepFunds;
 use App\Filament\Resources\Payments\Pages\ManageDepositAddresses;
 use App\Filament\Resources\Payments\Pages\ManageDepositMethods;
+use App\Filament\Resources\Payments\Pages\ManageDeposits;
 use App\Filament\Resources\Payments\Pages\ManagePaymentNetworks;
 use App\Filament\Resources\Payments\Pages\ManagePayoutAccounts;
 use App\Filament\Resources\Payments\Pages\ManageWithdrawals;
@@ -55,6 +56,35 @@ class PaymentsTest extends TestCase
         $this->getJson('/api/v1/promotion/events')->assertOk();
         $this->putJson('/api/v1/me/password')->assertUnprocessable();
         $this->getJson('/api/v1/withdrawals/settings')->assertOk();
+    }
+
+    public function test_payment_lists_show_the_newest_created_orders_first(): void
+    {
+        $admin = Administrator::query()->create([
+            'name' => 'Finance', 'email' => 'sort-finance@example.test', 'password' => 'test-password', 'role' => 'finance',
+        ]);
+        $this->actingAs($admin, 'admin');
+        $member = User::factory()->create();
+        $address = DepositAddress::query()->create(['user_id' => $member->id, 'network' => 'BEP20', 'address' => '0x'.str_repeat('1', 40)]);
+        $method = DepositMethod::query()->create(['token' => 'USDT', 'network' => 'BEP20', 'contract' => '0x'.str_repeat('2', 40), 'confirmations' => 2]);
+
+        $deposits = [];
+        $withdrawals = [];
+        foreach (['2026-12-06 00:02:00', '2026-12-06 00:01:00', '2026-12-06 00:02:00'] as $index => $date) {
+            $deposits[] = Deposit::query()->create([
+                'user_id' => $member->id, 'deposit_address_id' => $address->id, 'deposit_method_id' => $method->id,
+                'network' => 'BEP20', 'transaction_hash' => str_repeat(dechex($index + 1), 64), 'transfer_index' => 0,
+                'amount' => '10', 'amount_cents' => 1000, 'status' => 'confirming', 'confirmations' => 1,
+                'required_confirmations' => 2, 'created_at' => $date,
+            ]);
+            $withdrawals[] = Withdrawal::query()->create([
+                'user_id' => $member->id, 'address' => $address->address, 'amount_cents' => 1000, 'fee_cents' => 0,
+                'total_debit_cents' => 1000, 'status' => 'review', 'idempotency_key' => 'order-sort-'.$index, 'created_at' => $date,
+            ]);
+        }
+
+        Livewire::test(ManageDeposits::class)->assertCanSeeTableRecords([$deposits[2], $deposits[0], $deposits[1]], inOrder: true);
+        Livewire::test(ManageWithdrawals::class)->assertCanSeeTableRecords([$withdrawals[2], $withdrawals[0], $withdrawals[1]], inOrder: true);
     }
 
     public function test_withdrawal_management_shows_every_status_by_default(): void

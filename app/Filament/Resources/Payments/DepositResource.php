@@ -45,7 +45,7 @@ class DepositResource extends AdminResource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('id', 'desc')->columns([
+        return $table->defaultSort('created_at', 'desc')->columns([
             TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
             TextColumn::make('user.name')->label('会员')->searchable(),
             TextColumn::make('user.phone')->label('手机号')->searchable(),
