@@ -13,6 +13,7 @@ use App\Models\ContentSource;
 use App\Models\HelpArticle;
 use App\Models\User;
 use App\Services\ContentCatalog;
+use App\Services\FrontendCopy;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -39,6 +40,37 @@ class ContentSupportTest extends TestCase
         $this->getJson('/api/v1/help/articles?language=en')->assertOk()->assertJsonPath('data.0.slug', 'rental');
         $this->getJson('/api/v1/help/payout-address?language=en')->assertOk()
             ->assertJsonPath('data.slug', 'bep20');
+    }
+
+    public function test_major_languages_publish_complete_interface_packs(): void
+    {
+        $codes = [
+            'hi',
+            'es',
+            'ar',
+            'fr',
+            'bn',
+            'pt',
+            'id',
+            'ur',
+        ];
+        $this->getJson('/api/v1/languages')->assertOk()
+            ->assertJsonPath('data.languages.*.code', ['zh-CN', 'en', ...$codes]);
+
+        $source = ContentLanguage::findOrFail('zh-CN')->pack;
+        foreach ($codes as $code) {
+            $response = $this->getJson("/api/v1/languages/{$code}/pack")->assertOk()
+                ->assertJsonPath('data.code', $code);
+            $pack = ContentLanguage::findOrFail($code)->pack;
+
+            $this->assertSame([], array_diff_key($source, $pack), "Missing {$code} entries");
+            foreach ($source as $key => $text) {
+                $this->assertNotSame('', trim($pack[$key]), "Blank {$code} translation: {$key}");
+                $this->assertTrue(FrontendCopy::preservesPlaceholders($text, $pack[$key]), "Altered {$code} placeholders: {$key}");
+            }
+            $this->assertNotSame('Home', $pack['home']);
+            $response->assertJsonPath('data.messages.home', $pack['home']);
+        }
     }
 
     public function test_an_unversioned_project_can_display_its_chinese_fallback(): void
