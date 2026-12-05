@@ -31,10 +31,16 @@ function tronTransfers(info) {
     });
 }
 
-export function buildBepChain(settings, chainId = 97) {
-    const request = new FetchRequest(settings.rpc);
+function bepProvider(url, chainId) {
+    const request = new FetchRequest(url);
     request.timeout = 12000;
-    const rpc = new JsonRpcProvider(request, { chainId, name: chainId === 56 ? 'bsc-mainnet' : 'bsc-testnet' }, { batchMaxCount: 1 });
+    return new JsonRpcProvider(request, { chainId, name: chainId === 56 ? 'bsc-mainnet' : 'bsc-testnet' }, { batchMaxCount: 1 });
+}
+
+export function buildBepChain(settings, chainId = 97) {
+    const rpc = bepProvider(settings.rpc, chainId);
+    const receiptRpc = settings.receiptRpc && settings.receiptRpc !== settings.rpc
+        ? bepProvider(settings.receiptRpc, chainId) : null;
     return {
         async head() {
             if ((await rpc.getNetwork()).chainId !== BigInt(chainId)) throw new Error('wrong_chain');
@@ -98,7 +104,14 @@ export function buildBepChain(settings, chainId = 97) {
         },
         async broadcast(signed) { await rpc.broadcastTransaction(signed.payload); },
         async receipt(hash, head) {
-            const receipt = await rpc.getTransactionReceipt('0x' + hash);
+            const transactionHash = '0x' + hash;
+            let receipt;
+            try {
+                receipt = await rpc.getTransactionReceipt(transactionHash);
+            } catch (error) {
+                if (!receiptRpc || error.code !== 'SERVER_ERROR' || error.response?.statusCode !== 403) throw error;
+                receipt = await receiptRpc.getTransactionReceipt(transactionHash);
+            }
             if (!receipt || head - receipt.blockNumber + 1 < settings.confirmations) return null;
             return {
                 ok: receipt.status === 1,

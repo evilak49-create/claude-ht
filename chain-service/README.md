@@ -5,6 +5,7 @@ Node.js 24、SQLite、TronWeb 和 ethers。服务仅绑定 `127.0.0.1`，通过 
 - 测试环境使用 TRON Nile 和 BNB Smart Chain Testnet（链 ID 97）。
 - 生产环境使用 TRON 主网和 BNB Smart Chain（链 ID 56），只配置两条链的 USDT。使用独立的 Unix 用户、监听端口、数据库、加密主密钥、接口令牌和回调密钥。设置 `CHAIN_MODE=mainnet`、`CHAIN_CALLBACK_ORIGIN` 和生产配置文件。已绑定的测试钱包库无法在主网打开。
 - 生产后台通过 `PAYMENTS_CUSTODY_URL`、`PAYMENTS_CUSTODY_TOKEN`、`PAYMENTS_CUSTODY_CA` 和 `PAYMENTS_WEBHOOK_SECRET` 对接。TronGrid 接入密钥可通过 `CHAIN_TRON_API_KEY_FILE` 配置。
+- BEP20 主网可配置 `networks.BEP20.receiptRpc`，默认使用 BNB Chain 官方节点。主节点查交易回执返回 HTTP 403 时，备用节点仅接收交易哈希用于查询。扫描、签名和交易广播仍使用原节点。
 
 ## 服务和密钥
 

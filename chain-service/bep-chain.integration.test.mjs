@@ -5,19 +5,32 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { Contract, ContractFactory, JsonRpcProvider, Wallet } from 'ethers';
+import { Contract, ContractFactory, JsonRpcProvider, keccak256, Wallet } from 'ethers';
 import ganache from 'ganache';
 import { buildBepChain } from './chains.mjs';
 import { makeHandler } from './server.mjs';
 import { Vault } from './vault.mjs';
 import { ChainWorker } from './worker.mjs';
+import { ChainPayouts } from './payouts.mjs';
 
-test('BEP20 deposit and manually funded sweep settle on an isolated EVM chain', { timeout:30000 }, async t => {
+test('BEP20 deposit, sweep and payout with a restricted receipt node settle on an isolated EVM chain', { timeout:30000 }, async t => {
     const chainProvider=ganache.provider({ chain:{ chainId:97, networkId:97 }, logging:{quiet:true} });
+    const broadcastHashes = [];
+    const receiptChecks = [];
     const server=createServer(async (request,response) => {
         let raw='';
         for await (const chunk of request) raw+=chunk;
         const payload=JSON.parse(raw);
+        if (payload.method === 'eth_getTransactionReceipt' && ['/restricted', '/receipt'].includes(request.url)) {
+            receiptChecks.push(request.url);
+            if (request.url === '/restricted') {
+                response.writeHead(403).end('Receipt lookup requires authorization');
+                return;
+            }
+        }
+        if (payload.method === 'eth_sendRawTransaction' && request.url === '/restricted') {
+            broadcastHashes.push(keccak256(payload.params[0]));
+        }
         try {
             let result;
             if (payload.method === 'eth_getBlockReceipts') {
@@ -114,4 +127,29 @@ test('BEP20 deposit and manually funded sweep settle on an isolated EVM chain', 
     assert.equal(await balanceReader.balanceOf(dest.address),12500000n);
     assert.equal(await balanceReader.balanceOf(member.address),0n);
     assert.deepEqual(vault.db.prepare('SELECT reference FROM signed_transactions').all().map(row => row.reference),['sweep:1:1:token']);
+
+    const payoutChain = buildBepChain({ ...conf, rpc: rpcUrl + '/restricted', receiptRpc: rpcUrl + '/receipt' });
+    const payouts = new ChainPayouts(vault, { BEP20: payoutChain }, settings);
+    const source = signer.address.toLowerCase();
+    payouts.enroll({
+        network: 'BEP20', address: source, reference: 'payout-key:BEP20:' + source, key_prefix: escrowKey.slice(2, 34),
+    });
+    await payouts.authorize({
+        reference: 'withdrawal:1', network: 'BEP20', token: 'USDT', source_address: source,
+        address: dest.address, amount_cents: 1000, key_suffix: escrowKey.slice(34),
+    });
+    const signed = vault.db.prepare('SELECT hash FROM signed_transactions WHERE reference=?').get('withdrawal:1');
+    assert.equal(await rpc.getTransactionReceipt('0x' + signed.hash), null);
+    await payouts.tick('BEP20');
+    await chainProvider.request({ method: 'evm_mine', params: [] });
+    await new Promise(resolve => setTimeout(resolve, 350));
+    vault.db.exec('UPDATE payouts SET due_at=0');
+    await payouts.tick('BEP20');
+    await worker.deliver();
+    await payouts.tick('BEP20');
+    assert.deepEqual(broadcastHashes, ['0x' + signed.hash]);
+    assert.deepEqual(receiptChecks, ['/restricted', '/receipt', '/restricted', '/receipt']);
+    assert.equal(notifications[2].status, 'completed');
+    assert.equal(notifications[2].transaction_hash, signed.hash);
+    assert.equal(await balanceReader.balanceOf(dest.address), 22500000n);
 });

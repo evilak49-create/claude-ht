@@ -44,6 +44,12 @@ export function readSettings() {
             throw new Error('invalid_rpc');
         }
         conf.rpc = url.origin;
+        if (network === 'BEP20' && (mainnet || conf.receiptRpc)) {
+            const receiptUrl = new URL(conf.receiptRpc ?? 'https://bsc-dataseed.bnbchain.org');
+            if (receiptUrl.protocol !== 'https:' || receiptUrl.username || receiptUrl.password || receiptUrl.pathname !== '/'
+                || receiptUrl.search || receiptUrl.hash) throw new Error('invalid_bep20_receipt_rpc');
+            conf.receiptRpc = receiptUrl.origin;
+        }
         if (!Number.isSafeInteger(conf.confirmations) || conf.confirmations < 1 || conf.confirmations > 64) throw new Error('invalid_confirmations');
         if (conf.scanFrom !== undefined && (!Number.isSafeInteger(conf.scanFrom) || conf.scanFrom < 1)) throw new Error('invalid_starting_block');
         const tokens = new Set();
