@@ -16,6 +16,11 @@ class AdminWorkspace
         '系统管理' => 'heroicon-o-cog-6-tooth',
     ];
 
+    public static function groupIcons(): array
+    {
+        return array_slice(self::ICONS, 1, preserve_keys: true);
+    }
+
     public function navigation(): array
     {
         $groups = [];

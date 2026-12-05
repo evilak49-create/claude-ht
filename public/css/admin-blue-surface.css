@@ -1,0 +1,203 @@
+/* Light blue surfaces across the administration panel. */
+.fi-body {
+    --sidebar-width: 13.75rem;
+    --ops-surface: #fff;
+    --ops-canvas: #eef5fd;
+    --ops-soft: #f1f6fe;
+    --ops-border: #dce8f8;
+    --ops-ink: #142645;
+    --ops-muted: #506682;
+    --ops-link: #164fba;
+    --ops-hover: #eaf3ff;
+    --ops-selected: #dfedff;
+    --ops-brand: #143d75;
+    --ops-shadow: 0 8px 26px rgb(51 104 166 / .07);
+    --ops-sidebar-fill: linear-gradient(160deg, #e7f1ff 0%, #f1f7fe 74%);
+    --ops-main-fill: radial-gradient(ellipse at 65% 0%, #fafdff, transparent 58%), linear-gradient(135deg, #e9f3ff, #f4f8fd 70%);
+    --ops-panel-fill: linear-gradient(145deg, #f7fbff 4%, #fff 50%, #edf5ff);
+    background: var(--ops-main-fill);
+}
+.dark .fi-body {
+    --ops-surface: #18253a;
+    --ops-canvas: #111d30;
+    --ops-soft: #1d2d46;
+    --ops-border: #344d70;
+    --ops-ink: #eef4ff;
+    --ops-muted: #b5c6e0;
+    --ops-link: #b8d5ff;
+    --ops-hover: #263c5d;
+    --ops-selected: #294871;
+    --ops-brand: #dfecff;
+    --ops-shadow: none;
+    --ops-sidebar-fill: linear-gradient(145deg, #192943, #142235);
+    --ops-main-fill: radial-gradient(ellipse at 65% 0%, #1a2c46, transparent 65%), #111d30;
+    --ops-panel-fill: linear-gradient(145deg, #1d2e47, #18253a 66%);
+}
+.fi-body .fi-topbar {
+    background: color-mix(in srgb, var(--ops-surface) 66%, var(--ops-canvas));
+    border-color: color-mix(in srgb, var(--ops-border) 75%, transparent);
+}
+.fi-body .fi-main-sidebar {
+    background: var(--ops-sidebar-fill);
+    border-inline-end: 1px solid color-mix(in srgb, var(--ops-border) 80%, transparent);
+}
+.fi-body .fi-sidebar-nav {
+    padding: .55rem .72rem 1.1rem;
+}
+.fi-body .fi-sidebar-nav-groups,
+.ops-page.fi-body .fi-sidebar-nav-groups {
+    gap: .35rem;
+}
+.fi-body .fi-main-sidebar .fi-sidebar-group-btn,
+.fi-body .fi-main-sidebar .fi-sidebar-item-btn {
+    border-radius: .6rem;
+    gap: .54rem;
+}
+.fi-body .fi-main-sidebar .fi-sidebar-group-btn {
+    min-height: 2.45rem;
+    padding: .36rem .55rem;
+}
+.fi-body .fi-main-sidebar .fi-sidebar-group-btn > .fi-icon,
+.fi-body .fi-main-sidebar .fi-sidebar-item-btn > .fi-icon {
+    width: 1.04rem;
+    height: 1.04rem;
+    color: var(--ops-muted);
+}
+.fi-body .fi-main-sidebar .fi-sidebar-group-label,
+.fi-body .fi-main-sidebar .fi-sidebar-item-label {
+    color: var(--ops-ink);
+    font-size: .83rem;
+    font-weight: 540;
+}
+.fi-body .fi-main-sidebar .fi-sidebar-group-btn:hover,
+.fi-body .fi-main-sidebar .fi-sidebar-item-btn:hover {
+    background: var(--ops-hover);
+}
+.fi-body .fi-main-sidebar .fi-sidebar-group.fi-active > .fi-sidebar-group-btn {
+    background: linear-gradient(105deg, #125dc7, #1849bd);
+}
+.fi-body .fi-main-sidebar .fi-sidebar-group.fi-active > .fi-sidebar-group-btn :is(.fi-sidebar-group-label, .fi-icon) {
+    color: #fff;
+}
+.fi-body .fi-main-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
+    background: var(--ops-selected);
+}
+.fi-body .fi-main-sidebar .fi-sidebar-item.fi-active > .fi-sidebar-item-btn .fi-sidebar-item-label {
+    color: var(--ops-link);
+    font-weight: 700;
+}
+.fi-body .fi-main-sidebar .fi-sidebar-group[data-group-label]:not([data-group-label=""]) .fi-sidebar-group-items {
+    padding: .22rem 0 .22rem .7rem;
+}
+.fi-body .fi-sidebar-header {
+    background: transparent;
+}
+.fi-body .ops-workspace-tabs {
+    background: color-mix(in srgb, var(--ops-surface) 78%, var(--ops-canvas));
+}
+.fi-body .ops-workspace-brand {
+    letter-spacing: .01em;
+}
+.fi-body .ops-brand-symbol {
+    border-radius: .72rem;
+    background: linear-gradient(145deg, #2895e8, #1948bc);
+    color: #fff;
+}
+.fi-body .fi-ta-ctn,
+.fi-body .fi-section,
+.fi-body .fi-simple-main {
+    border: 1px solid color-mix(in srgb, var(--ops-border) 73%, transparent);
+    border-radius: .85rem;
+}
+.fi-body .fi-ta-header-cell {
+    background: var(--ops-soft);
+}
+.fi-body .fi-header-heading {
+    font-size: clamp(1.5rem, 1.7vw, 1.95rem);
+    letter-spacing: -.022em;
+}
+.ops-dashboard-layout {
+    display: grid;
+    gap: 1rem;
+    align-items: start;
+}
+.ops-dashboard-main,
+.ops-dashboard-panel {
+    min-width: 0;
+    border: 1px solid var(--ops-border);
+    border-radius: .9rem;
+    padding: 1rem;
+    box-shadow: var(--ops-shadow);
+}
+.ops-dashboard-main { background: var(--ops-panel-fill); }
+.ops-dashboard-panel { background: var(--ops-surface); }
+.ops-dashboard-aside {
+    display: grid;
+    gap: .85rem;
+}
+.ops-dashboard-main .ops-section-heading h2,
+.ops-dashboard-panel .ops-section-heading h2 {
+    font-size: 1.03rem;
+    letter-spacing: -.01em;
+}
+.ops-dashboard-layout .ops-metrics {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: .72rem;
+}
+.ops-dashboard-layout .ops-metric { grid-column: span 2; }
+.ops-dashboard-layout .ops-metric.ops-metric-money { grid-column: span 3; }
+.ops-dashboard-layout .ops-metric-value {
+    font-size: clamp(1.4rem, 2.1vw, 2rem);
+    margin-block: .6rem .7rem;
+}
+.ops-dashboard-layout .ops-metric-money .ops-metric-value {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .25rem .8rem;
+}
+.ops-currency-line { display: block; }
+.ops-dashboard-aside .ops-tasks,
+.ops-dashboard-links {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: .45rem;
+}
+.ops-dashboard-aside .ops-task,
+.ops-dashboard-links a {
+    min-width: 0;
+    min-height: 3.1rem;
+    gap: .48rem;
+    padding: .5rem .55rem;
+    border: 1px solid var(--ops-border);
+    border-radius: .62rem;
+    background: var(--ops-soft);
+    box-shadow: none;
+}
+.ops-dashboard-links a {
+    display: flex;
+    align-items: center;
+    color: var(--ops-ink);
+    font-size: .85rem;
+}
+.ops-dashboard-links .ops-task-arrow { margin-inline-start: auto; }
+.ops-dashboard-aside a:hover {
+    background: var(--ops-hover);
+    border-color: var(--ops-link);
+}
+.ops-dashboard-aside a:focus-visible {
+    outline: 2px solid var(--ops-link);
+    outline-offset: 2px;
+}
+@media (min-width: 70rem) {
+    .ops-dashboard-with-aside {
+        grid-template-columns: minmax(0, 1fr) clamp(14rem, 23vw, 18rem);
+    }
+}
+@media (max-width: 42rem) {
+    .ops-dashboard-main,
+    .ops-dashboard-panel { padding: .72rem; }
+    .ops-dashboard-layout .ops-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .ops-dashboard-layout .ops-metric,
+    .ops-dashboard-layout .ops-metric.ops-metric-money { grid-column: span 1; }
+    .ops-dashboard-layout .ops-metric:last-child:nth-child(odd) { grid-column: span 2; }
+}

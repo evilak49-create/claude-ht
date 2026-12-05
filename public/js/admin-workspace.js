@@ -112,7 +112,15 @@
         });
     }
 
+    function openActiveGroup() {
+        const sidebar = window.Alpine?.store('sidebar');
+        const active = document.querySelector('.fi-main-sidebar .fi-sidebar-group.fi-active[data-group-label]');
+        const label = active?.dataset.groupLabel;
+        if (label && sidebar?.groupIsCollapsed(label)) sidebar.toggleCollapsedGroup(label);
+    }
+
     function initialize() {
+        openActiveGroup();
         document.querySelectorAll('[data-ops-tabs]').forEach(initializeTabs);
         document.querySelectorAll('[data-ops-search]').forEach(initializeSearch);
     }
@@ -120,4 +128,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize);
     else initialize();
     document.addEventListener('livewire:navigated', initialize);
+    document.addEventListener('alpine:initialized', openActiveGroup);
 })();

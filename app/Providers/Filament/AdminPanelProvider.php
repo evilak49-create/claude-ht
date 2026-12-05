@@ -6,6 +6,8 @@ use App\Filament\Pages\AdminAppAuthentication;
 use App\Filament\Pages\AdminLogin;
 use App\Filament\Pages\Overview;
 use App\Http\Middleware\EnforceAdminSession;
+use App\Support\AdminWorkspace;
+use Filament\Navigation\NavigationGroup;
 use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -36,14 +38,14 @@ class AdminPanelProvider extends PanelProvider
             ->userMenuItems([
                 Action::make('account-security')->label('账号安全')->url(fn () => route('admin.security.setup')),
             ])
-            ->navigationGroups([
-                '会员管理', '出租管理', '推广管理', '活动管理', '资金管理', '内容管理', '客服管理', '系统管理',
-            ])
+            ->navigationGroups(collect(AdminWorkspace::groupIcons())->map(
+                fn (string $icon, string $label) => NavigationGroup::make($label)->icon($icon)
+                    ->collapsed(fn (NavigationGroup $group): bool => ! $group->isActive())->collapsible(),
+            )->values()->all())
             ->colors([
                 'primary' => Color::Blue,
             ])
             ->renderHook(PanelsRenderHook::STYLES_AFTER, fn () => view('filament.operations-styles'))
-            ->renderHook(PanelsRenderHook::SIDEBAR_START, fn () => view('filament.workspace.sidebar'))
             ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.workspace.topbar'))
             ->renderHook(PanelsRenderHook::TOPBAR_END, fn () => view('filament.workspace.search'))
             ->renderHook(PanelsRenderHook::CONTENT_BEFORE, fn () => view('filament.workspace.tabs'))
