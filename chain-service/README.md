@@ -12,8 +12,8 @@ Node.js 24、SQLite、TronWeb 和 ethers。服务仅绑定 `127.0.0.1`，通过 
 
 ## 验收入口
 
-1. 运行 `npm ci` 和 `npm test`。部署服务依赖时使用 `npm ci --omit=dev`；`npm run build:test-token` 可重新编译合约，合约构造函数限制链 ID 97。
-2. 将 `testnet.example.json` 作为服务端配置模板。TRON 可配置 Nile 水龙头公布的测试 USDT 合约；BSC 可在平台钱包获 tBNB 后用 `deploy-test-token.mjs` 部署本项目的测试代币。设置实际测试合约后重启签名服务。配置和密钥文件权限至少与独立服务用户相符。
+1. 运行 `npm ci` 和 `npm test`。部署服务依赖时使用 `npm ci --omit=dev`；`npm run build:test-token` 可重新编译合约，合约构造函数限制 Nile 和 BSC 测试网的链 ID。
+2. 将 `testnet.example.json` 作为服务端配置模板。TRON 可配置 Nile 水龙头公布的测试 USDT 合约，或在有测试 TRX 后用 `deploy-nile-token.mjs` 部署验收代币；BSC 可在平台钱包获 tBNB 后用 `deploy-test-token.mjs` 部署本项目的测试代币。设置实际测试合约后重启签名服务。配置和密钥文件权限至少与独立服务用户相符。
 3. 用 `operator.mjs balances` 查看两条测试链的平台手续费钱包。测试网资产只转入对应测试网的公开地址，保持与主网资金隔离。
 4. 在隔离 Laravel 测试环境运行 `operator.php setup <network> USDT <contract> <treasury> <confirmations>`，取得会员测试充值地址。
 5. 用 `operator.mjs send-test-deposit <network> USDT <member> <amount> <test-id>` 从平台测试钱包发起测试充值。重复使用相同测试编号会查同一笔交易。

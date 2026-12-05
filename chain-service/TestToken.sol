@@ -10,7 +10,7 @@ contract RentalTestToken {
     event Transfer(address indexed from, address indexed to, uint256 value);
 
     constructor() {
-        require(block.chainid == 97, "BSC testnet only");
+        require(block.chainid == 97 || block.chainid == 0xcd8690dc, "Testnet only");
         balanceOf[msg.sender] = totalSupply;
         emit Transfer(address(0), msg.sender, totalSupply);
     }
