@@ -31,6 +31,18 @@ class PaymentsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_withdrawal_rules_default_to_enabled_with_no_fee(): void
+    {
+        $initial = WithdrawalSetting::query()->findOrFail(1);
+        $this->assertTrue($initial->enabled);
+        $this->assertSame(0, $initial->fee_cents);
+
+        $rule = WithdrawalSetting::query()->create(['token' => 'USDC', 'network' => 'TRC20', 'minimum_cents' => 1000])->refresh();
+        $this->assertTrue($rule->enabled);
+        $this->assertSame(0, $rule->fee_cents);
+        $this->assertSame(0, $rule->fee_bps);
+    }
+
     public function test_deposit_address_and_check_have_separate_limits_from_page_reads(): void
     {
         $this->configureGateway();
@@ -198,7 +210,7 @@ class PaymentsTest extends TestCase
 
         $this->postJson('/api/v1/withdrawals/quote', ['amount_cents' => 4000], $headers)
             ->assertOk()->assertJsonPath('data.enabled', false)->assertJsonPath('data.can_submit', false);
-        $this->postJson('/api/v1/withdrawals', ['amount_cents' => 4000, 'confirmed_address' => $user->payout_address, 'confirmed_fee_cents' => 200, 'token' => 'USDT', 'network' => 'BEP20', 'payment_password' => '123456'], $headers)
+        $this->postJson('/api/v1/withdrawals', ['amount_cents' => 4000, 'confirmed_address' => $user->payout_address, 'confirmed_fee_cents' => 0, 'token' => 'USDT', 'network' => 'BEP20', 'payment_password' => '123456'], $headers)
             ->assertUnprocessable();
         $this->assertSame(15000, $user->fresh()->balance_cents);
         $this->assertDatabaseCount('withdrawals', 0);
@@ -322,7 +334,7 @@ class PaymentsTest extends TestCase
         PaymentNetwork::query()->whereKey($network)->update(['enabled' => true, 'sweep_address' => $destination]);
         DepositMethod::query()->create(['token' => 'USDT', 'network' => $network, 'contract' => $contract, 'confirmations' => 12, 'enabled' => true]);
         DepositAddress::query()->create(['user_id' => $user->id, 'network' => $network, 'address' => $depositAddress]);
-        WithdrawalSetting::query()->findOrFail(1)->update(['enabled' => true]);
+        WithdrawalSetting::query()->findOrFail(1)->update(['enabled' => true, 'fee_cents' => 200]);
         $user->forceFill(['payment_password' => '123456'])->save();
         $this->createPayoutAccount($network, $destination);
         $headers = ['Authorization' => 'Bearer '.$user->issueApiToken(), 'Idempotency-Key' => 'approved-withdrawal'];

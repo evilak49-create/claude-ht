@@ -34,7 +34,7 @@ class WithdrawalSettingResource extends AdminResource
         return $schema->components([
             Select::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC'])->required()->disabledOn('edit'),
             Select::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20'])->required()->disabledOn('edit'),
-            Toggle::make('enabled')->label('开放会员提现'),
+            Toggle::make('enabled')->label('开放会员提现')->default(true),
             TextInput::make('minimum_cents')->label('最低提现金额（分）')->required()->integer()->minValue(1)->maxValue(Payments::MAX_AMOUNT_CENTS),
             Select::make('fee_type')->label('计费方式')->options(['fixed' => '固定', 'percent' => '百分比'])->default('fixed')->required()->live(),
             TextInput::make('fee_cents')->label('固定手续费（分）')->default(0)->required()->integer()->minValue(0)->maxValue(Payments::MAX_AMOUNT_CENTS)->visible(fn (Get $get) => $get('fee_type') === 'fixed'),
