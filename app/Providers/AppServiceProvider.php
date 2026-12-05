@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Policies\AdminResourcePolicy;
 use App\Support\AdminAccess;
+use App\Support\RetryingDatabaseCacheStore;
+use Illuminate\Cache\CacheManager;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -17,7 +19,25 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->callAfterResolving('cache', function (CacheManager $cache): void {
+            $cache->extend('retrying-database', function ($app, array $config) use ($cache) {
+                $connection = $config['connection'] ?? null;
+                $store = new RetryingDatabaseCacheStore(
+                    $app['db']->connection($connection),
+                    $config['table'],
+                    $config['prefix'] ?? $app['config']->get('cache.prefix'),
+                    $config['lock_table'] ?? 'cache_locks',
+                    $config['lock_lottery'] ?? [2, 100],
+                    $config['lock_timeout'] ?? 86400,
+                    $config['serializable_classes'] ?? $app['config']->get('cache.serializable_classes'),
+                );
+
+                return $cache->repository(
+                    $store->setLockConnection($app['db']->connection($config['lock_connection'] ?? $connection)),
+                    $config,
+                );
+            });
+        });
     }
 
     /**
