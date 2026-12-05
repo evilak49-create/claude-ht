@@ -6,11 +6,11 @@ use Illuminate\Database\Eloquent\Model;
 
 class PayoutAccount extends Model
 {
-    protected $fillable = ['token', 'network', 'address', 'signing_account', 'enabled', 'is_default'];
+    protected $fillable = ['token', 'network', 'address', 'signing_account', 'enabled', 'is_default', 'uses_split_key'];
     protected $hidden = ['signing_account'];
 
     protected function casts(): array
     {
-        return ['signing_account' => 'encrypted', 'enabled' => 'boolean', 'is_default' => 'boolean'];
+        return ['signing_account' => 'encrypted', 'enabled' => 'boolean', 'is_default' => 'boolean', 'uses_split_key' => 'boolean'];
     }
 }

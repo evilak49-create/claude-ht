@@ -1,6 +1,6 @@
 # 充值和提现接口
 
-会员接口基础路径为 `/api/v1`。请发送 `Accept: application/json` 和 `Authorization: Bearer <token>`。成功响应使用 `data`，金额字段为整数分。稳定币充值按 1:1 计入美元钱包，提现固定使用 USDT · BEP20。
+会员接口基础路径为 `/api/v1`。请发送 `Accept: application/json` 和 `Authorization: Bearer <token>`。成功响应使用 `data`，金额字段为整数分。稳定币充值按 1:1 计入美元钱包。USDT 提现支持 BEP20 和 TRC20，网络以会员收款账户配置为准。
 
 ## 会员接口
 
@@ -13,10 +13,10 @@
 | `POST /deposits/checks` | `token` 和 `network`，均必填，须已获取充值地址 | 以 202 返回查询状态。同一组合确认期间复用现有查询 |
 | `GET /deposits/checks` | `token` 和 `network`，均必填 | 未发起时返回 `null`，否则返回 `status`（`checking`、`credited`、`chain_pending` 或 `timed_out`）和 `amount_cents` |
 | `GET /payout-address` | 无 | `network` 和 `address`，未绑定为 null |
-| `PUT /payout-address` | `address`，有效的 BEP20 地址 | `network` 和 `address`。保存后替换原地址 |
+| `PUT /payout-address` | `address`，与会员收款账户网络匹配的地址 | `network` 和 `address`。保存后替换原地址 |
 | `GET /withdrawals/settings` | 无 | 提现确认信息，金额相关字段为 null |
 | `POST /withdrawals/quote` | `amount_cents` | 完整提现确认信息，一并返回当前余额和 `can_submit` |
-| `POST /withdrawals` | `amount_cents`、`confirmed_address`、`confirmed_fee_cents`，请求头 `Idempotency-Key` | 提现详情和 `balance_cents`。新申请 201，重复提交已成功的同一申请 200 |
+| `POST /withdrawals` | `amount_cents`、`confirmed_address`、`confirmed_fee_cents`、`token`、`network`、`payment_password`（会员 6 位支付密码），请求头 `Idempotency-Key` | 提现详情和 `balance_cents`。新申请 201，重复提交已成功的同一申请 200 |
 | `GET /withdrawals/records` | 可传 `page`、`status`（`processing`、`completed` 或 `failed`）及一对含起止日的新加坡申请日期 `date_from`、`date_to` | 会员提现详情数组。分页元数据的 `completed_cents` 和 `processing_cents` 按日期范围汇总申请金额，不受状态筛选或页码影响 |
 | `GET /withdrawals/{withdrawal}` | 提现编号 | 当前会员的提现详情 |
 
@@ -31,7 +31,7 @@
 
 确认信息包含 `enabled`、`token`、`network`、`address`、`minimum_cents`、`fee_cents`、`amount_cents`、`received_amount_cents`、`total_debit_cents`、`balance_cents`、`can_submit`。
 
-示例中会员余额 15000 分，申请提现 4000 分，手续费 200 分，实际到账 4000 分，总扣款 4200 分，提交成功后余额 10800 分。提交前地址或单笔手续费变化时返回 409 `withdrawal_quote_changed`，`data` 为刷新后的完整确认信息。前端更新面板并保留金额，等待会员再次主动确认。余额不足、低于最低金额、未开放和输入错误等情形使用 422。
+示例中会员余额 15000 分，申请提现 4000 分，手续费为 0 时实际到账 4000 分。如果管理员配置了 200 分手续费，实际到账 3800 分。两种情况下总扣款都是 4000 分，提交后余额为 11000 分。提交前地址或单笔手续费变化时返回 409 `withdrawal_quote_changed`，`data` 为刷新后的完整确认信息。前端更新面板并保留金额，等待会员再次主动确认。余额不足、低于最低金额、未开放和输入错误等情形使用 422。
 
 `Idempotency-Key` 使用 1 至 64 个英文字母、数字或 `_.:-`，建议每次发起提现确认生成一个 UUID。同一次网络重试保留同一标识及请求体。一个已成功标识再次用于不同请求体返回 409。确认面板更新而尚未产生申请时，可以沿用原标识或使用新标识再提交。
 
@@ -41,7 +41,7 @@
 
 「资金」菜单提供充值网络、充值代币合约、会员充值地址、充值与资金归集、USDT 提现设置和提现审核。管理员可设置两条网络各自的归集地址，维护代币合约与确认数，查询链上交易及归集结果，并审核、拒绝退款或放行提现。
 
-初始两条充值网络均关闭，启用前需填写实际代币合约及归集地址。合约创建后可修改启用状态和确认数，合约标识保留用于核对原有充值。停用会阻止前端选择该方式，支付回调仍受理已分配地址和已登记合约的转账。金额按美元分截断，数据库保留链上原始金额。小于 1 美分的转账在后台标记 `below_precision`。初始提现停用，默认最低 10 USDT、固定手续费 2 USD，可在 Filament 修改。会员提现需同时满足后台开关开启和网关配置有效。
+初始两条充值网络均关闭，启用前需填写实际代币合约及归集地址。合约创建后可修改启用状态和确认数，合约标识保留用于核对原有充值。停用会阻止前端选择该方式，支付回调仍受理已分配地址和已登记合约的转账。金额按美元分截断，数据库保留链上原始金额。小于 1 美分的转账在后台标记 `below_precision`。两条 USDT 提现规则默认开启，最低 10 USDT，手续费默认 0，可在 Filament 修改。分段私钥出款需要对应网络有已启用的付款地址，并已配置签名服务。
 
 ## 支付网关适配协议
 

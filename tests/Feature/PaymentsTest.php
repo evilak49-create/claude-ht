@@ -43,6 +43,42 @@ class PaymentsTest extends TestCase
         $this->assertSame(0, $rule->fee_bps);
     }
 
+    public function test_split_payout_requires_signer_acceptance_and_sends_only_the_approval_fragment(): void
+    {
+        $this->configureGateway();
+        config(['payments.gateway_url' => null, 'payments.custody_url' => 'https://custody.example', 'payments.custody_token' => 'test-custody']);
+        $source = '0x'.str_repeat('2', 40);
+        $member = User::factory()->create(['balance_cents' => 15000, 'payout_address' => '0x'.str_repeat('1', 40)]);
+        $member->forceFill(['payment_password' => '123456'])->save();
+        $account = \App\Models\PayoutAccount::query()->create([
+            'network' => 'BEP20', 'token' => 'USDT', 'address' => $source, 'enabled' => true, 'uses_split_key' => true,
+            'signing_account' => 'payout-key:BEP20:'.$source,
+        ]);
+        $headers = ['Authorization' => 'Bearer '.$member->issueApiToken(), 'Idempotency-Key' => 'split-approved-withdrawal'];
+        $order = $this->postJson('/api/v1/withdrawals', [
+            'amount_cents' => 4000, 'confirmed_address' => $member->payout_address, 'confirmed_fee_cents' => 0,
+            'token' => 'USDT', 'network' => 'BEP20', 'payment_password' => '123456',
+        ], $headers)->assertCreated()->json('data.id');
+        Http::fake(['https://custody.example/payouts/authorize' => Http::sequence()
+            ->push(['error' => 'payout_key_mismatch'], 422)->push(['status' => 'queued'], 202)]);
+        $suffix = str_repeat('a', 32);
+
+        try {
+            app(Payments::class)->approve($order, null, $account->id, $suffix);
+            $this->fail('A mismatched key must leave the withdrawal in review.');
+        } catch (\Illuminate\Validation\ValidationException) {
+            $this->assertDatabaseHas('withdrawals', ['id' => $order, 'status' => 'review', 'payout_account_id' => null]);
+        }
+        app(Payments::class)->approve($order, null, $account->id, $suffix);
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        Http::assertSentCount(2);
+        Http::assertSent(fn (Request $request) => $request['key_suffix'] === $suffix
+            && $request['reference'] === "withdrawal:{$order}" && $request['source_address'] === $source
+            && ! isset($request['key_prefix']) && ! isset($request['private_key']));
+        $this->assertDatabaseHas('withdrawals', ['id' => $order, 'status' => 'transfer', 'payout_account_id' => $account->id]);
+        $this->assertSame(11000, $member->fresh()->balance_cents);
+    }
+
     public function test_deposit_address_and_check_have_separate_limits_from_page_reads(): void
     {
         $this->configureGateway();

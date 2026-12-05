@@ -17,6 +17,7 @@ class PaymentDispatch
 
     public function run(): void
     {
+        Withdrawal::query()->where('status', 'transfer')->where('next_attempt_at', '<=', now())->update(['status' => 'verify']);
         if ($this->gateway->available()) {
             $this->dispatchWithdrawals();
         }
@@ -27,7 +28,6 @@ class PaymentDispatch
     private function dispatchWithdrawals(): void
     {
 
-        Withdrawal::query()->where('status', 'transfer')->where('next_attempt_at', '<=', now())->update(['status' => 'verify']);
         $withdrawals = Withdrawal::query()->where('status', 'transfer')->whereNull('next_attempt_at');
         $this->due(clone $withdrawals, 'next_attempt_at')->oldest('id')->limit(15)->get()
             ->each(function (Withdrawal $withdrawal) use ($withdrawals): void {

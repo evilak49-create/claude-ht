@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { randomBytes } from 'node:crypto';
+import { addressFor, Vault } from './vault.mjs';
+import { ChainPayouts } from './payouts.mjs';
+
+for (const network of ['BEP20', 'TRC20']) {
+    test(`${network} split key validates ownership and persists one signed transfer`, async () => {
+        const masterKey = randomBytes(32);
+        const vault = new Vault(':memory:', masterKey);
+        const secret = '0x' + randomBytes(32).toString('hex');
+        const source = addressFor(network, secret);
+        const destination = addressFor(network, '0x' + randomBytes(32).toString('hex'));
+        const token = { token: 'USDT', contract: destination, decimals: 6 };
+        const hash = 'a'.repeat(64);
+        let prepared = 0;
+        let final = false;
+        const chain = {
+            async prepare(wallet, key, target) {
+                prepared++;
+                assert.deepEqual(wallet, { address: source });
+                assert.equal(key, secret);
+                assert.deepEqual(target, { contract: token.contract, destination, units: 7_500_000n });
+                return { hash, payload: 'test-signed-transaction' };
+            },
+            async head() { return 80; },
+            async receipt() {
+                if (!final) return null;
+                return { ok: true, transfers: [{ source, address: destination, contract: token.contract, units: 7_500_000n }] };
+            },
+            async broadcast(signed) { assert.deepEqual(signed, { hash, payload: 'test-signed-transaction' }); },
+        };
+        const signer = new ChainPayouts(vault, { [network]: chain }, { networks: { [network]: { tokens: [token] } } });
+        const reference = `payout-key:${network}:${source}`;
+        const prefix = secret.slice(2, 34);
+        assert.deepEqual(signer.enroll({ network, address: source, reference, key_prefix: prefix }), { key_reference: reference });
+        assert.notEqual(vault.db.prepare('SELECT encrypted_prefix FROM payout_keys').get().encrypted_prefix, prefix);
+        const order = { network, token: 'USDT', reference: 'withdrawal:5', source_address: source, address: destination, amount_cents: 750 };
+        await assert.rejects(signer.authorize({ ...order, key_suffix: '0'.repeat(32) }), /payout_key_mismatch/);
+        assert.equal(prepared, 0);
+        const approval = { ...order, key_suffix: secret.slice(34) };
+        await signer.authorize(approval);
+        await signer.authorize(approval);
+        await assert.rejects(signer.authorize({ ...approval, amount_cents: 751 }), /payout_reference_conflict/);
+        await assert.rejects(signer.authorize({ ...approval, reference: 'withdrawal:6' }), /payout_source_busy/);
+        assert.equal(prepared, 1);
+        const saved = vault.db.prepare('SELECT body FROM payouts').get().body;
+        assert.equal(saved.includes(approval.key_suffix), false);
+        await signer.tick(network);
+        final = true;
+        vault.db.exec('UPDATE payouts SET due_at=0');
+        await signer.tick(network);
+        assert.deepEqual(JSON.parse(vault.db.prepare('SELECT body FROM notifications').get().body), {
+            type: 'payout', reference: order.reference, network, token: 'USDT', address: destination,
+            amount_cents: 750, status: 'completed', transaction_hash: hash,
+        });
+        vault.db.close();
+    });
+}

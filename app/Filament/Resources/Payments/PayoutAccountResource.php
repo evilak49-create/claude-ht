@@ -7,6 +7,7 @@ use App\Filament\Resources\Payments\Pages\ManagePayoutAccounts;
 use App\Models\PayoutAccount;
 use App\Models\Withdrawal;
 use App\Services\ChainAddress;
+use App\Services\PaymentCustody;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -33,26 +34,44 @@ class PayoutAccountResource extends AdminResource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Select::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC'])->required()->disabledOn('edit'),
+            Select::make('token')->label('币种')->options(['USDT' => 'USDT'])->default('USDT')->required()->disabledOn('edit'),
             Select::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20'])->required()->disabledOn('edit'),
-            TextInput::make('address')->label('付款地址')->required()->maxLength(64)->disabledOn('edit'),
-            TextInput::make('signing_account')->label('签名账户标识')->password()->required(fn (?PayoutAccount $record) => ! $record)
-                ->formatStateUsing(fn () => null)->dehydrated(fn ($state) => filled($state))->maxLength(128),
-            Toggle::make('enabled')->label('启用'),
+            TextInput::make('address')->label('出款地址')->required()->maxLength(64)->disabledOn('edit'),
+            TextInput::make('key_prefix')->label('密钥')->password()->helperText('输入私钥前 32 位十六进制字符，不含 0x。')
+                ->required(fn (?PayoutAccount $record) => ! $record)
+                ->visible(fn (?PayoutAccount $record) => ! $record?->uses_split_key)
+                ->formatStateUsing(fn () => null)->dehydrated(fn ($state) => filled($state))->rule('regex:/\A[0-9a-fA-F]{32}\z/D')->maxLength(32),
+            Toggle::make('enabled')->label('启用')->default(true),
             Toggle::make('is_default')->label('设为默认'),
         ]);
     }
 
-    public static function save(array $data, ?PayoutAccount $record = null): PayoutAccount
+    public static function save(#[\SensitiveParameter] array $data, ?PayoutAccount $record = null): PayoutAccount
     {
         abort_unless(static::canAccess(), 403);
-        return DB::transaction(function () use ($data, $record): PayoutAccount {
+        $network = $record?->network ?? $data['network'];
+        $token = $record?->token ?? $data['token'];
+        $address = ChainAddress::normalize($network, $record?->address ?? $data['address']);
+        if (! $address) {
+            throw ValidationException::withMessages(['mountedActions.0.data.address' => '地址与网络不匹配。']);
+        }
+        $prefix = $data['key_prefix'] ?? null;
+        unset($data['key_prefix']);
+        if (! $record || $prefix !== null) {
+            if ($token !== 'USDT' || $record?->uses_split_key || ! preg_match('/\A[0-9a-fA-F]{32}\z/D', $prefix ?? '')) {
+                throw ValidationException::withMessages(['mountedActions.0.data.key_prefix' => '请核对币种和密钥前半段。']);
+            }
+            try {
+                $data['signing_account'] = app(PaymentCustody::class)->enrollPayoutKey($network, $address, $prefix);
+            } catch (\RuntimeException) {
+                throw ValidationException::withMessages(['mountedActions.0.data.key_prefix' => '签名服务未确认保存。请检查配置，或使用相同密钥前半段重试。']);
+            }
+            $data['uses_split_key'] = true;
+        }
+
+        return DB::transaction(function () use ($data, $record, $address): PayoutAccount {
             $account = $record ? PayoutAccount::query()->lockForUpdate()->findOrFail($record->id) : new PayoutAccount;
             $account->fill($data);
-            $address = ChainAddress::normalize($account->network, $account->address);
-            if (! $address) {
-                throw ValidationException::withMessages(['mountedActions.0.data.address' => '地址与网络不匹配。']);
-            }
             $account->address = $address;
             $account->is_default = $account->enabled && $account->is_default;
             if ($account->is_default) {

@@ -138,7 +138,10 @@ class Payments
             ? intdiv($amountCents * $settings->fee_bps + 5000, 10000)
             : $settings->fee_cents;
         $received = $amountCents === null ? null : max(0, $amountCents - $fee);
-        $enabled = $settings->enabled && $this->gateway->available();
+        $splitPayoutAvailable = $this->custody->available()
+            && \App\Models\PayoutAccount::query()->where('enabled', true)->where('uses_split_key', true)
+                ->where('token', $user->payout_token ?: 'USDT')->where('network', $user->payout_network ?: 'BEP20')->exists();
+        $enabled = $settings->enabled && ($splitPayoutAvailable || $this->gateway->available());
 
         return [
             'enabled' => $enabled,
@@ -223,17 +226,24 @@ class Payments
         }, 5);
     }
 
-    public function approve(int $id, ?int $administrator = null, ?int $payoutAccountId = null): void
+    public function approve(int $id, ?int $administrator = null, ?int $payoutAccountId = null, #[\SensitiveParameter] ?string $keySuffix = null): void
     {
-        if (! $this->gateway->available()) {
-            throw ValidationException::withMessages(['status' => '请先配置支付网关。']);
-        }
-
         $order = Withdrawal::query()->findOrFail($id);
         $accounts = \App\Models\PayoutAccount::query()->where('token', $order->token)->where('network', $order->network)->where('enabled', true);
         $account = $payoutAccountId === null ? $accounts->where('is_default', true)->first() : $accounts->find($payoutAccountId);
         if (! $account || ($account->available_cents !== null && $account->available_cents < $order->amount_cents)) {
             throw ValidationException::withMessages(['payout_account_id' => '请选择有足够余额且匹配币种和网络的出款地址。']);
+        }
+        if ($account->uses_split_key) {
+            $this->approveSplitPayout($order, $account, $administrator, $keySuffix);
+
+            return;
+        }
+        if ($keySuffix !== null) {
+            throw ValidationException::withMessages(['mountedActions.0.data.key_suffix' => '请先为该出款地址登记密钥前半段。']);
+        }
+        if (! $this->gateway->available()) {
+            throw ValidationException::withMessages(['status' => '请先配置支付网关。']);
         }
         $updated = Withdrawal::query()->whereKey($id)->where('status', 'review')->update([
             'status' => 'transfer',
@@ -242,6 +252,35 @@ class Payments
             'reviewed_at' => now(),
         ]);
         abort_unless($updated === 1, 409, '提现状态已经更新。');
+    }
+
+    private function approveSplitPayout(Withdrawal $order, \App\Models\PayoutAccount $account, ?int $administrator, #[\SensitiveParameter] ?string $keySuffix): void
+    {
+        if (! $this->custody->available() || ! preg_match('/\A[0-9a-fA-F]{32}\z/D', $keySuffix ?? '') || $order->token !== 'USDT') {
+            throw ValidationException::withMessages(['mountedActions.0.data.key_suffix' => '请核对签名服务配置，并输入 32 位十六进制密钥密码。']);
+        }
+        $reserved = Withdrawal::query()->whereKey($order->id)->where('status', 'review')->update([
+            'status' => 'transfer', 'payout_account_id' => $account->id,
+            'reviewed_by' => $administrator, 'reviewed_at' => now(), 'next_attempt_at' => now()->addMinutes(5),
+        ]);
+        abort_unless($reserved === 1, 409, '提现状态已经更新。');
+
+        try {
+            $this->custody->authorizePayout("withdrawal:{$order->id}", [
+                'token' => $order->token, 'network' => $order->network, 'amount_cents' => $order->amount_cents,
+                'address' => $order->address, 'source_address' => $account->address,
+            ], $keySuffix);
+        } catch (ValidationException $exception) {
+            Withdrawal::query()->whereKey($order->id)->whereIn('status', ['transfer', 'verify'])->update([
+                'status' => 'review', 'payout_account_id' => null, 'reviewed_by' => null,
+                'reviewed_at' => null, 'next_attempt_at' => null,
+            ]);
+
+            throw $exception;
+        } catch (\RuntimeException) {
+            Withdrawal::query()->whereKey($order->id)->where('status', 'transfer')->update(['status' => 'verify']);
+            throw ValidationException::withMessages(['mountedActions.0.data.key_suffix' => '签名服务响应未确认，订单已标记为出款待核对。']);
+        }
     }
 
     public function reject(int $id, string $reason, ?int $administrator = null): void

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\DepositAddress;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class PaymentCustody
@@ -79,6 +80,27 @@ class PaymentCustody
         $this->send('/deposit-checks', $reference, $target);
     }
 
+    public function enrollPayoutKey(string $network, string $address, #[\SensitiveParameter] string $keyPrefix): string
+    {
+        $reference = "payout-key:{$network}:{$address}";
+        $response = $this->send('/payout-keys', $reference, [
+            'network' => $network, 'address' => $address, 'key_prefix' => $keyPrefix,
+        ]);
+        if (($response['key_reference'] ?? null) !== $reference) {
+            throw new RuntimeException('The signer did not confirm the payout key reference.');
+        }
+
+        return $reference;
+    }
+
+    public function authorizePayout(string $reference, array $target, #[\SensitiveParameter] string $keySuffix): void
+    {
+        $response = $this->send('/payouts/authorize', $reference, ['key_suffix' => $keySuffix] + $target, timeout: 80);
+        if (($response['status'] ?? null) !== 'queued') {
+            throw new RuntimeException('The signer did not confirm the payout queue.');
+        }
+    }
+
     private function verifiedAddress(string $network, array $response): array
     {
         $address = $response['address'] ?? null;
@@ -91,7 +113,7 @@ class PaymentCustody
         return ['address' => $normalized, 'custody_key_reference' => $keyReference];
     }
 
-    private function send(string $path, string $reference, array $data): array
+    private function send(string $path, string $reference, #[\SensitiveParameter] array $data, int $timeout = 12): array
     {
         if (! $this->available()) {
             throw new RuntimeException('The self-hosted custody service is not configured.');
@@ -103,11 +125,22 @@ class PaymentCustody
                 ->withHeader('Idempotency-Key', $reference)
                 ->withOptions(['verify' => config('payments.custody_ca') ?: true])
                 ->connectTimeout(5)
-                ->timeout(12)
+                ->timeout($timeout)
                 ->withoutRedirecting()
                 ->post(rtrim(config('payments.custody_url'), '/').$path, ['reference' => $reference] + $data);
         } catch (ConnectionException) {
             throw new RuntimeException("Custody service connection failed for {$path}.");
+        }
+
+        if ($path === '/payouts/authorize' && $response->status() === 422) {
+            $message = match ($response->json('error')) {
+                'payout_key_mismatch' => '密钥密码与所选出款地址不匹配。',
+                'payout_source_busy' => '该出款地址还有一笔交易待确认，请稍后再试。',
+                'payout_fee_balance' => '该出款地址的链上手续费余额不足。',
+                default => '签名服务未生成交易，请检查出款地址、链上余额和网络配置。',
+            };
+
+            throw ValidationException::withMessages(['mountedActions.0.data.key_suffix' => $message]);
         }
 
         if (! $response->successful()) {

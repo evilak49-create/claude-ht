@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { Vault, addressFor, normalizeAddress, publicWallet } from './vault.mjs';
 import { buildBepChain, buildTronChain } from './chains.mjs';
 import { ChainWorker } from './worker.mjs';
+import { ChainPayouts } from './payouts.mjs';
 
 const networks = ['TRC20', 'BEP20'];
 const hashPattern = /^[0-9a-f]{64}$/;
@@ -73,7 +74,7 @@ async function parseBody(request) {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-export function makeHandler(vault, worker, settings) {
+export function makeHandler(vault, worker, settings, payouts = null) {
     const expected = Buffer.from('Bearer ' + settings.token);
     const respond = (response, status, data) => {
         response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -91,7 +92,7 @@ export function makeHandler(vault, worker, settings) {
                     treasury_address: vault.address(network, 'platform:treasury').address,
                     next_block: vault.db.prepare('SELECT next_block FROM cursors WHERE network=?').get(network)?.next_block ?? null,
                 }]));
-                return respond(response, 200, { mode: settings.mode ?? 'testnet', networks: details });
+                return respond(response, 200, { mode: settings.mode ?? 'testnet', networks: details, split_payouts: Boolean(payouts) });
             }
             if (request.method !== 'POST') return respond(response, 404, { error: 'not_found' });
             const data = await parseBody(request);
@@ -157,6 +158,19 @@ export function makeHandler(vault, worker, settings) {
                 });
                 return respond(response, 202, { status });
             }
+            if (payouts && (request.url === '/payout-keys' || request.url === '/payouts/authorize')) {
+                try {
+                    if (request.url === '/payout-keys') return respond(response, 200, payouts.enroll(data));
+                    await payouts.authorize(data);
+                    return respond(response, 202, { status: 'queued' });
+                } catch (error) {
+                    const invalid = new Set(['invalid_address', 'invalid_payout_key', 'invalid_payout', 'invalid_payout_source',
+                        'payout_source_reserved', 'payout_key_mismatch', 'payout_source_busy', 'payout_signing_unavailable', 'payout_fee_balance']);
+                    const conflict = new Set(['payout_key_conflict', 'payout_reference_conflict']);
+                    const code = invalid.has(error.message) ? 422 : conflict.has(error.message) ? 409 : 503;
+                    return respond(response, code, { error: code === 503 ? 'payout_state_unknown' : error.message });
+                }
+            }
             return respond(response, 404, { error: 'not_found' });
         } catch (error) {
             const messages = new Set(['sweep_reference_conflict','transfer_already_reserved','sweep_does_not_match_credited_transfer']);
@@ -187,8 +201,9 @@ async function main() {
         await Promise.all(Object.values(chains).map(chain => chain.head()));
     }
     const worker = new ChainWorker(vault, chains, settings);
+    const payouts = new ChainPayouts(vault, chains, settings);
     const server = createServer({ key: readFileSync(process.env.CHAIN_TLS_KEY), cert: readFileSync(process.env.CHAIN_TLS_CERT) },
-        makeHandler(vault, worker, settings));
+        makeHandler(vault, worker, settings, payouts));
     server.requestTimeout = 12000;
     server.headersTimeout = 8000;
     server.listen(Number(process.env.CHAIN_PORT || '8731'), '127.0.0.1');
@@ -197,6 +212,7 @@ async function main() {
         for (const network of networks) {
             try { await worker.scan(network); } catch { console.error(network, 'scan deferred'); }
             try { await worker.sweep(network); } catch { console.error(network, 'sweep deferred'); }
+            try { await payouts.tick(network); } catch { console.error(network, 'payout deferred'); }
         }
         await worker.deliver();
         setTimeout(tick, 3500);
