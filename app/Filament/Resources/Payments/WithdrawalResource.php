@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Payments;
 
 use App\Filament\AdminResource;
 use App\Filament\Resources\Payments\Pages\ManageWithdrawals;
+use App\Filament\Resources\Payments\Pages\ViewWithdrawal;
 use App\Models\Withdrawal;
 use App\Services\Payments;
 use Filament\Actions\Action;
@@ -31,6 +32,11 @@ class WithdrawalResource extends AdminResource
 
     private const STATUSES = ['review' => '待审核', 'transfer' => '出款中', 'verify' => '出款待核对', 'completed' => '已到账', 'failed' => '出款失败', 'cancelled' => '已取消', 'rejected' => '已拒绝'];
 
+    public static function statusLabel(string $status): string
+    {
+        return self::STATUSES[$status] ?? $status;
+    }
+
     public static function getNavigationItemActiveRoutePattern(): array
     {
         return [
@@ -51,7 +57,7 @@ class WithdrawalResource extends AdminResource
             TextColumn::make('amount_cents')->label('预计到账')->weight('semibold')->formatStateUsing(fn (int $state, Withdrawal $record) => number_format($state / 100, 2).' '.$record->token),
             TextColumn::make('fee_cents')->label('手续费')->money('USD', divideBy: 100),
             TextColumn::make('total_debit_cents')->label('申请金额')->money('USD', divideBy: 100),
-            TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => self::STATUSES[$state])
+            TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => self::statusLabel($state))
                 ->color(fn (string $state) => match ($state) {
                     'review', 'verify' => 'warning', 'transfer' => 'info', 'completed' => 'success', 'failed', 'rejected' => 'danger', default => 'gray',
                 }),
@@ -81,6 +87,8 @@ class WithdrawalResource extends AdminResource
                 ])
                 ->authorize(fn () => auth('admin')->user()?->allows('funds.payout') ?? false)
                 ->visible(fn (Withdrawal $record) => $record->status === 'review')
+                ->successNotificationTitle('通过成功')
+                ->successRedirectUrl(fn (Withdrawal $record) => self::getUrl('view', ['record' => $record]))
                 ->action(function (Withdrawal $record, #[\SensitiveParameter] array $data): void {
                     $user = auth('admin')->user();
                     abort_unless($user instanceof Administrator && $user->allows('funds.payout'), 403);
@@ -100,6 +108,10 @@ class WithdrawalResource extends AdminResource
 
     public static function getPages(): array
     {
-        return ['index' => ManageWithdrawals::route('/'), 'review' => ReviewWithdrawal::route('/{record}/review/{decision}')];
+        return [
+            'index' => ManageWithdrawals::route('/'),
+            'view' => ViewWithdrawal::route('/{record}/details'),
+            'review' => ReviewWithdrawal::route('/{record}/review/{decision}'),
+        ];
     }
 }

@@ -11,6 +11,7 @@ use App\Filament\Resources\Payments\Pages\ManagePaymentNetworks;
 use App\Filament\Resources\Payments\Pages\ManagePayoutAccounts;
 use App\Filament\Resources\Payments\Pages\ManageWithdrawals;
 use App\Filament\Resources\Payments\Pages\ManageWithdrawalSettings;
+use App\Filament\Resources\Payments\WithdrawalResource;
 use App\Jobs\CheckDepositChain;
 use App\Models\Administrator;
 use App\Models\Deposit;
@@ -69,18 +70,29 @@ class PaymentsTest extends TestCase
             ->push(['error' => 'payout_key_mismatch'], 422)->push(['status' => 'queued'], 202)]);
         $suffix = str_repeat('a', 55);
 
-        try {
-            app(Payments::class)->approve($order, null, $account->id, $suffix);
-            $this->fail('A mismatched key must leave the withdrawal in review.');
-        } catch (\Illuminate\Validation\ValidationException) {
-            $this->assertDatabaseHas('withdrawals', ['id' => $order, 'status' => 'review', 'payout_account_id' => null]);
-        }
-        $admin = Administrator::query()->create(['name' => 'Payout Operator', 'email' => 'payout@example.test', 'password' => 'local-password']);
+        $admin = Administrator::query()->create([
+            'name' => 'Payout Operator', 'email' => 'payout@example.test', 'password' => 'local-password', 'role' => 'finance',
+        ]);
         $this->actingAs($admin, 'admin');
+        $withdrawal = Withdrawal::query()->findOrFail($order);
+        $action = TestAction::make('approve')->table($withdrawal);
+        $approval = ['payout_account_id' => $account->id, 'key_suffix' => $suffix];
+        $details = WithdrawalResource::getUrl('view', ['record' => $withdrawal]);
+
         Livewire::test(ManageWithdrawals::class)
-            ->callAction(TestAction::make('approve')->table(Withdrawal::query()->findOrFail($order)), data: [
-                'payout_account_id' => $account->id, 'key_suffix' => $suffix,
-            ])->assertHasNoActionErrors();
+            ->callAction($action, data: $approval)
+            ->assertHasActionErrors(['key_suffix'])
+            ->assertNotNotified('通过成功')
+            ->assertNoRedirect();
+        $this->assertDatabaseHas('withdrawals', ['id' => $order, 'status' => 'review', 'payout_account_id' => null]);
+
+        Livewire::test(ManageWithdrawals::class)
+            ->callAction($action, data: $approval)
+            ->assertHasNoActionErrors()
+            ->assertNotified('通过成功')
+            ->assertRedirect($details);
+        $this->get($details)->assertOk()->assertSee($withdrawal->order_no)->assertSee('出款中')
+            ->assertDontSee($withdrawal->idempotency_key);
         $this->artisan('payments:dispatch')->assertSuccessful();
         Http::assertSentCount(2);
         Http::assertSent(fn (Request $request) => $request['key_suffix'] === $suffix
