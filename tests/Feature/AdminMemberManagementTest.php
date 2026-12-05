@@ -6,6 +6,7 @@ use App\Filament\Pages\SweepFunds;
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
 use App\Filament\Resources\MemberResource\Pages\AdjustMemberBalance;
 use App\Models\Administrator;
+use App\Models\DepositMethod;
 use App\Models\User;
 use App\Models\WalletEntry;
 use App\Services\Wallet;
@@ -84,6 +85,28 @@ class AdminMemberManagementTest extends TestCase
         }
     }
 
+    public function test_sweep_preview_can_be_cancelled_without_creating_a_batch(): void
+    {
+        $this->signInAdministrator();
+        DepositMethod::query()->firstOrCreate(['token' => 'USDT', 'network' => 'BEP20'], [
+            'contract' => '0x'.str_repeat('a', 40), 'confirmations' => 2,
+        ]);
+
+        Livewire::test(SweepFunds::class)
+            ->assertSeeInOrder(['归集概览', '待归集', '归集记录'])
+            ->call('prepare', 'BEP20', 'USDT')
+            ->assertSee('预计归集')
+            ->assertSee('目标地址')
+            ->assertSee('当前渠道没有可以发起归集的记录')
+            ->set('totp', '123456')
+            ->call('cancelPreview')
+            ->assertSet('preview', null)
+            ->assertSet('totp', '')
+            ->assertDontSee('确认归集');
+
+        $this->assertDatabaseCount('sweep_batches', 0);
+    }
+
     public function test_sweep_batch_records_can_be_filtered_and_reset(): void
     {
         $administrator = $this->signInAdministrator();
@@ -97,16 +120,16 @@ class AdminMemberManagementTest extends TestCase
         ]);
 
         Livewire::test(SweepFunds::class)
-            ->assertSee('#'.$matchingId.' · USDT / TRC20')
-            ->assertSee('#'.$outsideId.' · USDT / BEP20')
+            ->assertSee('查看批次 #'.$matchingId.' 明细')
+            ->assertSee('查看批次 #'.$outsideId.' 明细')
             ->set('batchFrom', '2026-12-05')
             ->set('batchUntil', '2026-12-05')
             ->call('filterBatches')
             ->assertHasNoErrors()
-            ->assertSee('#'.$matchingId.' · USDT / TRC20')
-            ->assertDontSee('#'.$outsideId.' · USDT / BEP20')
+            ->assertSee('查看批次 #'.$matchingId.' 明细')
+            ->assertDontSee('查看批次 #'.$outsideId.' 明细')
             ->call('resetBatchFilters')
-            ->assertSee('#'.$outsideId.' · USDT / BEP20');
+            ->assertSee('查看批次 #'.$outsideId.' 明细');
     }
 
     public function test_admin_edits_member_contact_details_and_revokes_sessions_when_login_phone_changes(): void

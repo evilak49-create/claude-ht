@@ -73,6 +73,13 @@ class SweepFunds extends Page
         $this->token = $token;
         $this->preview = app(ManualSweep::class)->snapshot($network, $token);
         $this->totp = '';
+        $this->resetValidation('totp');
+    }
+
+    public function cancelPreview(): void
+    {
+        $this->reset('network', 'token', 'preview', 'totp');
+        $this->resetValidation('totp');
     }
 
     public function queue(ManualSweep $sweep): void
@@ -80,7 +87,7 @@ class SweepFunds extends Page
         abort_unless(static::canAccess() && is_array($this->preview) && $this->network && $this->token, 403);
         $this->validate(['totp' => 'required|regex:/^[0-9]{6}$/D']);
         $id = $sweep->submit(auth('admin')->user(), $this->network, $this->token, $this->preview['fingerprint'], $this->totp);
-        $this->reset('preview', 'totp');
+        $this->cancelPreview();
         Notification::make()->title("归集批次 #{$id} 已排队")->success()->send();
     }
 
