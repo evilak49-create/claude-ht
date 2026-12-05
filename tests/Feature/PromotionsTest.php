@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\AgentContests;
 use App\Services\Promotions;
 use App\Services\Wallet;
+use App\Support\AdminAccess;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -342,6 +343,48 @@ class PromotionsTest extends TestCase
         ])->call('save')->assertHasNoFormErrors();
         $this->assertSame(200000, $contest->refresh()->prize_cents);
     }
+
+    public function test_egg_rounds_menu_contains_one_entry_and_the_header_action_edits_configuration(): void
+    {
+        $admin = Administrator::query()->create([
+            'name' => 'Egg Administrator', 'email' => 'egg-admin@example.test', 'password' => 'unused-password',
+        ]);
+        $this->actingAs($admin, 'admin');
+        $response = $this->get('/admin/golden-egg-rounds')->assertOk();
+        preg_match('/id="admin-pro-layout" data-layout="([^"]+)"/', $response->getContent(), $matches);
+        $layout = json_decode(html_entity_decode($matches[1] ?? '', ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
+        $activities = collect($layout['groups'])->firstWhere('label', '活动管理');
+        $labels = collect($activities['items'])->pluck('label')->filter(fn (string $label) => str_contains($label, '砸金蛋'));
+        $this->assertSame(['砸金蛋'], $labels->values()->all());
+
+        $data = [
+            'egg_target_cents' => 120.50,
+            'egg_first_bps' => 12.0, 'egg_first_max_bps' => 10.0,
+            'egg_later_min_bps' => 4.0, 'egg_later_max_bps' => 5.0,
+        ];
+        $list = Livewire::test(ListGoldenEggRounds::class);
+        $list->assertActionVisible('configure')->callAction('configure', data: $data)
+            ->assertHasActionErrors(['egg_first_max_bps' => 'gte']);
+        $data['egg_first_max_bps'] = 18.5;
+        Livewire::test(ListGoldenEggRounds::class)->callAction('configure', data: $data)->assertHasNoActionErrors();
+        $this->assertDatabaseHas('promotion_settings', [
+            'id' => 1, 'egg_target_cents' => 12050, 'egg_first_bps' => 1200, 'egg_first_max_bps' => 1850,
+            'egg_later_min_bps' => 400, 'egg_later_max_bps' => 500,
+        ]);
+    }
+
+    public function test_finance_can_read_egg_rounds_but_cannot_open_configuration(): void
+    {
+        $finance = Administrator::query()->create([
+            'name' => 'Egg Viewer', 'email' => 'egg-finance@example.test', 'password' => 'unused-password',
+            'role' => AdminAccess::FINANCE,
+        ]);
+        $this->actingAs($finance, 'admin')->get('/admin/golden-egg-rounds')->assertOk();
+
+        Livewire::test(ListGoldenEggRounds::class)->assertActionHidden('configure')->mountAction('configure')
+            ->assertActionNotMounted('configure');
+    }
+
 
     public function test_sequential_contest_claim_window_and_virtual_rank_are_derived_from_saved_configuration(): void
     {

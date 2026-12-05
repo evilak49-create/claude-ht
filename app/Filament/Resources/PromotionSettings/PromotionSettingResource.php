@@ -13,7 +13,6 @@ use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 class PromotionSettingResource extends Resource
@@ -26,7 +25,7 @@ class PromotionSettingResource extends Resource
 
     protected static ?string $pluralModelLabel = '砸金蛋设置';
 
-    protected static ?int $navigationSort = 25;
+    protected static bool $shouldRegisterNavigation = false;
 
     public static function form(Schema $schema): Schema
     {
@@ -37,9 +36,11 @@ class PromotionSettingResource extends Resource
                 ->dehydrateStateUsing(fn ($state): int => (int) round((float) $state * 100))
                 ->helperText('修改后从下一轮开始生效。'),
             self::rate('egg_first_bps', '首次比例下限'),
-            self::rate('egg_first_max_bps', '首次比例上限'),
+            self::rate('egg_first_max_bps', '首次比例上限')->gte('egg_first_bps')
+                ->validationMessages(['gte' => '上限不能低于下限。']),
             self::rate('egg_later_min_bps', '后续比例下限'),
-            self::rate('egg_later_max_bps', '后续比例上限'),
+            self::rate('egg_later_max_bps', '后续比例上限')->gte('egg_later_min_bps')
+                ->validationMessages(['gte' => '上限不能低于下限。']),
         ]);
     }
 
@@ -57,17 +58,6 @@ class PromotionSettingResource extends Resource
     public static function canEdit(Model $record): bool
     {
         return AgentContestResource::canManage() && parent::canEdit($record);
-    }
-
-    public static function validateRanges(array $data): array
-    {
-        foreach (['egg_first_max_bps' => 'egg_first_bps', 'egg_later_max_bps' => 'egg_later_min_bps'] as $maximum => $minimum) {
-            if ($data[$maximum] < $data[$minimum]) {
-                throw ValidationException::withMessages(['data.'.$maximum => '上限不能低于下限。']);
-            }
-        }
-
-        return $data;
     }
 
     public static function getPages(): array

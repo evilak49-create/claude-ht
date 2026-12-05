@@ -24,6 +24,8 @@ class GoldenEggRoundResource extends Resource
 
     protected static ?string $pluralModelLabel = '砸金蛋轮次';
 
+    protected static ?string $navigationLabel = '砸金蛋';
+
     protected static ?int $navigationSort = 20;
 
     public static function table(Table $table): Table
