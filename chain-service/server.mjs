@@ -92,7 +92,10 @@ export function makeHandler(vault, worker, settings, payouts = null) {
                     treasury_address: vault.address(network, 'platform:treasury').address,
                     next_block: vault.db.prepare('SELECT next_block FROM cursors WHERE network=?').get(network)?.next_block ?? null,
                 }]));
-                return respond(response, 200, { mode: settings.mode ?? 'testnet', networks: details, split_payouts: Boolean(payouts) });
+                return respond(response, 200, {
+                    mode: settings.mode ?? 'testnet', networks: details,
+                    split_payouts: Boolean(payouts), payout_key_edit: Boolean(payouts),
+                });
             }
             if (request.method !== 'POST') return respond(response, 404, { error: 'not_found' });
             const data = await parseBody(request);
@@ -158,14 +161,16 @@ export function makeHandler(vault, worker, settings, payouts = null) {
                 });
                 return respond(response, 202, { status });
             }
-            if (payouts && (request.url === '/payout-keys' || request.url === '/payouts/authorize')) {
+            if (payouts && ['/payout-keys', '/payout-keys/replace', '/payouts/authorize'].includes(request.url)) {
                 try {
-                    if (request.url === '/payout-keys') return respond(response, 200, payouts.enroll(data));
+                    if (request.url !== '/payouts/authorize') {
+                        return respond(response, 200, payouts.enroll(data, { replace: request.url === '/payout-keys/replace' }));
+                    }
                     await payouts.authorize(data);
                     return respond(response, 202, { status: 'queued' });
                 } catch (error) {
                     const invalid = new Set(['invalid_address', 'invalid_payout_key', 'invalid_payout', 'invalid_payout_source',
-                        'payout_source_reserved', 'payout_key_invalid', 'payout_key_mismatch', 'payout_source_busy',
+                        'payout_source_reserved', 'payout_key_not_found', 'payout_key_invalid', 'payout_key_mismatch', 'payout_source_busy',
                         'payout_signing_unavailable', 'payout_fee_balance']);
                     const conflict = new Set(['payout_key_conflict', 'payout_reference_conflict']);
                     const code = invalid.has(error.message) ? 422 : conflict.has(error.message) ? 409 : 503;

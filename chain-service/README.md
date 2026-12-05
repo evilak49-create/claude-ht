@@ -19,6 +19,7 @@ Node.js 24、SQLite、TronWeb 和 ethers。服务仅绑定 `127.0.0.1`，通过 
 | 内部接口 | 请求字段 | 行为 |
 | --- | --- | --- |
 | `POST /payout-keys` | `reference=payout-key:{network}:{address}`、`network`、`address`、`key_prefix` | 返回 `key_reference`。同一地址及同一密钥片段可以重复登记。 |
+| `POST /payout-keys/replace` | 登记接口的同一组字段，`key_prefix` 为第一段的新值 | 替换该地址现有的加密密钥片段，编号保持原值。下次审核时使用与新分段对应的第二段。 |
 | `POST /payouts/authorize` | `reference=withdrawal:{id}`、`network`、`token=USDT`、`source_address`、`address`、`amount_cents`、`key_suffix` | 返回 202 表示已保存一笔已签名交易。仅在链上确认来源、收款方、合约和金额后报告成功。结果不明时继续核对原交易。 |
 
 ## 验收入口

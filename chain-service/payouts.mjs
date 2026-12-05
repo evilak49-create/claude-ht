@@ -20,7 +20,7 @@ export class ChainPayouts {
         `);
     }
 
-    enroll({ network, address, reference, key_prefix: prefix }) {
+    enroll({ network, address, reference, key_prefix: prefix }, { replace = false } = {}) {
         const source = normalizeAddress(network, address);
         if (typeof prefix !== 'string' || !prefix.length || reference !== `payout-key:${network}:${source}`) {
             throw new Error('invalid_payout_key');
@@ -31,18 +31,23 @@ export class ChainPayouts {
         this.vault.atomic(() => {
             const existing = this.prefix(network, source);
             const normalized = prefix.toLowerCase();
-            if (existing) {
+            if (existing !== null) {
                 const stored = Buffer.from(existing);
                 const incoming = Buffer.from(normalized);
-                if (stored.length !== incoming.length || !timingSafeEqual(stored, incoming)) throw new Error('payout_key_conflict');
-                return;
+                if (stored.length === incoming.length && timingSafeEqual(stored, incoming)) return;
+                if (!replace) throw new Error('payout_key_conflict');
+            } else if (replace) {
+                throw new Error('payout_key_not_found');
             }
             const iv = randomBytes(12);
             const cipher = createCipheriv('aes-256-gcm', this.vault.masterKey, iv);
             cipher.setAAD(this.keyContext(network, source));
             const encrypted = Buffer.concat([cipher.update(normalized, 'utf8'), cipher.final()]);
             const data = [iv, cipher.getAuthTag(), encrypted].map(part => part.toString('base64url')).join('.');
-            this.vault.db.prepare('INSERT INTO payout_keys(network,source,encrypted_prefix) VALUES (?,?,?)').run(network, source, data);
+            this.vault.db.prepare(`
+                INSERT INTO payout_keys(network,source,encrypted_prefix) VALUES (?,?,?)
+                ON CONFLICT(network,source) DO UPDATE SET encrypted_prefix=excluded.encrypted_prefix
+            `).run(network, source, data);
         });
         return { key_reference: reference };
     }

@@ -80,10 +80,10 @@ class PaymentCustody
         $this->send('/deposit-checks', $reference, $target);
     }
 
-    public function enrollPayoutKey(string $network, string $address, #[\SensitiveParameter] string $keyPrefix): string
+    public function enrollPayoutKey(string $network, string $address, #[\SensitiveParameter] string $keyPrefix, bool $replace = false): string
     {
         $reference = "payout-key:{$network}:{$address}";
-        $response = $this->send('/payout-keys', $reference, [
+        $response = $this->send($replace ? '/payout-keys/replace' : '/payout-keys', $reference, [
             'network' => $network, 'address' => $address, 'key_prefix' => $keyPrefix,
         ]);
         if (($response['key_reference'] ?? null) !== $reference) {

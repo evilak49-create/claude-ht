@@ -61,4 +61,40 @@ for (const [network, splitAt, includePrefix] of [['BEP20', 9, false], ['TRC20', 
         });
         vault.db.close();
     });
+
+    test(`${network} can replace a registered prefix and sign using its new split`, async () => {
+        const vault = new Vault(':memory:', randomBytes(32));
+        const secret = '0x' + randomBytes(32).toString('hex');
+        const input = includePrefix ? secret : secret.slice(2);
+        const source = addressFor(network, secret);
+        const destination = addressFor(network, '0x' + randomBytes(32).toString('hex'));
+        const method = { token: 'USDT', contract: destination, decimals: 6 };
+        let prepared = 0;
+        const chain = {
+            async prepare(_wallet, key) {
+                assert.equal(key, secret);
+                prepared++;
+                return { hash: 'a'.repeat(64), payload: 'test-signed-transaction' };
+            },
+        };
+        const signer = new ChainPayouts(vault, { [network]: chain }, { networks: { [network]: { tokens: [method] } } });
+        const reference = `payout-key:${network}:${source}`;
+        const registration = { network, address: source, reference, key_prefix: input.slice(0, splitAt) };
+        assert.throws(() => signer.enroll(registration, { replace: true }), /payout_key_not_found/);
+        signer.enroll(registration);
+        const updatedSplit = splitAt + 4;
+        const replacement = { ...registration, key_prefix: input.slice(0, updatedSplit) };
+        const previousCiphertext = vault.db.prepare('SELECT encrypted_prefix FROM payout_keys').get().encrypted_prefix;
+        assert.deepEqual(signer.enroll(replacement, { replace: true }), { key_reference: reference });
+        const currentCiphertext = vault.db.prepare('SELECT encrypted_prefix FROM payout_keys').get().encrypted_prefix;
+        assert.notEqual(previousCiphertext, currentCiphertext);
+        assert.notEqual(currentCiphertext, replacement.key_prefix);
+        signer.enroll(replacement, { replace: true });
+        assert.equal(vault.db.prepare('SELECT encrypted_prefix FROM payout_keys').get().encrypted_prefix, currentCiphertext);
+        const order = { network, token: 'USDT', reference: 'withdrawal:9', source_address: source, address: destination, amount_cents: 750 };
+        await assert.rejects(signer.authorize({ ...order, key_suffix: input.slice(splitAt) }), /payout_key_invalid/);
+        await signer.authorize({ ...order, key_suffix: input.slice(updatedSplit) });
+        assert.equal(prepared, 1);
+        vault.db.close();
+    });
 }

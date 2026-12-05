@@ -41,7 +41,7 @@ class PayoutAccountResource extends AdminResource
             TextInput::make('address')->label('出款地址')->required()->maxLength(64)->disabledOn('edit'),
             TextInput::make('key_prefix')->label('密钥')->password()
                 ->required(fn (?PayoutAccount $record) => ! $record)
-                ->visible(fn (?PayoutAccount $record) => ! $record?->uses_split_key)
+                ->helperText(fn (?PayoutAccount $record) => $record?->uses_split_key ? '留空保留原密钥。' : null)
                 ->formatStateUsing(fn () => null)->dehydrated(fn ($state) => filled($state)),
             Toggle::make('enabled')->label('启用')->default(true),
             Toggle::make('is_default')->label('设为默认'),
@@ -60,11 +60,13 @@ class PayoutAccountResource extends AdminResource
         $prefix = $data['key_prefix'] ?? null;
         unset($data['key_prefix']);
         if (! $record || $prefix !== null) {
-            if ($token !== 'USDT' || $record?->uses_split_key || ! is_string($prefix) || $prefix === '') {
+            if ($token !== 'USDT' || ! is_string($prefix) || $prefix === '') {
                 throw ValidationException::withMessages(['mountedActions.0.data.key_prefix' => '请核对币种和密钥。']);
             }
             try {
-                $data['signing_account'] = app(PaymentCustody::class)->enrollPayoutKey($network, $address, $prefix);
+                $data['signing_account'] = app(PaymentCustody::class)->enrollPayoutKey(
+                    $network, $address, $prefix, replace: (bool) $record?->uses_split_key,
+                );
             } catch (\RuntimeException) {
                 throw ValidationException::withMessages(['mountedActions.0.data.key_prefix' => '签名服务未确认保存。请检查配置，或使用相同密钥前半段重试。']);
             }

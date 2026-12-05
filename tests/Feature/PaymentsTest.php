@@ -127,6 +127,39 @@ class PaymentsTest extends TestCase
         $this->assertSame(50, $order->fresh()->fee_cents);
     }
 
+    public function test_editing_a_payout_account_can_replace_its_registered_key_fragment(): void
+    {
+        $this->configureGateway();
+        config(['payments.custody_url' => 'https://custody.example', 'payments.custody_token' => 'test-custody']);
+        $admin = Administrator::query()->create(['name' => 'Payout Config Operator', 'email' => 'payout-key@example.test', 'password' => 'local-password']);
+        $this->actingAs($admin, 'admin');
+        $address = '0x'.str_repeat('2', 40);
+        $reference = 'payout-key:BEP20:'.$address;
+        $account = PayoutAccount::query()->create([
+            'network' => 'BEP20', 'token' => 'USDT', 'address' => $address, 'enabled' => true,
+            'uses_split_key' => true, 'signing_account' => $reference,
+        ]);
+        Http::preventStrayRequests();
+        Http::fake(['https://custody.example/payout-keys/replace' => Http::response(['key_reference' => $reference])]);
+        $action = TestAction::make('edit')->table($account);
+
+        Livewire::test(ManagePayoutAccounts::class)->callAction($action, data: ['key_prefix' => ''])
+            ->assertHasNoActionErrors();
+        Http::assertNothingSent();
+
+        $newFragment = str_repeat('a', 23);
+        Livewire::test(ManagePayoutAccounts::class)->callAction($action, data: ['key_prefix' => $newFragment])
+            ->assertHasNoActionErrors();
+        Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'https://custody.example/payout-keys/replace'
+            && $request->hasHeader('Idempotency-Key', $reference)
+            && $request->data() === [
+                'reference' => $reference, 'network' => 'BEP20', 'address' => $address, 'key_prefix' => $newFragment,
+            ]);
+        $this->assertSame($reference, $account->fresh()->signing_account);
+        $this->assertTrue($account->fresh()->uses_split_key);
+    }
+
     public function test_deposit_address_list_distinguishes_remaining_and_received_amounts_by_token(): void
     {
         $admin = Administrator::query()->create([
