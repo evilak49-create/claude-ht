@@ -56,8 +56,25 @@ class Payments
 
     public function enabledMethods(): Builder
     {
-        return DepositMethod::query()->where('enabled', true)
+        return DepositMethod::query()->where('enabled', true)->where('token', 'USDT')
             ->whereIn('network', PaymentNetwork::query()->where('enabled', true)->select('code'));
+    }
+
+    public function depositChecksAvailable(): bool
+    {
+        return $this->custody->configured() ? $this->custody->available() : $this->gateway->available();
+    }
+
+    public function checkDeposit(string $reference, DepositAddress $source, DepositMethod $method, array $details): void
+    {
+        $service = $source->custody_key_reference !== null || $this->custody->configured()
+            ? $this->custody : $this->gateway;
+        $service->checkDeposit($reference, [
+            'token' => $method->token,
+            'network' => $source->network,
+            'contract' => $method->contract,
+            'address' => $source->address,
+        ] + $details);
     }
 
     public function receiveDeposit(array $event): void

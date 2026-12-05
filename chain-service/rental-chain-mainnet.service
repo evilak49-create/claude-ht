@@ -1,0 +1,25 @@
+[Unit]
+Description=Rental self-hosted mainnet deposit custody
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rental-chain-mainnet
+Group=rental-chain-mainnet
+WorkingDirectory=/opt/rental-chain-mainnet/app
+EnvironmentFile=/etc/rental-chain-mainnet/service.env
+ExecStart=/opt/rental-chain-mainnet/runtime/node /opt/rental-chain-mainnet/app/server.mjs
+Restart=on-failure
+RestartSec=5s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/var/lib/rental-chain-mainnet
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

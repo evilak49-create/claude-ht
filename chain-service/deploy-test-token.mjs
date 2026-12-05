@@ -5,6 +5,7 @@ import { readSettings, secretFile } from './server.mjs';
 
 async function deploy() {
     const settings = readSettings();
+    if (settings.mode !== 'testnet') throw new Error('testnet_only');
     const conf = settings.networks.BEP20;
     const vault = new Vault(process.env.CHAIN_DATABASE, Buffer.from(secretFile(process.env.CHAIN_MASTER_FILE),'base64'));
     const funding = vault.address('BEP20','platform:gas');

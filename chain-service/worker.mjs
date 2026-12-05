@@ -42,6 +42,23 @@ export class ChainWorker {
         return 'deposit:' + [event.network, event.transaction_hash, event.transfer_index].join(':');
     }
 
+    async verifyDeposit(network, token, address, hash) {
+        const chain = this.chains[network];
+        const receipt = await chain.receipt(hash, await chain.head());
+        if (!receipt?.ok) return false;
+        const matching = receipt.transfers.filter(transfer => transfer.address === address
+            && transfer.contract === token.contract && transfer.units > 0n);
+        this.vault.atomic(() => {
+            for (const transfer of matching) {
+                const event = depositEvent(network, token, transfer, this.settings.networks[network].confirmations);
+                const reference = this.depositReference(event);
+                this.vault.notify(reference, event);
+                this.vault.db.prepare('UPDATE notifications SET delivered=0,due_at=0 WHERE reference=?').run(reference);
+            }
+        });
+        return matching.length > 0;
+    }
+
     async deliver() {
         if (!this.settings.callback) return;
         const pending = this.vault.db.prepare('SELECT * FROM notifications WHERE delivered=0 AND due_at<=? ORDER BY rowid LIMIT 16')

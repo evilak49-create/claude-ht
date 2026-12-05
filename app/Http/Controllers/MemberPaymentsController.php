@@ -8,7 +8,6 @@ use App\Models\Withdrawal;
 use App\Services\BusinessCalendar;
 use App\Services\ChainAddress;
 use App\Services\DepositChecks;
-use App\Services\PaymentGateway;
 use App\Services\Payments;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -20,7 +19,7 @@ use RuntimeException;
 
 class MemberPaymentsController extends Controller
 {
-    public function __construct(private Payments $payments, private PaymentGateway $gateway) {}
+    public function __construct(private Payments $payments) {}
 
     public function depositMethods(): JsonResponse
     {
@@ -30,7 +29,7 @@ class MemberPaymentsController extends Controller
 
     public function depositAddress(Request $request): JsonResponse
     {
-        $input = $request->validate(['token' => ['required', 'in:USDT,USDC'], 'network' => ['required', 'in:TRC20,BEP20']]);
+        $input = $request->validate(['token' => ['required', 'in:USDT'], 'network' => ['required', 'in:TRC20,BEP20']]);
 
         try {
             $record = $this->payments->getDepositAddress($request->user()->id, $input['token'], $input['network']);
@@ -73,8 +72,8 @@ class MemberPaymentsController extends Controller
 
     public function startDepositCheck(Request $request, DepositChecks $checks): JsonResponse
     {
-        $input = $request->validate(['token' => ['required', 'in:USDT,USDC'], 'network' => ['required', 'in:TRC20,BEP20']]);
-        abort_unless($this->gateway->available(), 503, '链上查询暂时不可用，请稍后重试。');
+        $input = $request->validate(['token' => ['required', 'in:USDT'], 'network' => ['required', 'in:TRC20,BEP20']]);
+        abort_unless($this->payments->depositChecksAvailable(), 503, '链上查询暂时不可用，请稍后重试。');
 
         return response()->json(['data' => $checks->start($request->user()->id, $input['token'], $input['network'])], 202);
     }

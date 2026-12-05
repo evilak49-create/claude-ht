@@ -3,7 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\DepositCheck;
-use App\Services\PaymentGateway;
+use App\Services\Payments;
 use DateTimeInterface;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -22,18 +22,14 @@ class CheckDepositChain implements ShouldQueue
         return now()->setTimestamp($this->expiresAt);
     }
 
-    public function handle(PaymentGateway $gateway): void
+    public function handle(Payments $payments): void
     {
         $check = DepositCheck::query()->with(['depositAddress', 'method'])->find($this->checkId);
         if (! $check || $check->expires_at->isPast()) {
             return;
         }
 
-        $gateway->checkDeposit("deposit-check:{$check->id}", [
-            'token' => $check->method->token,
-            'network' => $check->depositAddress->network,
-            'contract' => $check->method->contract,
-            'address' => $check->depositAddress->address,
+        $payments->checkDeposit("deposit-check:{$check->id}", $check->depositAddress, $check->method, [
             'expires_at' => $check->expires_at->toIso8601String(),
         ]);
     }

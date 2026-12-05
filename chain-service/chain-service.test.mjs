@@ -63,6 +63,17 @@ test('the address API authenticates callers, returns only a public locator, and 
     assert.equal((await call(handler,'POST','/addresses/resolve',{...resolve,member_reference:'8',reference:'resolve-address:BEP20:8'})).status,404);
 });
 
+test('a test vault cannot be started as a mainnet vault', t => {
+    const { vault } = fixture(t);
+    vault.provision('TRC20','member:1');
+    assert.throws(() => vault.bindMode('mainnet'), /vault_mode_mismatch/);
+    vault.bindMode('testnet');
+    assert.throws(() => vault.bindMode('mainnet'), /vault_mode_mismatch/);
+    const fresh = fixture(t).vault;
+    fresh.bindMode('mainnet');
+    assert.throws(() => fresh.bindMode('testnet'), /vault_mode_mismatch/);
+});
+
 for (const network of ['BEP20', 'TRC20']) {
     test(network + ' waits for manual funding and retries only the signed token transfer', async t => {
         const { vault } = fixture(t);

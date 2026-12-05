@@ -74,6 +74,11 @@ class PaymentCustody
         return ($response['status'] ?? null) === 'waiting_fee';
     }
 
+    public function checkDeposit(string $reference, array $target): void
+    {
+        $this->send('/deposit-checks', $reference, $target);
+    }
+
     private function verifiedAddress(string $network, array $response): array
     {
         $address = $response['address'] ?? null;
@@ -96,6 +101,7 @@ class PaymentCustody
             $response = Http::withToken(config('payments.custody_token'))
                 ->acceptJson()
                 ->withHeader('Idempotency-Key', $reference)
+                ->withOptions(['verify' => config('payments.custody_ca') ?: true])
                 ->connectTimeout(5)
                 ->timeout(12)
                 ->withoutRedirecting()

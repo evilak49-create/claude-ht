@@ -1,0 +1,19 @@
+{
+    "mode": "mainnet",
+    "callback": "https://rental.example/api/v1/payments/callback",
+    "networks": {
+        "TRC20": {
+            "rpc": "https://api.trongrid.io",
+            "confirmations": 2,
+            "feeLimit": 40000000,
+            "bandwidthReserve": 3000000,
+            "tokens": [{"token": "USDT", "contract": "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t", "decimals": 6}]
+        },
+        "BEP20": {
+            "rpc": "https://bsc-rpc.publicnode.com",
+            "confirmations": 20,
+            "maxGasPrice": "20000000000",
+            "tokens": [{"token": "USDT", "contract": "0x55d398326f99059ff775485246999027b3197955", "decimals": 18}]
+        }
+    }
+}

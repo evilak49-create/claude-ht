@@ -6,7 +6,7 @@ use App\Filament\Pages\DepositQuerySettings;
 use App\Filament\Resources\Payments\Pages\ManageDeposits;
 use App\Models\Deposit;
 use App\Services\PaymentDispatch;
-use App\Services\PaymentGateway;
+use App\Services\Payments;
 use Filament\Notifications\Notification;
 use Filament\Actions\Action;
 use Filament\Resources\Resource;
@@ -74,14 +74,16 @@ class DepositResource extends Resource
             Action::make('verify')->label('重新核对链上转账')->requiresConfirmation()
                 ->authorize(fn () => auth('admin')->user()?->allows('funds.verify') ?? false)
                 ->visible(fn (Deposit $record) => $record->status === 'confirming')
-                ->action(function (Deposit $record, PaymentGateway $gateway): void {
-                    $gateway->checkDeposit('deposit-verify:'.$record->id.':'.intdiv(now()->timestamp, 60), [
-                        'token' => $record->method->token,
-                        'network' => $record->network,
-                        'contract' => $record->method->contract,
-                        'address' => $record->depositAddress->address,
-                        'transaction_hash' => $record->transaction_hash,
-                    ]);
+                ->action(function (Deposit $record, Payments $payments): void {
+                    try {
+                        $payments->checkDeposit('deposit-verify:'.$record->id.':'.intdiv(now()->timestamp, 60),
+                            $record->depositAddress, $record->method, ['transaction_hash' => $record->transaction_hash]);
+                    } catch (\RuntimeException $exception) {
+                        report($exception);
+                        Notification::make()->title('链上查询暂时不可用，请稍后重试')->danger()->send();
+
+                        return;
+                    }
                     Notification::make()->title('已提交链上核对')->success()->send();
                 }),
             Action::make('retry_sweep')->label('重新归集')->requiresConfirmation()

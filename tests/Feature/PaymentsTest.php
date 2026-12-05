@@ -32,8 +32,10 @@ class PaymentsTest extends TestCase
     public function test_deposit_check_queues_once_expires_and_can_still_report_a_late_credit(): void
     {
         $this->configureGateway();
+        config(['payments.custody_url' => 'https://custody.example', 'payments.custody_token' => 'isolated-test-credential']);
         Queue::fake();
-        Http::fake(['https://gateway.example/deposit-checks' => Http::response([], 202)]);
+        Http::preventStrayRequests();
+        Http::fake(['https://custody.example/deposit-checks' => Http::response(['status' => 'watching'], 202)]);
         $member = User::factory()->create();
         $other = User::factory()->create();
         $address = '0x'.str_repeat('1', 40);
@@ -53,7 +55,8 @@ class PaymentsTest extends TestCase
         $this->postJson($path, $input, $headers)->assertAccepted()->assertJsonPath('data.status', 'checking');
         Queue::assertPushed(CheckDepositChain::class, 1);
         app()->call([Queue::pushed(CheckDepositChain::class)->sole(), 'handle']);
-        Http::assertSent(fn (Request $request) => $request['address'] === $address && $request['contract'] === $contract
+        Http::assertSent(fn (Request $request) => $request->url() === 'https://custody.example/deposit-checks'
+            && $request['address'] === $address && $request['contract'] === $contract
             && $request['reference'] === $request->header('Idempotency-Key')[0]);
         $this->getJson($query, $otherHeaders)->assertOk()->assertJsonPath('data', null);
         $this->travel(3)->minutes();
@@ -63,6 +66,13 @@ class PaymentsTest extends TestCase
             'transaction_hash' => str_repeat('e', 64), 'transfer_index' => 1, 'amount' => '25.20', 'confirmations' => 1] + $input;
         $this->sendCallback($event)->assertNoContent();
         $this->getJson($query, $headers)->assertOk()->assertJsonPath('data.status', 'chain_pending');
+        $operator = Administrator::query()->create(['name' => 'Finance', 'email' => 'finance@example.test', 'password' => 'test-password']);
+        $this->actingAs($operator, 'admin');
+        Livewire::test(\App\Filament\Resources\Payments\Pages\ManageDeposits::class)
+            ->callAction(TestAction::make('verify')->table(Deposit::query()->sole()))
+            ->assertNotified('已提交链上核对');
+        Http::assertSent(fn (Request $request) => $request->url() === 'https://custody.example/deposit-checks'
+            && ($request->data()['transaction_hash'] ?? null) === $event['transaction_hash'] && $request['address'] === $address);
         $this->postJson($path, $input, $headers)->assertAccepted()->assertJsonPath('data.status', 'chain_pending');
         Queue::assertPushed(CheckDepositChain::class, 1);
         $event['confirmations'] = 2;
@@ -196,8 +206,10 @@ class PaymentsTest extends TestCase
 
         $this->postJson('/api/v1/deposits/address', ['token' => 'USDT', 'network' => 'BEP20'], $headers)
             ->assertOk()->assertJsonPath('data.address', $address);
+        $this->getJson('/api/v1/deposits/methods', $headers)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.token', 'USDT');
         $this->postJson('/api/v1/deposits/address', ['token' => 'USDC', 'network' => 'BEP20'], $headers)
-            ->assertOk()->assertJsonPath('data.address', $address);
+            ->assertUnprocessable()->assertJsonValidationErrors('token');
         $this->postJson('/api/v1/deposits/address', ['token' => 'USDT', 'network' => 'BEP20'], $otherHeaders)
             ->assertOk()->assertJsonPath('data.address', $otherAddress);
         Http::assertSentCount(2);
@@ -367,7 +379,6 @@ class PaymentsTest extends TestCase
         $tron = 'TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj';
         foreach ([
             ['BEP20', 'USDT', '0x'.str_repeat('3', 40)],
-            ['BEP20', 'USDC', '0x'.str_repeat('4', 40)],
             ['TRC20', 'USDT', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'],
         ] as [$network, $token, $contract]) {
             PaymentNetwork::query()->whereKey($network)->update(['enabled' => true]);
@@ -380,7 +391,7 @@ class PaymentsTest extends TestCase
         ])]);
         $this->withToken($member->issueApiToken());
 
-        foreach ([['BEP20', 'USDT', $bep], ['BEP20', 'USDC', $bep], ['TRC20', 'USDT', $tron]] as [$network, $token, $address]) {
+        foreach ([['BEP20', 'USDT', $bep], ['BEP20', 'USDT', $bep], ['TRC20', 'USDT', $tron]] as [$network, $token, $address]) {
             $this->postJson('/api/v1/deposits/address', compact('network', 'token'))->assertOk()
                 ->assertExactJson(['data' => compact('network', 'token', 'address')]);
         }

@@ -60,7 +60,8 @@ test('BEP20 deposit and manually funded sweep settle on an isolated EVM chain', 
         tokens:[{token:'USDT',contract:address,decimals:6}],scanFrom };
     const chain=buildBepChain(conf);
     const notifications=[];
-    const worker=new ChainWorker(vault,{BEP20:chain},{networks:{BEP20:conf},callback:'http://test/callback',webhookSecret:'integration-secret'},
+    const settings={token:'isolated-auth-token',networks:{BEP20:conf},callback:'http://test/callback',webhookSecret:'integration-secret'};
+    const worker=new ChainWorker(vault,{BEP20:chain},settings,
         async (_url,request)=>{ notifications.push(JSON.parse(request.body)); return {status:204}; });
     await worker.scan('BEP20');
 
@@ -73,6 +74,23 @@ test('BEP20 deposit and manually funded sweep settle on an isolated EVM chain', 
     assert.equal(notifications[0].amount,'12.5');
     assert.equal(notifications[0].transaction_hash,deposit.hash.slice(2));
     assert.equal(await rpc.getBalance(member.address),0n);
+
+    const handler = makeHandler(vault, worker, settings);
+    async function check(body) {
+        let status, result;
+        await handler({
+            method:'POST', url:'/deposit-checks',
+            headers:{authorization:'Bearer '+settings.token,'idempotency-key':body.reference},
+            async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({network:'BEP20',token:'USDT',contract:address,address:member.address,...body})); },
+        }, { writeHead: code=>{status=code;}, end: json=>{result=JSON.parse(json);} });
+        return {status,result};
+    }
+    assert.deepEqual(await check({reference:'deposit-check:1'}),{status:202,result:{status:'watching'}});
+    const verification={reference:'deposit-verify:1:123',transaction_hash:deposit.hash.slice(2)};
+    assert.equal((await check({...verification,address:dest.address})).status,422);
+    assert.deepEqual(await check(verification),{status:202,result:{status:'confirmed'}});
+    await worker.deliver();
+    assert.deepEqual(notifications.splice(1),[notifications[0]]);
 
     worker.approve({
         reference:'sweep:1:1',network:'BEP20',token:'USDT',contract:address,key_reference:member.key_reference,

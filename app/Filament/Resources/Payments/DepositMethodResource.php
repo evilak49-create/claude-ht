@@ -29,7 +29,7 @@ class DepositMethodResource extends Resource
     {
         return $schema->components([
             Select::make('network')->label('网络')->options(['TRC20' => 'TRC20', 'BEP20' => 'BEP20'])->required()->disabledOn('edit'),
-            Select::make('token')->label('代币')->options(['USDT' => 'USDT', 'USDC' => 'USDC'])->required()->disabledOn('edit')
+            Select::make('token')->label('代币')->options(['USDT' => 'USDT'])->default('USDT')->required()->disabledOn('edit')
                 ->unique(modifyRuleUsing: fn (Unique $rule, Get $get) => $rule->where('network', $get('network'))),
             TextInput::make('contract')->label('代币合约')->required()->maxLength(64)->disabledOn('edit')
                 ->rules([

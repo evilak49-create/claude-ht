@@ -14,6 +14,7 @@ function operatorChains(settings) {
 
 async function run() {
     const settings = readSettings();
+    if (settings.mode !== 'testnet') throw new Error('invalid_operator_command');
     const vault = loadVault();
     const command = process.argv[2];
     const networks = ['TRC20','BEP20'];

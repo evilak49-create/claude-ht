@@ -1,6 +1,10 @@
-# 自有签名与查链服务（双测试网）
+# 自有签名与查链服务
 
-Node.js 24、SQLite、TronWeb 和 ethers。服务仅绑定 `127.0.0.1`，通过 HTTPS 与隔离 Laravel 应用通信。本版本只启用 TRON Nile 和 BNB Smart Chain Testnet（链 ID 97）。
+Node.js 24、SQLite、TronWeb 和 ethers。服务仅绑定 `127.0.0.1`，通过 HTTPS 提供分配地址、查链复核和归集接口。
+
+- 测试环境使用 TRON Nile 和 BNB Smart Chain Testnet（链 ID 97）。
+- 生产环境使用 TRON 主网和 BNB Smart Chain（链 ID 56），只配置两条链的 USDT。使用独立的 Unix 用户、监听端口、数据库、加密主密钥、接口令牌和回调密钥。设置 `CHAIN_MODE=mainnet`、`CHAIN_CALLBACK_ORIGIN` 和生产配置文件。已绑定的测试钱包库无法在主网打开。
+- 生产后台通过 `PAYMENTS_CUSTODY_URL`、`PAYMENTS_CUSTODY_TOKEN`、`PAYMENTS_CUSTODY_CA` 和 `PAYMENTS_WEBHOOK_SECRET` 对接。TronGrid 接入密钥可通过 `CHAIN_TRON_API_KEY_FILE` 配置。
 
 ## 服务和密钥
 
@@ -8,6 +12,7 @@ Node.js 24、SQLite、TronWeb 和 ethers。服务仅绑定 `127.0.0.1`，通过 
 - `rental-chain-backend-test.service` 运行独立 Laravel 账本，使用单独数据库和回调凭据。
 - `CHAIN_MASTER_FILE` 是部署时生成的 32 字节随机密钥文件。钱包库用 AES-256-GCM 加密私钥，并绑定钱包编号、会员归属、网络和地址。服务凭据、主密钥、数据库和 TLS 私钥均在仓库之外，受服务器文件权限保护。测试备份恢复需要数据库和主密钥。
 - `/addresses/resolve` 仅返回匹配成员和网络且已能用私钥验证的公开地址。签名服务和 Laravel 都使用不含私钥的编号；任何 HTTP 接口均不返回私钥。
+- `/deposit-checks` 接收会员的到款查询。后台按交易哈希发起复核时，服务按网络、已登记合约及会员地址核对已确认的转账，并通过原回调流程重新送达结果。
 - 平台钱包和归集目标由本地钱包库生成。签名服务验证归集来源曾被本服务查链并由 Laravel 收到回调，且金额、合约、网络、目标均匹配。平台人员向来源地址手工转入 TRX 或 BNB，确认余额不足时原批次等待补足。签名交易在广播前写入数据库，超时使用同一交易哈希继续确认。
 
 ## 验收入口

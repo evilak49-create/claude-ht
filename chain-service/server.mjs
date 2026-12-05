@@ -9,6 +9,10 @@ import { ChainWorker } from './worker.mjs';
 const networks = ['TRC20', 'BEP20'];
 const hashPattern = /^[0-9a-f]{64}$/;
 const ownerPattern = /^[1-9][0-9]{0,17}$/;
+const mainnetUsdt = {
+    TRC20: { contract: 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t', decimals: 6 },
+    BEP20: { contract: '0x55d398326f99059ff775485246999027b3197955', decimals: 18 },
+};
 
 export function secretFile(path) {
     if ((statSync(path).mode & 0o077) !== 0) throw new Error('secret_file_permissions');
@@ -17,8 +21,16 @@ export function secretFile(path) {
 
 export function readSettings() {
     const raw = JSON.parse(readFileSync(process.env.CHAIN_SETTINGS,'utf8'));
-    if (raw.mode !== 'testnet') throw new Error('only_testnets_supported');
-    if (typeof raw.callback !== 'string' || !/^https?:\/\/127\.0\.0\.1:\d+\/api\/v1\/payments\/callback$/.test(raw.callback)) {
+    const mainnet = raw.mode === 'mainnet';
+    if (mainnet ? process.env.CHAIN_MODE !== 'mainnet' : raw.mode !== 'testnet' || process.env.CHAIN_MODE === 'mainnet') {
+        throw new Error('chain_mode_mismatch');
+    }
+    const callback = new URL(raw.callback);
+    if (mainnet && (callback.protocol !== 'https:' || callback.origin !== process.env.CHAIN_CALLBACK_ORIGIN
+        || callback.pathname !== '/api/v1/payments/callback' || callback.username || callback.password || callback.search || callback.hash)) {
+        throw new Error('invalid_mainnet_callback');
+    }
+    if (!mainnet && !/^https?:\/\/127\.0\.0\.1:\d+\/api\/v1\/payments\/callback$/.test(raw.callback)) {
         throw new Error('callback_must_be_isolated_loopback');
     }
 
@@ -26,7 +38,9 @@ export function readSettings() {
         const conf = raw.networks[network];
         const url = new URL(conf.rpc);
         if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash
-            || (network === 'TRC20' && url.hostname !== 'nile.trongrid.io')) throw new Error('testnet_rpc_required');
+            || (network === 'TRC20' && url.hostname !== (mainnet ? 'api.trongrid.io' : 'nile.trongrid.io'))) {
+            throw new Error('invalid_rpc');
+        }
         conf.rpc = url.origin;
         if (!Number.isSafeInteger(conf.confirmations) || conf.confirmations < 1 || conf.confirmations > 64) throw new Error('invalid_confirmations');
         if (conf.scanFrom !== undefined && (!Number.isSafeInteger(conf.scanFrom) || conf.scanFrom < 1)) throw new Error('invalid_starting_block');
@@ -38,6 +52,10 @@ export function readSettings() {
                 || tokens.has(token.token) || contracts.has(token.contract)) throw new Error('invalid_token_configuration');
             tokens.add(token.token);
             contracts.add(token.contract);
+        }
+        if (mainnet && (conf.tokens.length !== 1 || conf.tokens[0].token !== 'USDT'
+            || conf.tokens[0].contract !== mainnetUsdt[network].contract || conf.tokens[0].decimals !== mainnetUsdt[network].decimals)) {
+            throw new Error('invalid_mainnet_token');
         }
     }
     return raw;
@@ -72,7 +90,7 @@ export function makeHandler(vault, worker, settings) {
                     treasury_address: vault.address(network, 'platform:treasury').address,
                     next_block: vault.db.prepare('SELECT next_block FROM cursors WHERE network=?').get(network)?.next_block ?? null,
                 }]));
-                return respond(response, 200, { mode: 'testnet', networks: details });
+                return respond(response, 200, { mode: settings.mode ?? 'testnet', networks: details });
             }
             if (request.method !== 'POST') return respond(response, 404, { error: 'not_found' });
             const data = await parseBody(request);
@@ -99,8 +117,19 @@ export function makeHandler(vault, worker, settings) {
             if (request.url === '/deposit-checks') {
                 const address = normalizeAddress(network, data.address);
                 const method = settings.networks[network].tokens.find(token => token.token === data.token && token.contract === data.contract);
-                if (!/^deposit-check:[1-9]\d{0,17}$/.test(data.reference) || !method || !vault.memberWallets(network).includes(address)) {
+                const memberCheck = /^deposit-check:[1-9]\d{0,17}$/.test(data.reference) && data.transaction_hash === undefined;
+                const operatorCheck = /^deposit-verify:[1-9]\d{0,17}:\d{1,12}$/.test(data.reference)
+                    && typeof data.transaction_hash === 'string' && hashPattern.test(data.transaction_hash);
+                if ((!memberCheck && !operatorCheck) || !method || !vault.memberWallets(network).includes(address)) {
                     throw new Error('invalid_deposit_check');
+                }
+                if (operatorCheck) {
+                    try {
+                        const matched = await worker.verifyDeposit(network, method, address, data.transaction_hash);
+                        return respond(response, 202, { status: matched ? 'confirmed' : 'watching' });
+                    } catch {
+                        return respond(response, 503, { error: 'chain_lookup_unavailable' });
+                    }
                 }
                 return respond(response, 202, { status: 'watching' });
             }
@@ -137,15 +166,25 @@ export function makeHandler(vault, worker, settings) {
 
 async function main() {
     const settings = readSettings();
+    if (process.env.CHAIN_TRON_API_KEY_FILE) {
+        settings.networks.TRC20.apiKey = secretFile(process.env.CHAIN_TRON_API_KEY_FILE);
+    }
     settings.token = secretFile(process.env.CHAIN_TOKEN_FILE);
     settings.webhookSecret = secretFile(process.env.CHAIN_WEBHOOK_FILE);
     if (settings.token.length < 32 || settings.webhookSecret.length < 32) throw new Error('weak_service_secret');
     const vault = new Vault(process.env.CHAIN_DATABASE, Buffer.from(secretFile(process.env.CHAIN_MASTER_FILE),'base64'));
+    vault.bindMode(settings.mode);
     for (const network of networks) {
         vault.provision(network, 'platform:gas');
         vault.provision(network, 'platform:treasury');
     }
-    const chains = { BEP20: buildBepChain(settings.networks.BEP20), TRC20: buildTronChain(settings.networks.TRC20) };
+    const chains = {
+        BEP20: buildBepChain(settings.networks.BEP20, settings.mode === 'mainnet' ? 56 : 97),
+        TRC20: buildTronChain(settings.networks.TRC20),
+    };
+    if (settings.mode === 'mainnet') {
+        await Promise.all(Object.values(chains).map(chain => chain.head()));
+    }
     const worker = new ChainWorker(vault, chains, settings);
     const server = createServer({ key: readFileSync(process.env.CHAIN_TLS_KEY), cert: readFileSync(process.env.CHAIN_TLS_CERT) },
         makeHandler(vault, worker, settings));
@@ -166,7 +205,8 @@ async function main() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
     main().catch(error => {
-        console.error(error.message === 'only_testnets_supported' ? error.message : 'chain service could not start');
+        const safe = ['chain_mode_mismatch', 'invalid_mainnet_callback', 'invalid_mainnet_token', 'vault_mode_mismatch', 'wrong_chain'];
+        console.error(safe.includes(error.message) ? error.message : 'chain service could not start');
         process.exitCode = 1;
     });
 }

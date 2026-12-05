@@ -90,6 +90,17 @@ export class Vault {
             .map(wallet => wallet.address);
     }
 
+    bindMode(mode) {
+        this.atomic(() => {
+            this.db.exec('CREATE TABLE IF NOT EXISTS vault_mode (id INTEGER PRIMARY KEY CHECK (id = 1), mode TEXT NOT NULL)');
+            const bound = this.db.prepare('SELECT mode FROM vault_mode WHERE id=1').get();
+            if (bound ? bound.mode !== mode : mode === 'mainnet' && this.db.prepare('SELECT 1 FROM wallets LIMIT 1').get()) {
+                throw new Error('vault_mode_mismatch');
+            }
+            if (!bound) this.db.prepare('INSERT INTO vault_mode(id,mode) VALUES (1,?)').run(mode);
+        });
+    }
+
     provision(network, owner, importedSecret) {
         return this.atomic(() => {
             const existing = this.address(network, owner);

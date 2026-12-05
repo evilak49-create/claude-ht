@@ -31,13 +31,13 @@ function tronTransfers(info) {
     });
 }
 
-export function buildBepChain(settings) {
+export function buildBepChain(settings, chainId = 97) {
     const request = new FetchRequest(settings.rpc);
     request.timeout = 12000;
-    const rpc = new JsonRpcProvider(request, { chainId: 97, name: 'bsc-testnet' }, { batchMaxCount: 1 });
+    const rpc = new JsonRpcProvider(request, { chainId, name: chainId === 56 ? 'bsc-mainnet' : 'bsc-testnet' }, { batchMaxCount: 1 });
     return {
         async head() {
-            if ((await rpc.getNetwork()).chainId !== 97n) throw new Error('wrong_chain');
+            if ((await rpc.getNetwork()).chainId !== BigInt(chainId)) throw new Error('wrong_chain');
             return rpc.getBlockNumber();
         },
         async scan(from, to, members) {
@@ -45,6 +45,18 @@ export function buildBepChain(settings) {
             const enrolled = new Set(members);
             const contracts = new Set(settings.tokens.map(token => token.contract));
             const transfers = [];
+            if (chainId === 56) {
+                for (let index = 0; index < members.length; index += 100) {
+                    const recipients = members.slice(index, index + 100).map(address => '0x' + address.slice(2).padStart(64, '0'));
+                    const logs = await rpc.getLogs({ address: [...contracts], fromBlock: from, toBlock: to, topics: [transferTopic, null, recipients] });
+                    for (const log of logs) {
+                        if (log.removed || !isTokenTransfer(log) || !contracts.has(log.address.toLowerCase())) continue;
+                        const transfer = evmTransfer(log);
+                        if (enrolled.has(transfer.address)) transfers.push(transfer);
+                    }
+                }
+                return transfers;
+            }
             for (let num = from; num <= to; num += 4) {
                 const finish = Math.min(num + 3, to);
                 const blocks = await Promise.all(Array.from({ length: finish - num + 1 }, async (_, i) => {
@@ -81,7 +93,7 @@ export function buildBepChain(settings) {
             if (balance < fee + (tx.value || 0n)) return { shortfall: fee + (tx.value || 0n) - balance };
             const nonce = await rpc.getTransactionCount(wallet.address, 'pending');
             const { Transaction } = await import('ethers');
-            const payload = await signer.signTransaction({ ...tx, nonce, gasLimit, gasPrice, chainId: 97, type: 0 });
+            const payload = await signer.signTransaction({ ...tx, nonce, gasLimit, gasPrice, chainId, type: 0 });
             return { payload, hash: Transaction.from(payload).hash.slice(2) };
         },
         async broadcast(signed) { await rpc.broadcastTransaction(signed.payload); },
@@ -98,10 +110,11 @@ export function buildBepChain(settings) {
 }
 
 export function buildTronChain(settings) {
-    const tron = new TronWeb({ fullHost: settings.rpc });
+    const headers = settings.apiKey ? { 'TRON-PRO-API-KEY': settings.apiKey } : {};
+    const tron = new TronWeb({ fullHost: settings.rpc, headers });
     async function request(path, body = {}) {
         const response = await fetch(settings.rpc + path, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+            method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
             signal: AbortSignal.timeout(12000), redirect: 'error',
         });
         if (!response.ok) throw new Error('tron_rpc_error');
