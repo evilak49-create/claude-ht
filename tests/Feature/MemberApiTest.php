@@ -53,7 +53,7 @@ class MemberApiTest extends TestCase
         $this->getJson('/api/v1/me')->assertUnauthorized();
     }
 
-    public function test_payment_password_has_its_own_member_rate_limit(): void
+    public function test_payment_password_still_validates_credentials_without_an_attempt_quota(): void
     {
         $member = User::factory()->create(['password' => 'member-password']);
         $this->withToken($member->issueApiToken());
@@ -71,12 +71,12 @@ class MemberApiTest extends TestCase
         $this->putJson($path, $password)->assertOk()->assertJsonPath('data.payment_password_set', true);
         $this->assertTrue(Hash::check('123456', $member->refresh()->payment_password));
 
-        for ($i = 0; $i < 7; $i++) {
+        for ($i = 0; $i < 9; $i++) {
             $this->putJson($path, ['current_password' => 'wrong-login-password'] + $password)
                 ->assertUnprocessable()->assertJsonValidationErrors('current_password');
         }
 
-        $this->putJson($path, $password)->assertTooManyRequests()->assertHeader('Retry-After');
+        $this->putJson($path, $password)->assertOk()->assertJsonPath('data.payment_password_set', true);
         $this->getJson('/api/v1/withdrawals/settings')->assertOk()->assertJsonPath('data.payment_password_set', true);
 
         $otherMember = User::factory()->create(['password' => 'member-password']);

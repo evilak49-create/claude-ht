@@ -4,30 +4,27 @@ use App\Http\Controllers\MemberAccountController;
 use App\Http\Controllers\MemberProjectsController;
 use App\Http\Controllers\MemberShopController;
 use App\Http\Controllers\MemberWalletController;
-use App\Http\Middleware\ThrottlePaymentPassword;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
-    Route::post('promotion/visit', \App\Http\Controllers\PromotionVisitController::class)->middleware('throttle:30,1,promotion-visit:');
-    Route::post('auth/register', [MemberAccountController::class, 'register'])->middleware('throttle:auth-register');
-    Route::get('auth/register/captcha', [MemberAccountController::class, 'registrationCaptcha'])->middleware('throttle:auth-captcha');
-    Route::get('auth/region', [MemberAccountController::class, 'registrationRegion'])->middleware('throttle:auth-region');
-    Route::post('auth/login', [MemberAccountController::class, 'login'])->middleware('throttle:auth-login');
+    Route::post('promotion/visit', \App\Http\Controllers\PromotionVisitController::class);
+    Route::post('auth/register', [MemberAccountController::class, 'register']);
+    Route::get('auth/register/captcha', [MemberAccountController::class, 'registrationCaptcha']);
+    Route::get('auth/region', [MemberAccountController::class, 'registrationRegion']);
+    Route::post('auth/login', [MemberAccountController::class, 'login']);
 
     require __DIR__.'/content-public.php';
-    Route::get('rentals/showcase', [MemberProjectsController::class, 'rentalShowcase'])->middleware('throttle:120,1,rental-showcase:');
+    Route::get('rentals/showcase', [MemberProjectsController::class, 'rentalShowcase']);
     require __DIR__.'/payment-callbacks.php';
 
-    Route::middleware(['member', 'throttle:120,1,member-api:'])->group(function (): void {
+    Route::middleware('member')->group(function (): void {
         Route::get('me', [MemberAccountController::class, 'profile']);
-        Route::get('promotion/events', [\App\Http\Controllers\PromotionVisitController::class, 'index'])->middleware('throttle:30,1,member-promotion-events:');
-        Route::post('promotion/events/ack', [\App\Http\Controllers\PromotionVisitController::class, 'acknowledge'])->middleware('throttle:30,1,member-promotion-ack:');
-        Route::middleware('throttle:8,1,member-avatar:')->group(function (): void {
-            Route::post('me/avatar', [MemberAccountController::class, 'uploadAvatar']);
-            Route::delete('me/avatar', [MemberAccountController::class, 'resetAvatar']);
-        });
-        Route::put('me/password', [MemberAccountController::class, 'password'])->middleware('throttle:8,1,member-login-password:');
-        Route::put('me/payment-password', [MemberAccountController::class, 'paymentPassword'])->middleware(ThrottlePaymentPassword::class);
+        Route::get('promotion/events', [\App\Http\Controllers\PromotionVisitController::class, 'index']);
+        Route::post('promotion/events/ack', [\App\Http\Controllers\PromotionVisitController::class, 'acknowledge']);
+        Route::post('me/avatar', [MemberAccountController::class, 'uploadAvatar']);
+        Route::delete('me/avatar', [MemberAccountController::class, 'resetAvatar']);
+        Route::put('me/password', [MemberAccountController::class, 'password']);
+        Route::put('me/payment-password', [MemberAccountController::class, 'paymentPassword']);
         Route::post('auth/logout', [MemberAccountController::class, 'logout']);
         Route::get('home', [MemberWalletController::class, 'home']);
         Route::get('wallet/entries', [MemberWalletController::class, 'index']);

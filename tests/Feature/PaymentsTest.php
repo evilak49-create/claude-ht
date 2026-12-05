@@ -38,22 +38,20 @@ class PaymentsTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_withdrawal_rate_limit_isolated_from_member_reads_and_other_writes(): void
+    public function test_member_payment_requests_are_not_capped_by_request_count(): void
     {
         $this->withToken(User::factory()->create()->issueApiToken());
-        for ($i = 0; $i < 35; $i++) {
+        for ($i = 0; $i < 125; $i++) {
             $this->getJson('/api/v1/withdrawals/settings')->assertOk();
         }
 
-        for ($i = 0; $i < 15; $i++) {
+        for ($i = 0; $i < 16; $i++) {
             $this->postJson('/api/v1/withdrawals')->assertUnprocessable();
         }
-        $this->postJson('/api/v1/withdrawals')->assertTooManyRequests()->assertHeader('Retry-After');
 
-        for ($i = 0; $i < 10; $i++) {
+        for ($i = 0; $i < 11; $i++) {
             $this->putJson('/api/v1/payout-address')->assertUnprocessable();
         }
-        $this->putJson('/api/v1/payout-address')->assertTooManyRequests()->assertHeader('Retry-After');
         $this->getJson('/api/v1/promotion/events')->assertOk();
         $this->putJson('/api/v1/me/password')->assertUnprocessable();
         $this->getJson('/api/v1/withdrawals/settings')->assertOk();
@@ -250,7 +248,7 @@ class PaymentsTest extends TestCase
             ->assertTableColumnStateSet('total_received', null, $empty);
     }
 
-    public function test_deposit_address_and_check_have_separate_limits_from_page_reads(): void
+    public function test_repeated_deposit_address_and_check_requests_reuse_existing_work(): void
     {
         $this->configureGateway();
         Queue::fake();
@@ -267,14 +265,12 @@ class PaymentsTest extends TestCase
         for ($i = 0; $i < 32; $i++) {
             $this->getJson('/api/v1/deposits/status', $headers)->assertOk();
         }
-        for ($i = 0; $i < 30; $i++) {
+        for ($i = 0; $i < 31; $i++) {
             $this->postJson('/api/v1/deposits/address', $input, $headers)->assertOk()->assertJsonPath('data.address', $address);
         }
-        $this->postJson('/api/v1/deposits/address', $input, $headers)->assertStatus(429)->assertHeader('Retry-After');
-        for ($i = 0; $i < 10; $i++) {
+        for ($i = 0; $i < 11; $i++) {
             $this->postJson('/api/v1/deposits/checks', $input, $headers)->assertAccepted();
         }
-        $this->postJson('/api/v1/deposits/checks', $input, $headers)->assertStatus(429);
         $this->getJson('/api/v1/deposits/methods', $headers)->assertOk();
         Queue::assertPushed(CheckDepositChain::class, 1);
     }
