@@ -1,0 +1,88 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\MemberResource\Pages\ListMembers;
+use App\Models\Administrator;
+use App\Models\User;
+use App\Models\WalletEntry;
+use App\Services\Wallet;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class AdminMemberManagementTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_admin_edits_member_contact_details_and_revokes_sessions_when_login_phone_changes(): void
+    {
+        $this->signInAdministrator();
+        $member = User::factory()->create(['phone' => '+6581234567', 'telegram' => 'before']);
+        $token = $member->issueApiToken();
+
+        Livewire::test(ListMembers::class)
+            ->mountAction(TestAction::make('edit')->table($member))
+            ->assertSchemaStateSet(['telegram' => 'before'])
+            ->setActionData([
+                'name' => 'Updated member',
+                'phone' => '+6582345678',
+                'phone_country' => 'SG',
+                'telegram' => '@updated',
+                'whatsapp' => '+6583456789',
+            ])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $this->assertDatabaseHas('users', [
+            'id' => $member->id,
+            'name' => 'Updated member',
+            'phone' => '+6582345678',
+            'phone_country' => 'SG',
+            'telegram' => 'updated',
+            'whatsapp' => '+6583456789',
+            'balance_cents' => 0,
+        ]);
+        $this->withToken($token)->getJson('/api/v1/me')->assertUnauthorized();
+    }
+
+    public function test_admin_adjustments_are_idempotent_audited_and_cannot_overdraw(): void
+    {
+        $administrator = $this->signInAdministrator();
+        $member = User::factory()->create(['phone' => '+6581234567']);
+        app(Wallet::class)->credit($member->id, 500, 'deposit', 'opening');
+        $form = ['operation_id' => (string) Str::uuid(), 'direction' => 'credit', 'amount' => '12.35', 'reason' => '人工补款'];
+        $action = TestAction::make('adjustBalance')->table($member);
+
+        Livewire::test(ListMembers::class)->callAction($action, $form)->assertHasNoActionErrors();
+        Livewire::test(ListMembers::class)->callAction($action, $form)->assertHasNoActionErrors();
+        $entry = WalletEntry::query()->where('type', 'manual_adjustment')->sole();
+        $this->assertSame(1235, $entry->amount_cents);
+        $this->assertSame(1735, $entry->balance_after_cents);
+        $this->assertSame($administrator->id, $entry->metadata['administrator_id']);
+        $this->assertSame('人工补款', $entry->metadata['reason']);
+
+        Livewire::test(ListMembers::class)->callAction($action, [
+            'operation_id' => (string) Str::uuid(), 'direction' => 'debit', 'amount' => '17.36', 'reason' => '超额扣款',
+        ])->assertHasActionErrors(['amount']);
+        $this->assertSame(1735, $member->fresh()->balance_cents);
+
+        Livewire::test(ListMembers::class)->callAction($action, [
+            'operation_id' => (string) Str::uuid(), 'direction' => 'debit', 'amount' => '2.35', 'reason' => '人工扣款',
+        ])->assertHasNoActionErrors();
+        $this->assertSame(1500, $member->fresh()->balance_cents);
+        $this->assertDatabaseHas('wallet_entries', ['user_id' => $member->id, 'type' => 'manual_adjustment', 'amount_cents' => -235]);
+    }
+
+    private function signInAdministrator(): Administrator
+    {
+        $administrator = Administrator::query()->create([
+            'name' => 'Operations', 'email' => 'ops@example.com', 'password' => 'test-password',
+        ]);
+        $this->actingAs($administrator, 'admin');
+
+        return $administrator;
+    }
+}

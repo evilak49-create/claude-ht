@@ -30,6 +30,7 @@ class WalletEntryResource extends Resource
         'investment' => '历史业务入账',
         'commission' => '团队返佣',
         'activity_reward' => '活动奖励',
+        'manual_adjustment' => '人工调账',
     ];
 
     public static function table(Table $table): Table
@@ -42,6 +43,9 @@ class WalletEntryResource extends Resource
             TextColumn::make('amount_cents')->label('变动金额')->money('USD', divideBy: 100)
                 ->color(fn (int $state) => $state > 0 ? 'success' : 'danger'),
             TextColumn::make('balance_after_cents')->label('变动后余额')->money('USD', divideBy: 100),
+            TextColumn::make('metadata.administrator_name')->label('操作人')->placeholder('—')->toggleable(),
+            TextColumn::make('metadata.reason')->label('调账原因')->limit(40)
+                ->tooltip(fn (?string $state): ?string => $state)->placeholder('—')->toggleable(),
             TextColumn::make('created_at')->label('入账时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
         ])->defaultSort('id', 'desc')->filters([
             SelectFilter::make('type')->label('类型')->options(self::TYPES),
