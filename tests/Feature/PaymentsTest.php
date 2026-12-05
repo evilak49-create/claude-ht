@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\Payments\Pages\ReviewWithdrawal;
 
 use App\Filament\Pages\SweepFunds;
+use App\Filament\Resources\Payments\Pages\ManageDepositAddresses;
 use App\Filament\Resources\Payments\Pages\ManageDepositMethods;
 use App\Jobs\CheckDepositChain;
 use App\Models\Administrator;
@@ -77,6 +78,45 @@ class PaymentsTest extends TestCase
             && ! isset($request['key_prefix']) && ! isset($request['private_key']));
         $this->assertDatabaseHas('withdrawals', ['id' => $order, 'status' => 'transfer', 'payout_account_id' => $account->id]);
         $this->assertSame(11000, $member->fresh()->balance_cents);
+    }
+
+    public function test_deposit_address_list_distinguishes_remaining_and_received_amounts_by_token(): void
+    {
+        $admin = Administrator::query()->create([
+            'name' => 'Finance', 'email' => 'address-finance@example.test', 'password' => 'test-password', 'role' => 'finance',
+        ]);
+        $this->actingAs($admin, 'admin');
+
+        $member = User::factory()->create();
+        $address = DepositAddress::query()->create(['user_id' => $member->id, 'network' => 'BEP20', 'address' => '0x'.str_repeat('1', 40)]);
+        $empty = DepositAddress::query()->create(['user_id' => User::factory()->create()->id, 'network' => 'BEP20', 'address' => '0x'.str_repeat('2', 40)]);
+        $usdt = DepositMethod::query()->create(['token' => 'USDT', 'network' => 'BEP20', 'contract' => '0x'.str_repeat('3', 40), 'confirmations' => 2]);
+        $usdc = DepositMethod::query()->create(['token' => 'USDC', 'network' => 'BEP20', 'contract' => '0x'.str_repeat('4', 40), 'confirmations' => 2]);
+        foreach ([
+            [$usdt, '10.123456789012345678', 'credited', 'completed'],
+            [$usdt, '2.5', 'credited', 'waiting_fee'],
+            [$usdt, '0.000000000000000001', 'below_precision', null],
+            [$usdt, '60', 'confirming', null],
+            [$usdc, '5.25', 'credited', 'completed'],
+        ] as $index => [$method, $amount, $status, $sweepStatus]) {
+            Deposit::query()->create([
+                'user_id' => $member->id, 'deposit_address_id' => $address->id, 'deposit_method_id' => $method->id,
+                'network' => 'BEP20', 'transaction_hash' => str_repeat(dechex($index + 1), 64), 'transfer_index' => 0,
+                'amount' => $amount, 'amount_cents' => 0, 'status' => $status, 'sweep_status' => $sweepStatus,
+                'confirmations' => $status === 'confirming' ? 1 : 2, 'required_confirmations' => 2,
+            ]);
+        }
+
+        Livewire::test(ManageDepositAddresses::class)
+            ->assertSee('地址余额')
+            ->assertSee('累计收款')
+            ->assertSee('2.500000000000000001 USDT')
+            ->assertSee('12.623456789012345679 USDT')
+            ->assertDontSee('60 USDT')
+            ->assertTableColumnStateSet('address_balance', ['0 USDC', '2.500000000000000001 USDT'], $address)
+            ->assertTableColumnStateSet('total_received', ['5.25 USDC', '12.623456789012345679 USDT'], $address)
+            ->assertTableColumnStateSet('address_balance', null, $empty)
+            ->assertTableColumnStateSet('total_received', null, $empty);
     }
 
     public function test_deposit_address_and_check_have_separate_limits_from_page_reads(): void
