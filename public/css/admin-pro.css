@@ -153,7 +153,8 @@
     }
 }
 @media (max-width: 639px) {
-    .fi-resource-list-records-page:is(.fi-resource-golden-egg-rounds, .fi-resource-agent-contests) .fi-header {
+    .fi-resource-list-records-page:is(.fi-resource-golden-egg-rounds, .fi-resource-agent-contests) .fi-header,
+    :is(.fi-resource-payments-deposits, .fi-resource-payments-withdrawals, .fi-page-sweep-funds) .fi-header {
         flex-direction: row;
         align-items: center;
         justify-content: space-between;

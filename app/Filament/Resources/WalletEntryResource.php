@@ -22,6 +22,10 @@ class WalletEntryResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = '资金管理';
 
+    protected static ?string $navigationLabel = '资金明细';
+
+    protected static ?int $navigationSort = 30;
+
     private const TYPES = [
         'deposit' => '充值',
         'withdrawal' => '提现',

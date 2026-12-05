@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Payments;
 
+use App\Filament\Pages\DepositQuerySettings;
 use App\Filament\Resources\Payments\Pages\ManageDeposits;
 use App\Models\Deposit;
 use App\Services\PaymentDispatch;
@@ -19,6 +20,10 @@ class DepositResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = '资金管理';
 
+    protected static ?string $navigationLabel = '收款管理';
+
+    protected static ?int $navigationSort = 10;
+
     protected static ?string $modelLabel = '收款';
 
     protected static ?string $pluralModelLabel = '收款列表';
@@ -26,6 +31,17 @@ class DepositResource extends Resource
     private const STATUSES = ['confirming' => '充值确认中', 'credited' => '已入账', 'below_precision' => '金额低于 1 美分'];
 
     private const SWEEP_STATUSES = ['queued' => '待归集', 'sending' => '归集中', 'completed' => '已归集', 'failed' => '归集失败'];
+
+    public static function getNavigationItemActiveRoutePattern(): array
+    {
+        return [
+            ...(array) parent::getNavigationItemActiveRoutePattern(),
+            ...(array) DepositAddressResource::getNavigationItemActiveRoutePattern(),
+            ...(array) DepositMethodResource::getNavigationItemActiveRoutePattern(),
+            ...(array) PaymentNetworkResource::getNavigationItemActiveRoutePattern(),
+            ...(array) DepositQuerySettings::getNavigationItemActiveRoutePattern(),
+        ];
+    }
 
     public static function table(Table $table): Table
     {

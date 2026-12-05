@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Deposit;
-use App\Models\PaymentNetwork;
 use App\Models\Withdrawal;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -11,13 +10,22 @@ use RuntimeException;
 
 class PaymentDispatch
 {
-    public function __construct(private PaymentGateway $gateway) {}
+    public function __construct(
+        private PaymentGateway $gateway,
+        private PaymentCustody $custody,
+    ) {}
 
     public function run(): void
     {
-        if (! $this->gateway->available()) {
-            return;
+        if ($this->gateway->available()) {
+            $this->dispatchWithdrawals();
         }
+
+        $this->dispatchSweeps();
+    }
+
+    private function dispatchWithdrawals(): void
+    {
 
         Withdrawal::query()->where('status', 'transfer')->where('next_attempt_at', '<=', now())->update(['status' => 'verify']);
         $withdrawals = Withdrawal::query()->where('status', 'transfer')->whereNull('next_attempt_at');
@@ -41,14 +49,36 @@ class PaymentDispatch
                     report($exception);
                 }
             });
+    }
 
+    private function dispatchSweeps(): void
+    {
+        $signers = array_keys(array_filter([
+            'gateway' => $this->gateway->available(),
+            'custody' => $this->custody->available(),
+        ]));
+        if ($signers === []) {
+            return;
+        }
+
+        $preferred = $this->custody->configured() ? 'custody' : 'gateway';
         $deposits = Deposit::query()->whereIn('sweep_status', ['queued', 'sending'])
-            ->whereNotNull('sweep_batch_id')->whereNotNull('sweep_destination');
+            ->whereNotNull('sweep_batch_id')->whereNotNull('sweep_destination')
+            ->where(function (Builder $query) use ($signers, $preferred): void {
+                $query->whereIn('sweep_signer', $signers);
+                if (in_array($preferred, $signers, true)) {
+                    $query->orWhere(fn (Builder $unsent) => $unsent->whereNull('sweep_signer')
+                        ->when($preferred === 'gateway', fn (Builder $query) => $query
+                            ->whereHas('depositAddress', fn (Builder $address) => $address->whereNull('custody_key_reference'))));
+                }
+            });
         $this->due(clone $deposits, 'sweep_next_attempt_at')->oldest('id')->limit(15)->get()
-            ->each(function (Deposit $deposit) use ($deposits): void {
-                $destination = $deposit->sweep_destination;
-                $claimed = $this->due((clone $deposits)->whereKey($deposit->id), 'sweep_next_attempt_at')->update([
-                    'sweep_destination' => $destination,
+            ->each(function (Deposit $deposit) use ($deposits, $preferred): void {
+                $signer = $deposit->sweep_signer ?? $preferred;
+                $candidate = (clone $deposits)->whereKey($deposit->id)
+                    ->where('sweep_signer', $deposit->sweep_signer)->where('sweep_attempt', $deposit->sweep_attempt);
+                $claimed = $this->due($candidate, 'sweep_next_attempt_at')->update([
+                    'sweep_signer' => $signer,
                     'sweep_status' => 'sending',
                     'sweep_next_attempt_at' => now()->addMinutes(5),
                 ]);
@@ -56,16 +86,23 @@ class PaymentDispatch
                     return;
                 }
                 try {
-                    $this->gateway->sweep("sweep:{$deposit->id}:{$deposit->sweep_attempt}", [
+                    $source = $deposit->depositAddress;
+                    $reference = "sweep:{$deposit->id}:{$deposit->sweep_attempt}";
+                    $transfer = [
                         'token' => $deposit->method->token,
                         'network' => $deposit->network,
                         'contract' => $deposit->method->contract,
-                        'address' => $destination,
-                        'source_address' => $deposit->depositAddress->address,
+                        'address' => $deposit->sweep_destination,
+                        'source_address' => $source->address,
                         'source_transaction_hash' => $deposit->transaction_hash,
                         'source_transfer_index' => $deposit->transfer_index,
                         'amount' => $deposit->amount,
-                    ]);
+                    ];
+                    if ($signer === 'custody') {
+                        $this->custody->sweep($reference, $source, $transfer);
+                    } else {
+                        $this->gateway->sweep($reference, $transfer);
+                    }
                 } catch (RuntimeException $exception) {
                     report($exception);
                 }

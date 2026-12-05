@@ -9,6 +9,8 @@ class DepositAddress extends Model
 {
     protected $guarded = ['id'];
 
+    protected $hidden = ['custody_key_reference'];
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

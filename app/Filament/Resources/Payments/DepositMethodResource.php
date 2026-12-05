@@ -21,7 +21,7 @@ class DepositMethodResource extends Resource
 {
     protected static ?string $model = DepositMethod::class;
 
-    protected static string|\UnitEnum|null $navigationGroup = '资金管理';
+    protected static bool $shouldRegisterNavigation = false;
 
     protected static ?string $modelLabel = '充值代币合约';
 

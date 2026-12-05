@@ -19,7 +19,11 @@ class Payments
 {
     public const MAX_AMOUNT_CENTS = 999999999999;
 
-    public function __construct(private Wallet $wallet, private PaymentGateway $gateway) {}
+    public function __construct(
+        private Wallet $wallet,
+        private PaymentGateway $gateway,
+        private PaymentCustody $custody,
+    ) {}
 
     public function getDepositAddress(int $userId, string $token, string $network): DepositAddress
     {
@@ -29,18 +33,21 @@ class Payments
             return $existing;
         }
 
-        $address = $this->gateway->provision($network, $userId);
+        $wallet = $this->custody->configured()
+            ? $this->custody->provision($userId, $network)
+            : ['address' => $this->gateway->provision($network, $userId)];
 
         try {
             $matched = DepositAddress::query()->createOrFirst(
                 ['user_id' => $userId, 'network' => $network],
-                ['address' => $address],
+                $wallet,
             );
         } catch (UniqueConstraintViolationException) {
             throw new RuntimeException('The gateway returned a deposit address already assigned to another member.');
         }
 
-        if ($matched->address !== $address) {
+        if ($matched->address !== $wallet['address']
+            || (isset($wallet['custody_key_reference']) && $matched->custody_key_reference !== $wallet['custody_key_reference'])) {
             throw new RuntimeException('The gateway returned an inconsistent deposit address.');
         }
 

@@ -20,7 +20,7 @@ class WithdrawalSettingResource extends Resource
 {
     protected static ?string $model = WithdrawalSetting::class;
 
-    protected static string|\UnitEnum|null $navigationGroup = '资金管理';
+    protected static bool $shouldRegisterNavigation = false;
 
     protected static ?string $modelLabel = '提现设置';
 

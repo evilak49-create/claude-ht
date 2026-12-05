@@ -19,6 +19,7 @@
         <x-filament::section>
             <x-slot name="heading">确认归集</x-slot>
             <form wire:submit="queue" style="display:grid;gap:.75rem">
+                <p>链上归集手续费由平台承担。</p>
                 <p>目标地址 {{ $preview['destination'] ?? '未配置' }}</p>
                 <p>{{ $preview['addresses'] }} 个地址，预计归集 {{ $preview['amount'] }} {{ $token }}</p>
                 <label>验证器验证码 <x-filament::input.wrapper><x-filament::input wire:model="totp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></x-filament::input.wrapper></label>

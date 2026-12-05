@@ -2,8 +2,17 @@
 
 namespace App\Filament\Pages;
 
+use App\Filament\Resources\Payments\PaymentNetworkResource;
+use Filament\Actions\Action;
+use Filament\Support\Icons\Heroicon;
 use App\Models\Deposit;
 use App\Models\DepositMethod;
+use App\Models\PaymentNetwork;
+use App\Services\ChainAddress;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use App\Services\ManualSweep;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -13,6 +22,7 @@ class SweepFunds extends Page
 {
     protected static ?string $title = '资金归集';
     protected static string|\UnitEnum|null $navigationGroup = '资金管理';
+    protected static ?int $navigationSort = 40;
     protected string $view = 'filament.pages.sweep-funds';
 
     public ?string $network = null;
@@ -23,6 +33,30 @@ class SweepFunds extends Page
     public static function canAccess(): bool
     {
         return auth('admin')->user()?->allows('funds.sweep') ?? false;
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('configureSweep')->label('归集配置')->icon(Heroicon::Cog6Tooth)
+                ->authorize(fn (): bool => PaymentNetworkResource::canAccess())
+                ->modalHeading('归集配置')
+                ->modalSubmitActionLabel('保存')
+                ->schema([
+                    Select::make('network')->label('网络')->options(['TRC20' => 'TRC20', 'BEP20' => 'BEP20'])
+                        ->required()->live()->in(['TRC20', 'BEP20'])
+                        ->afterStateUpdated(fn (?string $state, Set $set) => $set('address', PaymentNetwork::query()->whereKey($state)->value('sweep_address'))),
+                    TextInput::make('address')->label('平台归集地址')->required()->maxLength(64)
+                        ->rule(fn (Get $get) => ChainAddress::rule((string) $get('network'))),
+                ])
+                ->action(function (array $data, Action $action): void {
+                    PaymentNetwork::query()->findOrFail($data['network'])->update([
+                        'sweep_address' => ChainAddress::normalize($data['network'], $data['address']),
+                    ]);
+
+                    $action->success();
+                })->successNotificationTitle('归集配置已保存'),
+        ];
     }
 
     public function prepare(string $network, string $token): void

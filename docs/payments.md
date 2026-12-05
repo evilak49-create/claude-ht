@@ -65,3 +65,15 @@
 | `sweep` | `reference`、`status`（`completed` 或 `failed`）、`network`、`address`（原归集地址）。成功时 `transaction_hash` 必填 |
 
 交易哈希支持 64 位十六进制及可选 `0x` 前缀。充值回调在收到转账时发布一次，随后更新确认数，达到后台要求后幂等入账。确认阈值按首次检测时的合约设置保存。网关在转账达到约定链上最终性时报告入账阈值，并重新验证先前检测的事件。未知会员地址或未知合约返回 404，信息冲突或终态不一致返回 409。签名错误返回 401。
+
+### 自有签名服务
+
+配置 `PAYMENTS_CUSTODY_URL`（自有签名服务 HTTPS 根地址）和 `PAYMENTS_CUSTODY_TOKEN`（仅后台服务使用的凭据）。签名服务在自有服务器生成并加密保存 TRC20、BEP20 私钥，持有独立加密主密钥。Laravel 只保存公开充值地址和 `key_reference`，接受签名结果的回调继续使用配置的支付回调密钥。已配置自有签名服务后，新地址申请和新批次归集使用该服务。用于查链的 `/deposit-checks`、充值回调和出款沿用原网关协议。
+
+| 请求 | 字段和结果 |
+| --- | --- |
+| `POST /addresses` | `reference=address:{network}:{member_id}`、`network`、`member_reference`。返回 `address` 和 `key_reference`，同一编号返回同一个地址和编号。 |
+| `POST /addresses/resolve` | `reference=resolve-address:{network}:{member_id}`、`network`、`member_reference`、数据库中的原 `address`。在签名服务用原私钥核验地址，成功后返回同一个地址和其 `key_reference`。没有匹配的私钥时返回失败。 |
+| `POST /sweeps` | 原归集字段，再附 `key_reference` 和 `fee_payer=platform`。按全额 `amount` 提交代币转账，平台独立提供链上手续费；来源地址、链、合约和目标地址必须匹配签名服务的授权。 |
+
+签名服务用 `key_` 加 8–80 位字母、数字、下划线或短横返回不含私钥的编号，私钥和密文留在签名服务。新归集批次确认时锁定签名服务，超时重试时使用原签名服务和原编号；以前已发出的批次继续走原网关。新配置上线前，使用两条链的测试地址验收旧地址核验、归集手续费、链上回调和超时重复提交。会员钱包沿用整数美分精度，充值记录保留原始链上金额。

@@ -22,7 +22,7 @@ use Illuminate\Validation\ValidationException;
 class PayoutAccountResource extends Resource
 {
     protected static ?string $model = PayoutAccount::class;
-    protected static string|\UnitEnum|null $navigationGroup = '资金管理';
+    protected static bool $shouldRegisterNavigation = false;
     protected static ?string $pluralModelLabel = '付款地址';
 
     public static function canAccess(): bool

@@ -25,9 +25,22 @@ class WithdrawalResource extends Resource
 
     protected static string|\UnitEnum|null $navigationGroup = '资金管理';
 
+    protected static ?string $navigationLabel = '出款管理';
+
+    protected static ?int $navigationSort = 20;
+
     protected static ?string $modelLabel = '提现审核';
 
     private const STATUSES = ['review' => '待审核', 'transfer' => '出款中', 'verify' => '出款待核对', 'completed' => '已到账', 'failed' => '出款失败', 'cancelled' => '已取消', 'rejected' => '已拒绝'];
+
+    public static function getNavigationItemActiveRoutePattern(): array
+    {
+        return [
+            ...(array) parent::getNavigationItemActiveRoutePattern(),
+            ...(array) PayoutAccountResource::getNavigationItemActiveRoutePattern(),
+            ...(array) WithdrawalSettingResource::getNavigationItemActiveRoutePattern(),
+        ];
+    }
 
     public static function table(Table $table): Table
     {

@@ -12,6 +12,11 @@ use Illuminate\Validation\ValidationException;
 
 class ManualSweep
 {
+    public function __construct(
+        private PaymentGateway $gateway,
+        private PaymentCustody $custody,
+    ) {}
+
     public function snapshot(string $network, string $token): array
     {
         $rows = Deposit::query()->where('network', $network)->where('status', 'credited')
@@ -37,13 +42,22 @@ class ManualSweep
     public function submit(Administrator $actor, string $network, string $token, string $fingerprint, string $totp): int
     {
         abort_unless($actor->allows('funds.sweep'), 403);
+        $useCustody = $this->custody->configured();
+        $signer = $useCustody ? $this->custody : $this->gateway;
+        if (! $signer->available()) {
+            throw ValidationException::withMessages(['totp' => '签名服务未就绪，归集尚未发起。']);
+        }
 
-        return DB::transaction(function () use ($actor, $network, $token, $fingerprint, $totp): int {
+        return DB::transaction(function () use ($actor, $network, $token, $fingerprint, $totp, $useCustody): int {
             PaymentNetwork::query()->where('code', $network)->lockForUpdate()->firstOrFail();
             $current = $this->snapshot($network, $token);
             if (! $current['destination'] || ! ChainAddress::normalize($network, $current['destination'])
                 || $current['ids'] === [] || ! hash_equals($current['fingerprint'], $fingerprint)) {
                 throw ValidationException::withMessages(['totp' => '归集明细已变更或未配置有效目标地址，请重新生成预览。']);
+            }
+            if (! $useCustody && Deposit::query()->whereKey($current['ids'])
+                ->whereHas('depositAddress', fn ($query) => $query->whereNotNull('custody_key_reference'))->exists()) {
+                throw ValidationException::withMessages(['totp' => '该批次包含自有托管地址，请先恢复自有签名服务。']);
             }
             if (! $actor->consumeTotp($totp)) {
                 throw ValidationException::withMessages(['totp' => '验证码无效或已使用。']);
@@ -53,7 +67,11 @@ class ManualSweep
                 'administrator_id' => $actor->id, 'created_at' => now(), 'updated_at' => now(),
             ]);
             $updated = Deposit::query()->whereKey($current['ids'])->whereNull('sweep_batch_id')->where('sweep_status', 'queued')
-                ->update(['sweep_batch_id' => $batch, 'sweep_destination' => $current['destination']]);
+                ->update([
+                    'sweep_batch_id' => $batch,
+                    'sweep_destination' => $current['destination'],
+                    'sweep_signer' => $useCustody ? 'custody' : 'gateway',
+                ]);
             abort_unless($updated === count($current['ids']), 409);
 
             return $batch;

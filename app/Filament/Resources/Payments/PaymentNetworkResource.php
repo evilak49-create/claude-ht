@@ -18,7 +18,7 @@ class PaymentNetworkResource extends Resource
 {
     protected static ?string $model = PaymentNetwork::class;
 
-    protected static string|\UnitEnum|null $navigationGroup = '资金管理';
+    protected static bool $shouldRegisterNavigation = false;
 
     protected static ?string $modelLabel = '充值网络';
 

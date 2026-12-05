@@ -1,0 +1,111 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\DepositAddress;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
+use RuntimeException;
+
+class PaymentCustody
+{
+    public function configured(): bool
+    {
+        return filled(config('payments.custody_url')) || filled(config('payments.custody_token'));
+    }
+
+    public function available(): bool
+    {
+        $url = config('payments.custody_url');
+        $token = config('payments.custody_token');
+
+        return is_string($url) && filter_var($url, FILTER_VALIDATE_URL) !== false
+            && parse_url($url, PHP_URL_SCHEME) === 'https'
+            && ! parse_url($url, PHP_URL_USER) && ! parse_url($url, PHP_URL_PASS)
+            && is_string($token) && $token !== ''
+            && is_string(config('payments.webhook_secret')) && strlen(config('payments.webhook_secret')) >= 32;
+    }
+
+    public function provision(int $userId, string $network): array
+    {
+        return $this->verifiedAddress($network, $this->send('/addresses', "address:{$network}:{$userId}", [
+            'network' => $network,
+            'member_reference' => (string) $userId,
+        ]));
+    }
+
+    public function keyReference(DepositAddress $source): string
+    {
+        if ($source->custody_key_reference !== null) {
+            return $source->custody_key_reference;
+        }
+
+        $verified = $this->verifiedAddress($source->network, $this->send(
+            '/addresses/resolve',
+            "resolve-address:{$source->network}:{$source->user_id}",
+            [
+                'network' => $source->network,
+                'member_reference' => (string) $source->user_id,
+                'address' => $source->address,
+            ],
+        ));
+
+        if ($verified['address'] !== $source->address) {
+            throw new RuntimeException('The custody service did not verify the existing deposit address.');
+        }
+
+        DepositAddress::query()->whereKey($source->id)->whereNull('custody_key_reference')
+            ->update(['custody_key_reference' => $verified['custody_key_reference']]);
+
+        if ($source->refresh()->custody_key_reference !== $verified['custody_key_reference']) {
+            throw new RuntimeException('The custody service returned a conflicting key reference.');
+        }
+
+        return $source->custody_key_reference;
+    }
+
+    public function sweep(string $reference, DepositAddress $source, array $transfer): void
+    {
+        $this->send('/sweeps', $reference, [
+            'key_reference' => $this->keyReference($source),
+            'fee_payer' => 'platform',
+        ] + $transfer);
+    }
+
+    private function verifiedAddress(string $network, array $response): array
+    {
+        $address = $response['address'] ?? null;
+        $keyReference = $response['key_reference'] ?? null;
+        $normalized = is_string($address) ? ChainAddress::normalize($network, $address) : null;
+        if ($normalized === null || ! is_string($keyReference) || ! preg_match('/\Akey_[a-zA-Z0-9_-]{8,80}\z/D', $keyReference)) {
+            throw new RuntimeException('The custody service returned an invalid address or key reference.');
+        }
+
+        return ['address' => $normalized, 'custody_key_reference' => $keyReference];
+    }
+
+    private function send(string $path, string $reference, array $data): array
+    {
+        if (! $this->available()) {
+            throw new RuntimeException('The self-hosted custody service is not configured.');
+        }
+
+        try {
+            $response = Http::withToken(config('payments.custody_token'))
+                ->acceptJson()
+                ->withHeader('Idempotency-Key', $reference)
+                ->connectTimeout(5)
+                ->timeout(12)
+                ->withoutRedirecting()
+                ->post(rtrim(config('payments.custody_url'), '/').$path, ['reference' => $reference] + $data);
+        } catch (ConnectionException) {
+            throw new RuntimeException("Custody service connection failed for {$path}.");
+        }
+
+        if (! $response->successful()) {
+            throw new RuntimeException("Custody service rejected {$path} (HTTP {$response->status()}).");
+        }
+
+        return (array) $response->json();
+    }
+}

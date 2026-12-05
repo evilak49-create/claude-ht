@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\SweepFunds;
 use App\Filament\Resources\Payments\Pages\ManageDepositMethods;
 use App\Jobs\CheckDepositChain;
 use App\Models\Administrator;
@@ -12,6 +13,7 @@ use App\Models\PaymentNetwork;
 use App\Models\User;
 use App\Models\Withdrawal;
 use App\Models\WithdrawalSetting;
+use App\Services\ManualSweep;
 use App\Services\Payments;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -20,6 +22,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Livewire\Livewire;
+use PragmaRX\Google2FA\Google2FA;
 use Tests\TestCase;
 
 class PaymentsTest extends TestCase
@@ -237,7 +240,7 @@ class PaymentsTest extends TestCase
 
     public function test_manual_sweep_formats_the_exact_total_using_the_locked_decimal_library(): void
     {
-        $sweep = app(\App\Services\ManualSweep::class);
+        $sweep = app(ManualSweep::class);
         $deposits = collect([
             new \App\Models\Deposit(['amount' => '0.00000100']),
             new \App\Models\Deposit(['amount' => '2.00000100']),
@@ -289,6 +292,15 @@ class PaymentsTest extends TestCase
         $this->getJson('/api/v1/withdrawals/'.$order['id'], $headers)->assertOk()->assertJsonPath('data.status', 'processing');
         $this->sendCallback(['type' => 'payout', 'reference' => 'withdrawal:'.$order['id'], 'status' => 'completed', 'address' => $user->payout_address,
             'amount_cents' => 3800, 'transaction_hash' => str_repeat('d', 64)])->assertNoContent();
+        config(['payments.custody_url' => 'https://custody.example', 'payments.custody_token' => 'isolated-test-credential']);
+        Http::preventStrayRequests();
+        $this->travel(6)->minutes();
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        $this->assertSame('gateway', Deposit::query()->sole()->sweep_signer);
+        $this->assertCount(2, Http::recorded(fn (Request $request) => $request->url() === 'https://gateway.example/sweeps'
+            && $request->hasHeader('Idempotency-Key', $sweepReference)));
+        Http::assertNotSent(fn (Request $request) => str_starts_with($request->url(), 'https://custody.example/'));
+
         $this->sendCallback(['type' => 'sweep', 'reference' => $sweepReference, 'status' => 'completed', 'network' => $network, 'address' => $destination,
             'transaction_hash' => str_repeat('e', 64)])->assertNoContent();
         $this->getJson('/api/v1/wallet/entries/'.$order['wallet_entry_id'], $headers)->assertOk()->assertJsonPath('data.status', 'completed');
@@ -343,6 +355,135 @@ class PaymentsTest extends TestCase
         $this->assertSame(10000, $user->fresh()->balance_cents);
         $this->assertDatabaseCount('wallet_entries', 2);
     }
+
+    public function test_self_hosted_custody_provisions_one_private_address_per_member_and_network(): void
+    {
+        $this->configureGateway();
+        config(['payments.custody_url' => 'https://custody.example', 'payments.custody_token' => 'isolated-test-credential']);
+        Http::preventStrayRequests();
+
+        $member = User::factory()->create();
+        $bep = '0x'.str_repeat('5', 40);
+        $tron = 'TXLAQ63Xg1NAzckPwKHvzw7CSEmLMEqcdj';
+        foreach ([
+            ['BEP20', 'USDT', '0x'.str_repeat('3', 40)],
+            ['BEP20', 'USDC', '0x'.str_repeat('4', 40)],
+            ['TRC20', 'USDT', 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t'],
+        ] as [$network, $token, $contract]) {
+            PaymentNetwork::query()->whereKey($network)->update(['enabled' => true]);
+            DepositMethod::query()->create(compact('network', 'token', 'contract') + ['enabled' => true, 'confirmations' => 1]);
+        }
+
+        Http::fake(['https://custody.example/addresses' => fn (Request $request) => Http::response([
+            'address' => $request['network'] === 'BEP20' ? $bep : $tron,
+            'key_reference' => $request['network'] === 'BEP20' ? 'key_opaque_bep20' : 'key_opaque_trc20',
+        ])]);
+        $this->withToken($member->issueApiToken());
+
+        foreach ([['BEP20', 'USDT', $bep], ['BEP20', 'USDC', $bep], ['TRC20', 'USDT', $tron]] as [$network, $token, $address]) {
+            $this->postJson('/api/v1/deposits/address', compact('network', 'token'))->assertOk()
+                ->assertExactJson(['data' => compact('network', 'token', 'address')]);
+        }
+        Http::assertSentCount(2);
+        Http::assertSent(fn (Request $request) => $request['member_reference'] === (string) $member->id
+            && $request->hasHeader('Idempotency-Key', "address:BEP20:{$member->id}"));
+        $this->assertDatabaseHas('deposit_addresses', ['user_id' => $member->id, 'network' => 'BEP20', 'custody_key_reference' => 'key_opaque_bep20']);
+        $this->assertArrayNotHasKey('custody_key_reference', DepositAddress::query()->firstOrFail()->toArray());
+    }
+
+    public function test_self_hosted_sweep_verifies_an_existing_address_and_never_deducts_platform_fees(): void
+    {
+        $this->configureGateway();
+        config(['payments.custody_url' => 'https://custody.example', 'payments.custody_token' => 'isolated-test-credential']);
+        $member = User::factory()->create();
+        $address = '0x'.str_repeat('1', 40);
+        $destination = '0x'.str_repeat('2', 40);
+        $contract = '0x'.str_repeat('3', 40);
+        PaymentNetwork::query()->whereKey('BEP20')->update(['enabled' => true, 'sweep_address' => $destination]);
+        DepositMethod::query()->create(['token' => 'USDT', 'network' => 'BEP20', 'contract' => $contract, 'confirmations' => 1, 'enabled' => true]);
+        $source = DepositAddress::query()->create(['user_id' => $member->id, 'network' => 'BEP20', 'address' => $address]);
+        $this->sendCallback(['type' => 'deposit', 'network' => 'BEP20', 'token' => 'USDT', 'contract' => $contract,
+            'address' => $address, 'transaction_hash' => str_repeat('c', 64), 'transfer_index' => 0, 'amount' => '91.25', 'confirmations' => 1,
+        ])->assertNoContent();
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://custody.example/addresses/resolve' => Http::sequence()
+                ->push(['address' => $destination, 'key_reference' => 'key_opaque_wrong'])
+                ->push(['address' => $address, 'key_reference' => 'key_opaque_existing']),
+            'https://custody.example/sweeps' => Http::response([], 202),
+        ]);
+
+        $this->withToken($member->issueApiToken())->postJson('/api/v1/deposits/address', ['token' => 'USDT', 'network' => 'BEP20'])
+            ->assertOk()->assertJsonPath('data.address', $address);
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        Http::assertNothingSent();
+
+        $admin = Administrator::query()->create(['name' => 'Sweep Operator', 'email' => 'sweep-owner@example.test', 'password' => 'test-password']);
+        $totp = app(Google2FA::class);
+        $secret = $totp->generateSecretKey();
+        $admin->saveAppAuthenticationSecret($secret);
+        $sweeper = app(ManualSweep::class);
+        $preview = $sweeper->snapshot('BEP20', 'USDT');
+        $sweeper->submit($admin, 'BEP20', 'USDT', $preview['fingerprint'], $totp->getCurrentOtp($secret));
+        $this->assertSame('custody', Deposit::query()->sole()->sweep_signer);
+
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        $this->assertNull($source->fresh()->custody_key_reference);
+        Http::assertNotSent(fn (Request $request) => str_ends_with($request->url(), '/sweeps'));
+        $this->travel(6)->minutes();
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        $deposit = Deposit::query()->sole();
+        $reference = "sweep:{$deposit->id}:1";
+        $this->assertSame('key_opaque_existing', $source->fresh()->custody_key_reference);
+        Http::assertSent(fn (Request $request) => $request->url() === 'https://custody.example/sweeps'
+            && $request->hasHeader('Idempotency-Key', $reference)
+            && $request['key_reference'] === 'key_opaque_existing' && $request['fee_payer'] === 'platform'
+            && $request['amount'] === '91.25' && $request['address'] === $destination);
+        $this->sendCallback(['type' => 'sweep', 'reference' => $reference, 'status' => 'completed', 'network' => 'BEP20',
+            'address' => $destination, 'transaction_hash' => str_repeat('e', 64),
+        ])->assertNoContent();
+        $this->assertSame(9125, $member->fresh()->balance_cents);
+        $this->assertDatabaseCount('wallet_entries', 1);
+    }
+
+    public function test_sweep_cannot_be_submitted_without_a_signing_service(): void
+    {
+        config([
+            'payments.gateway_url' => null, 'payments.gateway_token' => null,
+            'payments.custody_url' => 'https://custody.example', 'payments.custody_token' => null,
+        ]);
+        $admin = Administrator::query()->create(['name' => 'Sweep Operator', 'email' => 'sweep-gate@example.test', 'password' => 'test-password']);
+
+        try {
+            app(ManualSweep::class)->submit($admin, 'BEP20', 'USDT', 'preview-fingerprint', '123456');
+            $this->fail('A sweep was accepted without a configured signer.');
+        } catch (\Illuminate\Validation\ValidationException $exception) {
+            $this->assertSame(['签名服务未就绪，归集尚未发起。'], $exception->errors()['totp']);
+        }
+
+        $this->assertDatabaseCount('sweep_batches', 0);
+    }
+
+    public function test_funds_navigation_only_lists_the_four_business_sections(): void
+    {
+        $admin = Administrator::query()->create(['name' => 'Funds Operator', 'email' => 'funds-layout@example.test', 'password' => 'test-password']);
+        $response = $this->actingAs($admin, 'admin')->get('/admin/payments/deposits')->assertOk()
+            ->assertSee('收款配置')->assertSee('会员充值地址');
+        preg_match('/id="admin-pro-layout" data-layout="([^"]+)"/', $response->getContent(), $matches);
+        $navigation = json_decode(html_entity_decode($matches[1] ?? '', ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
+        $funds = collect($navigation['groups'])->firstWhere('label', '资金管理');
+        $this->assertSame(['收款管理', '出款管理', '资金明细', '资金归集'], array_column($funds['items'], 'label'));
+        $this->get('/admin/payments/withdrawals')->assertOk()->assertSee('出款配置');
+        $this->get('/admin/sweep-funds')->assertOk()->assertSee('归集配置');
+        Livewire::test(SweepFunds::class)->callAction('configureSweep', data: [
+            'network' => 'TRC20', 'address' => '0x'.str_repeat('4', 40),
+        ])->assertHasActionErrors(['address']);
+        Livewire::test(SweepFunds::class)->callAction('configureSweep', data: [
+            'network' => 'BEP20', 'address' => '0x'.str_repeat('4', 40),
+        ])->assertHasNoActionErrors();
+        $this->assertSame('0x'.str_repeat('4', 40), PaymentNetwork::query()->findOrFail('BEP20')->sweep_address);
+    }
+
 
     private function configureGateway(): void
     {

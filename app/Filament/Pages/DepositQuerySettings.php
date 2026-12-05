@@ -10,7 +10,7 @@ use Filament\Pages\Page;
 class DepositQuerySettings extends Page
 {
     protected static ?string $title = '收款查询设置';
-    protected static string|\UnitEnum|null $navigationGroup = '资金管理';
+    protected static bool $shouldRegisterNavigation = false;
     protected string $view = 'filament.pages.deposit-query-settings';
 
     public int $timeoutSeconds = 180;
