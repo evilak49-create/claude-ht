@@ -38,6 +38,27 @@ class PaymentsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_withdrawal_rate_limit_isolated_from_member_reads_and_other_writes(): void
+    {
+        $this->withToken(User::factory()->create()->issueApiToken());
+        for ($i = 0; $i < 35; $i++) {
+            $this->getJson('/api/v1/withdrawals/settings')->assertOk();
+        }
+
+        for ($i = 0; $i < 15; $i++) {
+            $this->postJson('/api/v1/withdrawals')->assertUnprocessable();
+        }
+        $this->postJson('/api/v1/withdrawals')->assertTooManyRequests()->assertHeader('Retry-After');
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->putJson('/api/v1/payout-address')->assertUnprocessable();
+        }
+        $this->putJson('/api/v1/payout-address')->assertTooManyRequests()->assertHeader('Retry-After');
+        $this->getJson('/api/v1/promotion/events')->assertOk();
+        $this->putJson('/api/v1/me/password')->assertUnprocessable();
+        $this->getJson('/api/v1/withdrawals/settings')->assertOk();
+    }
+
     public function test_withdrawal_management_shows_every_status_by_default(): void
     {
         $admin = Administrator::query()->create(['name' => 'Payout Operator', 'email' => 'payout-list@example.test', 'password' => 'local-password', 'role' => 'finance']);

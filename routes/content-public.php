@@ -14,5 +14,5 @@ Route::get('help/articles', [PublicContentController::class, 'articles']);
 Route::get('help/articles/{slug}', [PublicContentController::class, 'article']);
 Route::get('help/payout-address', [PublicContentController::class, 'payoutAddress']);
 Route::post('support/guest', [MemberSupportController::class, 'guest'])->middleware('throttle:guest-support');
-Route::get('support/guest/conversation', [MemberSupportController::class, 'guestConversation'])->middleware('throttle:60,1');
-Route::post('support/guest/handoff/{exchange}', [MemberSupportController::class, 'guestHandoff'])->middleware('throttle:60,1')->whereNumber('exchange');
+Route::get('support/guest/conversation', [MemberSupportController::class, 'guestConversation'])->middleware('throttle:60,1,guest-support-conversation:');
+Route::post('support/guest/handoff/{exchange}', [MemberSupportController::class, 'guestHandoff'])->middleware('throttle:60,1,guest-support-handoff:')->whereNumber('exchange');

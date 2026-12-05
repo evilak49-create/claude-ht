@@ -255,6 +255,10 @@
     "租赁条款尚未发布。",
     "The rental terms have not been published."
   ],
+  "api.retryAfterSeconds": [
+    "请在 {seconds} 秒后重试。",
+    "Try again in {seconds} seconds."
+  ],
   "api.tierCannotBeClaimed": [
     "当前无法领取此档位奖励。",
     "This invitation tier cannot be claimed."
