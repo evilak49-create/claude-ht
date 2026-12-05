@@ -18,6 +18,29 @@ class AdminMemberManagementTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_member_list_merges_the_account_and_shows_registration_origin(): void
+    {
+        $this->signInAdministrator();
+        $member = User::factory()->create([
+            'name' => 'Alternate member name', 'phone' => '+6581234567',
+            'registration_ip' => '2001:db8::10', 'registration_country' => 'SG',
+        ]);
+        $legacy = User::factory()->create(['name' => 'Legacy member account', 'phone' => null]);
+
+        Livewire::test(ListMembers::class)
+            ->assertSee('会员账号')
+            ->assertSee('注册 IP')
+            ->assertSee('注册国家')
+            ->assertSee($member->phone)
+            ->assertSee($member->registration_ip)
+            ->assertSee($member->registration_country)
+            ->assertSee($legacy->name)
+            ->assertDontSee($member->name)
+            ->searchTable($member->phone)
+            ->assertCanSeeTableRecords([$member])
+            ->assertCanNotSeeTableRecords([$legacy]);
+    }
+
     public function test_admin_edits_member_contact_details_and_revokes_sessions_when_login_phone_changes(): void
     {
         $this->signInAdministrator();

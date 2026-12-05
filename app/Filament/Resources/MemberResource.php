@@ -48,11 +48,13 @@ class MemberResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->searchPlaceholder('搜索会员编号、会员名或手机号')->columns([
+        return $table->searchPlaceholder('搜索会员编号或账号')->columns([
             TextColumn::make('id')->label('编号')->searchable()->formatStateUsing(fn ($state) => '#'.$state),
-            TextColumn::make('name')->label('会员')->searchable()->weight('semibold')->url(fn (User $record) => static::getUrl('view', ['record' => $record])),
-            TextColumn::make('phone')->label('手机号')->searchable()->url(fn (User $record) => static::getUrl('view', ['record' => $record])),
-            TextColumn::make('registration_country')->label('注册国家')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('phone')->label('会员账号')->state(fn (User $record) => $record->phone ?: $record->name)
+                ->searchable(['phone', 'name'])->weight('semibold')
+                ->url(fn (User $record) => static::getUrl('view', ['record' => $record])),
+            TextColumn::make('registration_ip')->label('注册 IP')->placeholder('—'),
+            TextColumn::make('registration_country')->label('注册国家')->placeholder('—'),
             TextColumn::make('member_types')->label('会员类型')->badge()->state(fn (User $record) => self::types($record)),
             TextColumn::make('account_status')->label('账号状态')->badge()->state(fn (User $record) => $record->disabled_at ? '禁用' : '正常')
                 ->color(fn (string $state) => $state === '禁用' ? 'danger' : 'success'),
