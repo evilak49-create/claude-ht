@@ -94,6 +94,7 @@ class ShopWorkflow
             $item->update(['state' => 'rented', 'rental_application_id' => $application->id]);
             if ($user->first_rental_at === null) {
                 $user->forceFill(['first_rental_at' => $now])->save();
+                app(PromotionTracking::class)->member($user, 'first_rental');
                 $this->promotions->inviteQualified($user, 'rental');
             }
 

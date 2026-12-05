@@ -12,6 +12,6 @@ class ManagePromotionChannels extends ManageRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()->label('新增渠道')];
+        return [CreateAction::make()->label('新增渠道')->mutateDataUsing(PromotionChannelResource::prepareTrackingData(...))];
     }
 }

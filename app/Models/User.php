@@ -12,7 +12,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
 
 #[Fillable(['name', 'email', 'phone', 'phone_country', 'telegram', 'whatsapp', 'password', 'invite_code', 'inviter_id'])]
-#[Hidden(['password', 'remember_token', 'payout_address', 'telegram', 'whatsapp', 'payment_password'])]
+#[Hidden(['password', 'remember_token', 'payout_address', 'telegram', 'whatsapp', 'payment_password', 'promotion_tracking_context'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -31,6 +31,7 @@ class User extends Authenticatable
             'last_login_at' => 'immutable_datetime',
             'temporary_password_expires_at' => 'immutable_datetime',
             'payment_password' => 'hashed',
+            'promotion_tracking_context' => 'encrypted:array',
             'password' => 'hashed',
             'balance_cents' => 'integer',
             'first_rental_at' => 'immutable_datetime',

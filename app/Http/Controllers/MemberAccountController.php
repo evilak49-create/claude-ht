@@ -79,9 +79,12 @@ class MemberAccountController extends Controller
                     'inviter_id' => $inviter?->id,
                 ]);
 
+                $attribution = app(\App\Services\ChannelAttribution::class)->attribution($data['promotion_visitor'] ?? null);
                 $member->forceFill(['registration_ip' => $request->ip(), 'registration_country' => $data['phone_country'] ?? null,
-                    'promotion_channel_id' => app(\App\Services\ChannelAttribution::class)->latest($data['promotion_visitor'] ?? null),
+                    'promotion_channel_id' => $attribution['channel'],
+                    'promotion_tracking_context' => $attribution['context'],
                 ])->save();
+                app(\App\Services\PromotionTracking::class)->member($member, 'registration_complete');
                 if ($inviter) {
                     app(Promotions::class)->registered($member);
                 }

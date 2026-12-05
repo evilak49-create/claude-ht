@@ -19,6 +19,8 @@ Route::prefix('v1')->group(function (): void {
 
     Route::middleware(['member', 'throttle:120,1'])->group(function (): void {
         Route::get('me', [MemberAccountController::class, 'profile']);
+        Route::get('promotion/events', [\App\Http\Controllers\PromotionVisitController::class, 'index'])->middleware('throttle:30,1');
+        Route::post('promotion/events/ack', [\App\Http\Controllers\PromotionVisitController::class, 'acknowledge'])->middleware('throttle:30,1');
         Route::middleware('throttle:8,1,member-avatar')->group(function (): void {
             Route::post('me/avatar', [MemberAccountController::class, 'uploadAvatar']);
             Route::delete('me/avatar', [MemberAccountController::class, 'resetAvatar']);

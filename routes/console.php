@@ -34,6 +34,11 @@ Artisan::command('member:prune-tokens', function (): void {
     DB::table('member_api_tokens')->where('expires_at', '<=', now())->delete();
 })->purpose('Prune expired member API tokens');
 
+Artisan::command('promotion:deliver', function (\App\Services\PromotionTracking $tracking): void {
+    $tracking->deliverPending();
+})->purpose('Deliver pending channel tracking events');
+
+Schedule::command('promotion:deliver')->everyMinute()->withoutOverlapping();
 Schedule::command('rental:settle')->everyMinute()->withoutOverlapping();
 Schedule::command('promotions:settle-contests')->everyMinute()->withoutOverlapping();
 Schedule::command('payments:dispatch')->everyMinute()->withoutOverlapping();

@@ -109,6 +109,7 @@ class RentalWorkflow
             $application->save();
             if ($approve && $user->first_rental_at === null) {
                 $user->forceFill(['first_rental_at' => $now])->save();
+                app(PromotionTracking::class)->member($user, 'first_rental');
                 $this->promotions->inviteQualified($user, 'rental');
             }
         }, 3);
