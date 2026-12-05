@@ -86,7 +86,8 @@ class SupportConversationResource extends AdminResource
                         : $query),
             ])->recordActions([
                 Action::make('details')->label('查看')->modal()->authorize(fn (): bool => self::canAccess())
-                    ->modalHeading(fn (SupportConversation $record): string => '会话 #'.$record->id)
+                    ->modalHeading(fn (SupportConversation $record): string => '会话记录 #'.$record->id)
+                    ->modalWidth('5xl')->stickyModalHeader()->stickyModalFooter()
                     ->modalSubmitAction(false)->modalCancelActionLabel('关闭')
                     ->modalContent(fn (SupportConversation $record) => view('filament.support-conversation', [
                         'conversation' => $record,
@@ -111,8 +112,7 @@ class SupportConversationResource extends AdminResource
 
     private static function filterLatest(Builder $query, string $column, ?string $value): Builder
     {
-        return $query->when($value, fn (Builder $query) =>
-            $query->whereHas('latestExchange', fn (Builder $exchange) => $exchange->where($column, $value)));
+        return $query->when($value, fn (Builder $query) => $query->whereHas('latestExchange', fn (Builder $exchange) => $exchange->where($column, $value)));
     }
 
     public static function getPages(): array

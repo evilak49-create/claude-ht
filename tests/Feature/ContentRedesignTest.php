@@ -5,10 +5,13 @@ namespace Tests\Feature;
 use App\Filament\Resources\AnnouncementResource\Pages\CreateAnnouncement;
 use App\Filament\Resources\LanguageEntryResource\Pages\EditLanguageEntry;
 use App\Filament\Resources\SupportConversationResource\Pages\ListSupportConversations;
-use App\Models\Announcement;
 use App\Models\Administrator;
+use App\Models\Announcement;
 use App\Models\ContentSource;
+use App\Models\SupportConversation;
+use App\Models\SupportExchange;
 use App\Models\User;
+use App\Services\ContentCatalog;
 use App\Services\FrontendCopy;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -56,7 +59,7 @@ class ContentRedesignTest extends TestCase
     public function test_guest_support_records_anonymous_handoff_and_link_click(): void
     {
         config(['content-ai.endpoint' => null, 'content-ai.model' => null]);
-        app(\App\Services\ContentCatalog::class)->publish('support.handoff_url', 'https://example.test/help');
+        app(ContentCatalog::class)->publish('support.handoff_url', 'https://example.test/help');
         $session = (string) Str::uuid();
         $result = $this->postJson('/api/v1/support/guest', ['session_id' => $session, 'message' => '我要转人工'])
             ->assertOk()->assertJsonPath('data.handoff_url', 'https://example.test/help');
@@ -65,7 +68,7 @@ class ContentRedesignTest extends TestCase
         $this->assertDatabaseHas('support_exchanges', ['id' => $exchangeId, 'state' => 'handoff', 'handoff_reason' => 'requested']);
         $this->postJson("/api/v1/support/guest/handoff/{$exchangeId}", ['session_id' => (string) Str::uuid()])->assertNotFound();
         $this->postJson("/api/v1/support/guest/handoff/{$exchangeId}", ['session_id' => $session])->assertOk();
-        $this->assertNotNull(\App\Models\SupportExchange::findOrFail($exchangeId)->handoff_clicked_at);
+        $this->assertNotNull(SupportExchange::findOrFail($exchangeId)->handoff_clicked_at);
     }
 
     public function test_administrator_can_open_the_content_and_support_lists_and_settings(): void
@@ -74,7 +77,7 @@ class ContentRedesignTest extends TestCase
             'name' => 'Editor', 'email' => 'editor@example.test', 'password' => 'content-test-password',
         ]), 'admin');
         Announcement::create(['title' => '首页公告', 'body' => '正文', 'published_at' => now()]);
-        $conversation = \App\Models\SupportConversation::create(['guest_id' => (string) Str::uuid()]);
+        $conversation = SupportConversation::create(['guest_id' => (string) Str::uuid()]);
         $conversation->exchanges()->create([
             'question' => '如何提交？', 'request_id' => (string) Str::uuid(), 'state' => 'handoff',
             'language' => 'zh-CN', 'answer' => '人工客服', 'answered_at' => now(), 'handoff_reason' => 'requested',
@@ -109,6 +112,11 @@ class ContentRedesignTest extends TestCase
             ->searchTable('如何提交')
             ->assertCanSeeTableRecords([$conversation])
             ->mountAction(TestAction::make('details')->table($conversation));
-        $this->assertStringContainsString('系统 · 转人工', $details->instance()->getMountedAction()->getModalContent()->render());
+        $transcript = $details->instance()->getMountedAction()->getModalContent()->render();
+        $this->assertStringContainsString('ops-conversation-message is-visitor', $transcript);
+        $this->assertStringContainsString('ops-conversation-message is-reply', $transcript);
+        $this->assertStringContainsString('系统 · 转人工', $transcript);
+        $this->assertStringContainsString('访客要求人工客服', $transcript);
+        $this->assertLessThan(strpos($transcript, '系统 · 转人工'), strpos($transcript, '如何提交？'));
     }
 }

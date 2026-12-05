@@ -3,8 +3,8 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
-use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
 use App\Filament\Resources\ShopItemResource\Pages\DeliverShopItem;
+use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
 use App\Models\ShopItem;
 use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
@@ -16,9 +16,9 @@ class ShopItemResource extends AdminResource
 {
     protected static ?string $model = ShopItem::class;
 
-    protected static ?string $modelLabel = '商城购买记录';
+    protected static ?string $modelLabel = '购买记录';
 
-    protected static ?string $pluralModelLabel = '商城购买记录';
+    protected static ?string $pluralModelLabel = '购买记录';
 
     protected static string|\UnitEnum|null $navigationGroup = '出租管理';
 
