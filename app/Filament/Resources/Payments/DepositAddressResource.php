@@ -13,7 +13,7 @@ class DepositAddressResource extends Resource
 {
     protected static ?string $model = DepositAddress::class;
 
-    protected static string|\UnitEnum|null $navigationGroup = '资金';
+    protected static string|\UnitEnum|null $navigationGroup = '资金管理';
 
     protected static ?string $modelLabel = '会员充值地址';
 

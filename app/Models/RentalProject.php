@@ -4,10 +4,27 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class RentalProject extends Model
 {
     protected $guarded = [];
+
+    public const DEFAULT_FIELDS = [
+        ['key' => 'account', 'label' => '账号', 'type' => 'text', 'required' => true],
+        ['key' => 'password', 'label' => '密码', 'type' => 'password', 'required' => true],
+        ['key' => 'notes', 'label' => '补充说明', 'type' => 'textarea', 'required' => false],
+    ];
+
+    public function rentalApplications(): HasMany
+    {
+        return $this->hasMany(RentalApplication::class);
+    }
+
+    public function shopOrders(): HasMany
+    {
+        return $this->hasMany(ShopOrder::class);
+    }
 
     public function registrationTutorial(): BelongsTo
     {

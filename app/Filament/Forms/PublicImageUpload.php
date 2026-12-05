@@ -2,9 +2,11 @@
 
 namespace App\Filament\Forms;
 
+use App\Services\PublicAssets;
 use Filament\Forms\Components\FileUpload;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
+use RuntimeException;
 
 class PublicImageUpload extends FileUpload
 {
@@ -24,13 +26,11 @@ class PublicImageUpload extends FileUpload
 
     public function saveUploadedFile(TemporaryUploadedFile $file): ?string
     {
-        $path = parent::saveUploadedFile($file);
-
-        if ($path === null) {
+        try {
+            return app(PublicAssets::class)->store($file, $this->getDirectory() ?? 'images');
+        } catch (RuntimeException) {
             throw ValidationException::withMessages([$this->getStatePath() => '图片保存失败，请重新上传。']);
         }
-
-        return '/storage/'.$path;
     }
 
     public function getUploadedFile(string $file, string|array|null $storedFileNames): ?array

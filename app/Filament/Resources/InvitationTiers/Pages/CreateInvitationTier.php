@@ -13,6 +13,6 @@ class CreateInvitationTier extends CreateRecord
 
     protected function handleRecordCreation(array $data): Model
     {
-        return app(Promotions::class)->saveInvitationTier($data);
+        return app(Promotions::class)->saveInvitationTier(['kind' => static::getResource()::KIND, ...$data]);
     }
 }

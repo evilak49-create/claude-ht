@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
+use App\Filament\Resources\MemberResource\Pages\ViewMember;
 use App\Models\Administrator;
 use App\Models\User;
 use App\Models\WalletEntry;
@@ -54,22 +55,22 @@ class AdminMemberManagementTest extends TestCase
         $member = User::factory()->create(['phone' => '+6581234567']);
         app(Wallet::class)->credit($member->id, 500, 'deposit', 'opening');
         $form = ['operation_id' => (string) Str::uuid(), 'direction' => 'credit', 'amount' => '12.35', 'reason' => '人工补款'];
-        $action = TestAction::make('adjustBalance')->table($member);
+        $action = TestAction::make('adjustBalance');
 
-        Livewire::test(ListMembers::class)->callAction($action, $form)->assertHasNoActionErrors();
-        Livewire::test(ListMembers::class)->callAction($action, $form)->assertHasNoActionErrors();
+        Livewire::test(ViewMember::class, ['record' => $member->id])->callAction($action, $form)->assertHasNoActionErrors();
+        Livewire::test(ViewMember::class, ['record' => $member->id])->callAction($action, $form)->assertHasNoActionErrors();
         $entry = WalletEntry::query()->where('type', 'manual_adjustment')->sole();
         $this->assertSame(1235, $entry->amount_cents);
         $this->assertSame(1735, $entry->balance_after_cents);
         $this->assertSame($administrator->id, $entry->metadata['administrator_id']);
         $this->assertSame('人工补款', $entry->metadata['reason']);
 
-        Livewire::test(ListMembers::class)->callAction($action, [
+        Livewire::test(ViewMember::class, ['record' => $member->id])->callAction($action, [
             'operation_id' => (string) Str::uuid(), 'direction' => 'debit', 'amount' => '17.36', 'reason' => '超额扣款',
         ])->assertHasActionErrors(['amount']);
         $this->assertSame(1735, $member->fresh()->balance_cents);
 
-        Livewire::test(ListMembers::class)->callAction($action, [
+        Livewire::test(ViewMember::class, ['record' => $member->id])->callAction($action, [
             'operation_id' => (string) Str::uuid(), 'direction' => 'debit', 'amount' => '2.35', 'reason' => '人工扣款',
         ])->assertHasNoActionErrors();
         $this->assertSame(1500, $member->fresh()->balance_cents);

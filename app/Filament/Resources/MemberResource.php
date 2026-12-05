@@ -3,9 +3,18 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
+use App\Filament\Resources\MemberResource\Pages\ViewMember;
 use App\Models\Administrator;
 use App\Models\User;
 use App\Services\BusinessRule;
+use App\Services\MemberAdministration;
+use App\Services\ChainAddress;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\ViewAction;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Schema;
+use Filament\Schemas\Components\Section;
+use Filament\Tables\Filters\SelectFilter;
 use App\Services\Wallet;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -29,7 +38,7 @@ class MemberResource extends Resource
 
     protected static ?string $pluralModelLabel = '会员列表';
 
-    protected static string|\UnitEnum|null $navigationGroup = '会员与账务';
+    protected static string|\UnitEnum|null $navigationGroup = '会员管理';
 
     private const EDITABLE_FIELDS = ['name', 'phone', 'phone_country', 'email', 'telegram', 'whatsapp'];
 
@@ -40,16 +49,29 @@ class MemberResource extends Resource
         return $table->columns([
             TextColumn::make('id')->label('会员编号')->searchable(),
             TextColumn::make('name')->label('会员名')->searchable(),
-            TextColumn::make('phone')->label('手机号')->searchable(),
+            TextColumn::make('phone')->label('手机号')->searchable()->url(fn (User $record) => static::getUrl('view', ['record' => $record])),
+            TextColumn::make('registration_country')->label('注册国家')->placeholder('—'),
+            TextColumn::make('member_types')->label('会员类型')->badge()->state(fn (User $record) => self::types($record)),
+            TextColumn::make('disabled_at')->label('账号状态')->badge()->formatStateUsing(fn () => '禁用')->placeholder('正常'),
             TextColumn::make('telegram')->label('Telegram')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('whatsapp')->label('WhatsApp')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
-            TextColumn::make('inviter_id')->label('邀请人编号')->placeholder('—'),
-            TextColumn::make('balance_cents')->label('当前余额')->money('USD', divideBy: 100),
+            TextColumn::make('promotionChannel.name')->label('渠道')->placeholder('—'),
+            TextColumn::make('inviter.phone')->label('上级手机号')->placeholder('—')->url(fn (User $record) => $record->inviter_id ? static::getUrl('view', ['record' => $record->inviter_id]) : null),
+            TextColumn::make('invitees_count')->label('邀请人数')->counts('invitees'),
+            TextColumn::make('effective_invitees')->label('有效人数')->state(fn (User $record) => $record->invitees()->whereNotNull('first_rental_at')->count()),
+            TextColumn::make('balance_cents')->label('当前余额')->money('USD', divideBy: 100)->visible(fn () => Filament::auth()->user()?->allows('funds.view') ?? false),
             TextColumn::make('invite_code')->label('邀请码'),
             TextColumn::make('created_at')->label('注册时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
-        ])->defaultSort('id', 'desc')->recordActions([
+        ])->defaultSort('id', 'desc')->filters([
+            SelectFilter::make('channel')->label('渠道')->relationship('promotionChannel', 'name'),
+            SelectFilter::make('account_state')->label('账号状态')->options(['active' => '正常', 'disabled' => '禁用'])
+                ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
+                    'active' => $query->whereNull('disabled_at'), 'disabled' => $query->whereNotNull('disabled_at'), default => $query,
+                }),
+        ])->recordActions([
+            ViewAction::make()->label('查看详情'),
             Action::make('edit')->label('编辑')
-                ->authorize(fn () => Filament::auth()->user() instanceof Administrator)
+                ->authorize(fn () => Filament::auth()->user()?->allows('members.edit') ?? false)
                 ->modalHeading('编辑会员资料')
                 ->fillForm(fn (User $record): array => $record->only(self::EDITABLE_FIELDS))
                 ->schema([
@@ -64,8 +86,14 @@ class MemberResource extends Resource
                     TextInput::make('whatsapp')->label('WhatsApp')->regex(self::PHONE_PATTERN),
                 ])
                 ->action(fn (User $record, array $data) => self::saveDetails($record, $data)),
+        ]);
+    }
+
+    public static function memberActions(User $record): ActionGroup
+    {
+        return ActionGroup::make([
             Action::make('adjustBalance')->label('调整余额')->color('warning')
-                ->authorize(fn () => Filament::auth()->user() instanceof Administrator)
+                ->authorize(fn () => Filament::auth()->user()?->allows('funds.adjust') ?? false)
                 ->modalHeading('调整会员余额')
                 ->modalDescription(fn (User $record): string => "会员 #{$record->id} {$record->name}，当前余额 ".number_format($record->balance_cents / 100, 2).' USD')
                 ->modalSubmitActionLabel('确认调整')
@@ -77,7 +105,76 @@ class MemberResource extends Resource
                     Textarea::make('reason')->label('调整原因')->required()->maxLength(500)->rows(3),
                 ])
                 ->action(fn (User $record, array $data, Action $action, Wallet $wallet) => self::adjustBalance($record, $data, $action, $wallet)),
+            Action::make('resetLogin')->label('重置登录密码')->requiresConfirmation()
+                ->authorize(fn () => Filament::auth()->user()?->allows('members.status') ?? false)
+                ->action(function (User $record, MemberAdministration $service): void {
+                    $password = $service->resetLogin(Filament::auth()->user(), $record);
+                    Notification::make()->title('临时密码（30 分钟内有效）')->body($password)->persistent()->success()->send();
+                }),
+            Action::make('resetPayment')->label('重置支付密码')->requiresConfirmation()
+                ->authorize(fn () => Filament::auth()->user()?->allows('members.status') ?? false)
+                ->action(function (User $record, MemberAdministration $service): void {
+                    $service->resetPayment(Filament::auth()->user(), $record);
+                    Notification::make()->title('支付密码已重置')->success()->send();
+                }),
+            Action::make('payout')->label('编辑收款地址')
+                ->authorize(fn () => Filament::auth()->user()?->allows('members.payout_address') ?? false)
+                ->fillForm(fn (User $record) => $record->only('payout_address', 'payout_token', 'payout_network'))
+                ->schema([
+                    Select::make('payout_token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC'])->required(),
+                    Select::make('payout_network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20'])->required(),
+                    TextInput::make('payout_address')->label('地址')->required(),
+                ])->action(function (User $record, array $data): void {
+                    $address = ChainAddress::normalize($data['payout_network'], $data['payout_address']);
+                    if ($address === null) {
+                        throw ValidationException::withMessages(['mountedActions.0.data.payout_address' => '地址与网络不匹配。']);
+                    }
+                    $record->forceFill(array_replace($data, ['payout_address' => $address]))->save();
+                }),
+            Action::make('changeStatus')->label(fn (User $record) => $record->disabled_at ? '恢复账号' : '禁用账号')
+                ->authorize(fn () => Filament::auth()->user()?->allows('members.status') ?? false)
+                ->schema([Textarea::make('reason')->label('原因')->required()->maxLength(500)])
+                ->action(fn (User $record, array $data, MemberAdministration $service) => $service->changeStatus(Filament::auth()->user(), $record, ! $record->disabled_at, $data['reason'])),
+        ])->label('更多操作')->button()->record($record);
+
+    }
+
+    public static function infolist(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make('账号信息')->schema([
+                TextEntry::make('id')->label('会员 ID'), TextEntry::make('phone')->label('手机号'),
+                TextEntry::make('name')->label('会员名'), TextEntry::make('email')->label('邮箱'),
+                TextEntry::make('telegram')->label('Telegram'), TextEntry::make('whatsapp')->label('WhatsApp'),
+                TextEntry::make('registration_ip')->label('注册 IP'), TextEntry::make('registration_country')->label('注册国家'),
+                TextEntry::make('created_at')->label('注册时间')->dateTime(timezone: 'Asia/Singapore'),
+                TextEntry::make('last_login_at')->label('最后登录')->dateTime(timezone: 'Asia/Singapore'),
+            ])->columns(2),
+            Section::make('资金和收款信息')->visible(fn () => Filament::auth()->user()?->allows('funds.view') ?? false)->schema([
+                TextEntry::make('balance_cents')->label('可用余额')->money('USD', divideBy: 100),
+                TextEntry::make('payout_token')->label('币种'), TextEntry::make('payout_network')->label('网络'),
+                TextEntry::make('payout_address')->label('地址')->copyable(),
+            ]),
+            Section::make('来源与邀请')->schema([
+                TextEntry::make('promotionChannel.name')->label('来源渠道'),
+                TextEntry::make('inviter.phone')->label('上级手机号')->url(fn (User $record) => $record->inviter_id ? static::getUrl('view', ['record' => $record->inviter_id]) : null),
+                TextEntry::make('invitees_count')->label('邀请人数')->state(fn (User $record) => $record->invitees()->count()),
+                TextEntry::make('effective_invitees')->label('有效人数')->state(fn (User $record) => $record->invitees()->whereNotNull('first_rental_at')->count()),
+            ]),
         ]);
+    }
+
+    private static function types(User $member): array
+    {
+        $types = [];
+        if (DB::table('shop_orders')->where('user_id', $member->id)->exists()) {
+            $types[] = '购买会员';
+        }
+        if ($member->first_rental_at) {
+            $types[] = '出租会员';
+        }
+
+        return $types ?: ['普通会员'];
     }
 
     private static function saveDetails(User $record, array $data): void
@@ -103,7 +200,7 @@ class MemberResource extends Resource
     private static function adjustBalance(User $record, array $data, Action $action, Wallet $wallet): void
     {
         $administrator = Filament::auth()->user();
-        abort_unless($administrator instanceof Administrator, 403);
+        abort_unless($administrator instanceof Administrator && $administrator->allows('funds.adjust'), 403);
         [$whole, $fraction] = array_pad(explode('.', (string) $data['amount'], 2), 2, '');
         $cents = (int) $whole * 100 + (int) str_pad($fraction, 2, '0');
         $reference = "member-adjustment:{$administrator->id}:{$data['operation_id']}";
@@ -130,6 +227,6 @@ class MemberResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => ListMembers::route('/')];
+        return ['index' => ListMembers::route('/'), 'view' => ViewMember::route('/{record}')];
     }
 }

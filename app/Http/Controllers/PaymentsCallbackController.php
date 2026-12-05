@@ -64,10 +64,14 @@ class PaymentsCallbackController extends Controller
 
     private function payout(array $body): array
     {
+        $reference = Validator::make($body, ['reference' => ['required', 'regex:/\Awithdrawal:[1-9][0-9]{0,17}\z/']])->validate()['reference'];
+        $order = \App\Models\Withdrawal::query()->findOrFail((int) substr($reference, strlen('withdrawal:')));
         $data = Validator::make($body, [
             'reference' => ['required', 'regex:/\Awithdrawal:[1-9][0-9]{0,17}\z/'],
             'status' => ['required', 'in:completed,failed'],
-            'address' => ['required', ChainAddress::rule('BEP20')],
+            'address' => ['required', ChainAddress::rule($order->network)],
+            'network' => ['sometimes', 'in:'.$order->network],
+            'token' => ['sometimes', 'in:'.$order->token],
             'amount_cents' => ['required', 'integer', 'between:1,'.Payments::MAX_AMOUNT_CENTS],
             'failure_reason' => ['nullable', 'string', 'max:255'],
             'transaction_hash' => ['required_if:status,completed', 'nullable', ...$this->hashRules(false)],

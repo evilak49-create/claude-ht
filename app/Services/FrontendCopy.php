@@ -32,6 +32,14 @@ class FrontendCopy
 
     public function save(ContentSource $record, ?string $text, array $translations): ContentSource
     {
+        if ($this->isPack($record) && ! self::preservesPlaceholders($record->source_text, (string) $text)) {
+            throw ValidationException::withMessages(['source_text' => '请保留简体中文文案中的占位符。']);
+        }
+        foreach ($translations as $language => $value) {
+            if (filled($value) && ! self::preservesPlaceholders((string) $text, $value)) {
+                throw ValidationException::withMessages(['translations.'.$language => '译文必须保留简体中文中的占位符。']);
+            }
+        }
         return DB::transaction(function () use ($record, $text, $translations) {
             if ($this->isPack($record)) {
                 return $this->savePack($record, (string) $text, $translations);
@@ -49,19 +57,25 @@ class FrontendCopy
                     continue;
                 }
                 $key = ['content_key' => $saved->key, 'language_code' => $code];
-                if ($value === '') {
-                    DB::table('content_translations')->where($key)->delete();
-                    $this->catalog->queueTranslation($saved, $code);
-                } else {
-                    DB::table('content_translations')->upsert([$key + [
-                        'source_version' => $saved->version, 'status' => 'translated', 'translation' => $value,
-                        'created_at' => now(), 'updated_at' => now(),
-                    ]], ['content_key', 'language_code'], ['source_version', 'status', 'translation', 'updated_at']);
-                }
+                DB::table('content_translations')->upsert([$key + [
+                    'source_version' => $saved->version, 'status' => $value === '' ? 'source' : 'translated',
+                    'translation' => $value === '' ? null : $value, 'created_at' => now(), 'updated_at' => now(),
+                ]], ['content_key', 'language_code'], ['source_version', 'status', 'translation', 'updated_at']);
             }
 
             return $saved;
         }, 3);
+    }
+
+    public static function preservesPlaceholders(string $source, string $translation): bool
+    {
+        $pattern = '/\{\{?[a-zA-Z_][a-zA-Z_0-9]*\}\}?|%(?:\d+\$)?[sdif]/';
+        preg_match_all($pattern, $source, $sourceMatches);
+        preg_match_all($pattern, $translation, $translationMatches);
+        sort($sourceMatches[0]);
+        sort($translationMatches[0]);
+
+        return $sourceMatches[0] === $translationMatches[0];
     }
 
     public function syncPackIndex(ContentLanguage $language): void
@@ -87,21 +101,25 @@ class FrontendCopy
     private function savePack(ContentSource $record, string $text, array $translations): ContentSource
     {
         $key = substr($record->key, strlen(self::PACK_PREFIX));
-        $languages = ContentLanguage::query()->where('enabled', true)->orderBy('code')->lockForUpdate()->get();
+        $languages = ContentLanguage::query()->orderBy('code')->lockForUpdate()->get();
         $texts = [ContentCatalog::DEFAULT_LANGUAGE => $text] + $translations;
+        $sourceChanged = $record->source_text !== trim($text);
 
         foreach ($languages as $language) {
             if (! array_key_exists($language->code, $texts)) {
+                if ($sourceChanged) {
+                    $language->increment('pack_version');
+                }
                 continue;
             }
             $pack = $language->pack;
-            $value = trim($texts[$language->code]);
+            $value = trim($texts[$language->code] ?? '');
             if ($value === '') {
                 unset($pack[$key]);
             } else {
                 $pack[$key] = $value;
             }
-            if ($pack !== $language->pack) {
+            if ($pack !== $language->pack || ($sourceChanged && $language->code !== ContentCatalog::DEFAULT_LANGUAGE)) {
                 $language->update(['pack' => $pack, 'pack_version' => $language->pack_version + 1]);
             }
         }

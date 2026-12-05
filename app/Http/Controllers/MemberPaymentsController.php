@@ -108,16 +108,17 @@ class MemberPaymentsController extends Controller
 
     public function payoutAddress(Request $request): JsonResponse
     {
-        return response()->json(['data' => ['network' => 'BEP20', 'address' => $request->user()->payout_address]]);
+        return response()->json(['data' => ['network' => $request->user()->payout_network, 'token' => $request->user()->payout_token, 'address' => $request->user()->payout_address]]);
     }
 
     public function savePayoutAddress(Request $request): JsonResponse
     {
-        $input = $request->validate(['address' => ['required', ChainAddress::rule('BEP20')]]);
-        $address = ChainAddress::normalize('BEP20', $input['address']);
+        $network = $request->user()->payout_network;
+        $input = $request->validate(['address' => ['required', ChainAddress::rule($network)]]);
+        $address = ChainAddress::normalize($network, $input['address']);
         User::query()->whereKey($request->user()->id)->update(['payout_address' => $address]);
 
-        return response()->json(['data' => ['network' => 'BEP20', 'address' => $address]]);
+        return response()->json(['data' => ['network' => $network, 'token' => $request->user()->payout_token, 'address' => $address]]);
     }
 
     public function withdrawalSettings(Request $request): JsonResponse
@@ -136,7 +137,10 @@ class MemberPaymentsController extends Controller
     {
         $input = $request->validate([
             'amount_cents' => $this->amountRules(1),
-            'confirmed_address' => ['required', ChainAddress::rule('BEP20')],
+            'confirmed_address' => ['required', 'string', 'max:64'],
+            'token' => ['required', 'in:USDT,USDC'],
+            'network' => ['required', 'in:BEP20,TRC20'],
+            'payment_password' => ['required', 'digits:6'],
             'confirmed_fee_cents' => $this->amountRules(0),
         ]);
         $key = Validator::make(
@@ -149,6 +153,9 @@ class MemberPaymentsController extends Controller
             $input['confirmed_address'],
             (int) $input['confirmed_fee_cents'],
             $key,
+            (string) $input['payment_password'],
+            $input['token'],
+            $input['network'],
         );
         if (isset($result['quote'])) {
             return response()->json([
@@ -237,9 +244,10 @@ class MemberPaymentsController extends Controller
             'wallet_entry_id' => $withdrawal->wallet_entry_id,
             'refund_wallet_entry_id' => $withdrawal->refund_wallet_entry_id,
             'status' => $withdrawal->publicStatus(),
-            'token' => 'USDT',
-            'network' => 'BEP20',
+            'token' => $withdrawal->token,
+            'network' => $withdrawal->network,
             'address' => $withdrawal->address,
+            'failure_reason' => $withdrawal->failure_reason,
             'amount_cents' => $withdrawal->amount_cents,
             'fee_cents' => $withdrawal->fee_cents,
             'total_debit_cents' => $withdrawal->total_debit_cents,

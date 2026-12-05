@@ -12,7 +12,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\DB;
 
 #[Fillable(['name', 'email', 'phone', 'phone_country', 'telegram', 'whatsapp', 'password', 'invite_code', 'inviter_id'])]
-#[Hidden(['password', 'remember_token', 'payout_address', 'telegram', 'whatsapp'])]
+#[Hidden(['password', 'remember_token', 'payout_address', 'telegram', 'whatsapp', 'payment_password'])]
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
@@ -27,11 +27,30 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'disabled_at' => 'immutable_datetime',
+            'last_login_at' => 'immutable_datetime',
+            'temporary_password_expires_at' => 'immutable_datetime',
+            'payment_password' => 'hashed',
             'password' => 'hashed',
             'balance_cents' => 'integer',
             'first_rental_at' => 'immutable_datetime',
             'first_investment_at' => 'immutable_datetime',
         ];
+    }
+
+    public function inviter(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(self::class, 'inviter_id');
+    }
+
+    public function promotionChannel(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(PromotionChannel::class);
+    }
+
+    public function invitees(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(self::class, 'inviter_id');
     }
 
     public function issueApiToken(): string

@@ -20,13 +20,11 @@ class MemberProjectsController extends Controller
     public function rentalShowcase(Request $request): JsonResponse
     {
         $projects = RentalProject::query()
-            ->where('is_open', false)
             ->where('show_on_home', true)
             ->orderBy('sort_order')
             ->orderBy('id')
             ->get();
-        $names = $projects->mapWithKeys(fn (RentalProject $project) => ["rental_projects.{$project->id}.name" => $project->name]);
-        $texts = $this->content->texts($names->all(), $this->language($request));
+        $texts = $this->projectTexts($projects, $this->language($request));
 
         return response()->json(['data' => $projects->map(fn (RentalProject $project) => $this->projectSummary($project, $texts))]);
     }
@@ -113,6 +111,7 @@ class MemberProjectsController extends Controller
             $prefix = $project->getTable().'.'.$project->id;
             $fallbacks[$prefix.'.name'] = $project->name;
             if ($project instanceof RentalProject) {
+                $fallbacks[$prefix.'.description'] = $project->description ?? '';
                 foreach ($project->application_fields as $field) {
                     $fallbacks[$prefix.'.fields.'.$field['key']] = $field['label'];
                 }
@@ -127,6 +126,7 @@ class MemberProjectsController extends Controller
         return [
             'id' => $project->id,
             'name' => $texts[$project->getTable().'.'.$project->id.'.name'],
+            'description' => $texts[$project->getTable().'.'.$project->id.'.description'],
             'icon_url' => $project->icon_url,
             'is_open' => $project->is_open,
             ...$project->quote(),
@@ -156,7 +156,7 @@ class MemberProjectsController extends Controller
             'order_no' => $record->order_no,
             'project_id' => $record->rental_project_id,
             'name' => $this->recordName('rental_projects', $record->rental_project_id, $record->project_name, $language),
-            'icon_url' => $record->rentalProject?->icon_url,
+            'icon_url' => $record->icon_url,
             'status' => $record->status,
             'review_reason' => $record->review_reason,
             'cost_cents' => $record->cost_cents,

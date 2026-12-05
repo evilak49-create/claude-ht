@@ -5,6 +5,8 @@ namespace App\Filament\Resources\Payments;
 use App\Filament\Resources\Payments\Pages\ManageDeposits;
 use App\Models\Deposit;
 use App\Services\PaymentDispatch;
+use App\Services\PaymentGateway;
+use Filament\Notifications\Notification;
 use Filament\Actions\Action;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
@@ -15,9 +17,11 @@ class DepositResource extends Resource
 {
     protected static ?string $model = Deposit::class;
 
-    protected static string|\UnitEnum|null $navigationGroup = '资金';
+    protected static string|\UnitEnum|null $navigationGroup = '资金管理';
 
-    protected static ?string $modelLabel = '充值与资金归集';
+    protected static ?string $modelLabel = '收款';
+
+    protected static ?string $pluralModelLabel = '收款列表';
 
     private const STATUSES = ['confirming' => '充值确认中', 'credited' => '已入账', 'below_precision' => '金额低于 1 美分'];
 
@@ -28,6 +32,7 @@ class DepositResource extends Resource
         return $table->defaultSort('id', 'desc')->columns([
             TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
             TextColumn::make('user.name')->label('会员')->searchable(),
+            TextColumn::make('user.phone')->label('手机号')->searchable(),
             TextColumn::make('method.token')->label('代币'),
             TextColumn::make('network')->label('网络'),
             TextColumn::make('amount')->label('链上金额'),
@@ -41,12 +46,30 @@ class DepositResource extends Resource
             TextColumn::make('sweep_status')->label('归集状态')->badge()->formatStateUsing(fn (string $state) => self::SWEEP_STATUSES[$state]),
             TextColumn::make('sweep_destination')->label('归集地址')->limit(16)->copyable()->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('sweep_transaction_hash')->label('归集交易哈希')->limit(16)->copyable()->toggleable(isToggledHiddenByDefault: true),
-            TextColumn::make('credited_at')->label('入账时间')->dateTime(),
+            TextColumn::make('created_at')->label('创建时间')->dateTime(timezone: 'Asia/Singapore'),
+            TextColumn::make('credited_at')->label('入账时间')->dateTime(timezone: 'Asia/Singapore'),
         ])->filters([
             SelectFilter::make('status')->label('充值状态')->options(self::STATUSES),
             SelectFilter::make('sweep_status')->label('归集状态')->options(self::SWEEP_STATUSES),
+            SelectFilter::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20']),
+            SelectFilter::make('batch')->label('归集批次')->options(fn () => \Illuminate\Support\Facades\DB::table('sweep_batches')->orderByDesc('id')->limit(100)->pluck('id', 'id'))
+                ->query(fn ($query, array $data) => filled($data['value'] ?? null) ? $query->where('sweep_batch_id', $data['value']) : $query),
         ])->recordActions([
+            Action::make('verify')->label('重新核对链上转账')->requiresConfirmation()
+                ->authorize(fn () => auth('admin')->user()?->allows('funds.verify') ?? false)
+                ->visible(fn (Deposit $record) => $record->status === 'confirming')
+                ->action(function (Deposit $record, PaymentGateway $gateway): void {
+                    $gateway->checkDeposit('deposit-verify:'.$record->id.':'.intdiv(now()->timestamp, 60), [
+                        'token' => $record->method->token,
+                        'network' => $record->network,
+                        'contract' => $record->method->contract,
+                        'address' => $record->depositAddress->address,
+                        'transaction_hash' => $record->transaction_hash,
+                    ]);
+                    Notification::make()->title('已提交链上核对')->success()->send();
+                }),
             Action::make('retry_sweep')->label('重新归集')->requiresConfirmation()
+                ->authorize(fn () => auth('admin')->user()?->allows('funds.sweep') ?? false)
                 ->visible(fn (Deposit $record) => $record->sweep_status === 'failed')
                 ->action(fn (Deposit $record) => app(PaymentDispatch::class)->retrySweep($record->id)),
         ]);

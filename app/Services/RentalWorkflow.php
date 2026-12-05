@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
 use App\Models\User;
+use DateTimeInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -118,27 +119,61 @@ class RentalWorkflow
         return DB::transaction(function () use ($record): bool {
             User::query()->lockForUpdate()->findOrFail($record->user_id);
             $record = $record->newQuery()->lockForUpdate()->findOrFail($record->id);
-            if ($record->status !== 'active' || $record->next_payout_at === null || $record->next_payout_at->isFuture()) {
-                return false;
+
+            return $this->settleThrough($record, now());
+        }, 3);
+    }
+
+    public function cancel(int $id, int $administratorId, ?DateTimeInterface $cutoff = null): void
+    {
+        $cutoff ??= now();
+        $userId = RentalApplication::query()->findOrFail($id)->user_id;
+        DB::transaction(function () use ($id, $administratorId, $cutoff, $userId): void {
+            User::query()->lockForUpdate()->findOrFail($userId);
+            $record = RentalApplication::query()->lockForUpdate()->findOrFail($id);
+            if ($record->status === 'cancelled') {
+                return;
+            }
+            if (! in_array($record->status, ['active', 'pending'], true)) {
+                throw new BusinessRule('rental_cannot_cancel', '只有待审核或出租中的订单可以取消。');
             }
 
-            $amount = $record->daily_cents;
-            $day = $record->paid_days + 1;
-            $entry = $this->wallet->credit($record->user_id, $amount, 'rental', "$record->id:$day", [
-                'payout_day' => $day,
-                'scheduled_at' => $record->next_payout_at->toISOString(),
-            ]);
-            $this->promotions->accrueCommission($entry);
-            $completed = $day >= $record->days;
-            $record->update([
-                'paid_days' => $day,
-                'received_cents' => $record->received_cents + $amount,
-                'status' => $completed ? 'expired' : 'active',
-                'completed_at' => $completed ? now() : null,
-                'next_payout_at' => $completed ? null : $record->next_payout_at->addDay(),
-            ]);
+            while ($this->settleThrough($record, $cutoff)) {
+                // Each due day retains its own wallet entry and commission.
+            }
 
-            return true;
+            $record->update([
+                'status' => 'cancelled',
+                'cancelled_at' => $cutoff,
+                'cancelled_by' => $administratorId,
+                'completed_at' => $cutoff,
+                'next_payout_at' => null,
+            ]);
         }, 3);
+    }
+
+    private function settleThrough(RentalApplication $record, DateTimeInterface $cutoff): bool
+    {
+        if ($record->status !== 'active' || $record->next_payout_at === null || $record->next_payout_at->gt($cutoff)) {
+            return false;
+        }
+
+        $amount = $record->daily_cents;
+        $day = $record->paid_days + 1;
+        $entry = $this->wallet->credit($record->user_id, $amount, 'rental', "$record->id:$day", [
+            'payout_day' => $day,
+            'scheduled_at' => $record->next_payout_at->toISOString(),
+        ]);
+        $this->promotions->accrueCommission($entry);
+        $completed = $day >= $record->days;
+        $record->update([
+            'paid_days' => $day,
+            'received_cents' => $record->received_cents + $amount,
+            'status' => $completed ? 'expired' : 'active',
+            'completed_at' => $completed ? now() : null,
+            'next_payout_at' => $completed ? null : $record->next_payout_at->addDay(),
+        ]);
+
+        return true;
     }
 }

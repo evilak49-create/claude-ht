@@ -14,8 +14,8 @@ class ManageRentalProjects extends ManageRecords
     protected function getHeaderActions(): array
     {
         return [
-            CreateAction::make()->using(function (array $data): RentalProject {
-                $record = RentalProject::query()->create($data);
+            CreateAction::make()->authorize(fn (): bool => RentalProjectResource::canManage())->using(function (array $data): RentalProject {
+                $record = RentalProject::query()->create(RentalProjectResource::normalize($data));
                 RentalProjectResource::publish($record);
 
                 return $record;

@@ -20,6 +20,7 @@ class Withdrawal extends Model
             'total_debit_cents' => 'integer',
             'next_attempt_at' => 'datetime',
             'reviewed_at' => 'datetime',
+            'completed_at' => 'datetime',
         ];
     }
 
@@ -33,10 +34,15 @@ class Withdrawal extends Model
         return $this->belongsTo(Administrator::class, 'reviewed_by');
     }
 
+    public function payoutAccount(): BelongsTo
+    {
+        return $this->belongsTo(PayoutAccount::class);
+    }
+
     public function publicStatus(): string
     {
         return match ($this->status) {
-            'completed', 'failed' => $this->status,
+            'completed', 'failed', 'cancelled', 'rejected' => $this->status,
             default => 'processing',
         };
     }

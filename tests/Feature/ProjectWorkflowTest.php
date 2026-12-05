@@ -21,7 +21,7 @@ class ProjectWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_home_previews_only_featured_closed_projects_without_member_credentials(): void
+    public function test_home_visibility_is_independent_of_application_status_without_member_credentials(): void
     {
         $attributes = ['cost_cents' => 1000, 'daily_cents' => 100, 'days' => 5, 'application_fields' => [
             ['key' => 'account', 'label' => '账户', 'type' => 'text', 'required' => true],
@@ -30,17 +30,18 @@ class ProjectWorkflowTest extends TestCase
             'name' => '演示预览', 'is_open' => false, 'show_on_home' => true, 'sort_order' => 30,
             'icon_url' => '/storage/images/rental-projects/preview.webp',
         ]);
-        RentalProject::query()->create($attributes + ['name' => '未公开项目', 'is_open' => false]);
+        RentalProject::query()->create($attributes + ['name' => '未公开项目', 'is_open' => false, 'show_on_home' => false]);
         $open = RentalProject::query()->create($attributes + [
             'name' => '开放项目', 'is_open' => true, 'show_on_home' => true,
             'icon_url' => '/storage/images/rental-projects/open.webp',
         ]);
 
         $this->getJson('/api/v1/rentals/showcase')->assertOk()
-            ->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.id', $preview->id)
-            ->assertJsonPath('data.0.icon_url', $preview->icon_url)
-            ->assertJsonPath('data.0.is_open', false)
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $open->id)
+            ->assertJsonPath('data.1.id', $preview->id)
+            ->assertJsonPath('data.1.icon_url', $preview->icon_url)
+            ->assertJsonPath('data.1.is_open', false)
             ->assertJsonMissingPath('data.0.application_fields');
         $this->getJson('/api/v1/rentals/projects')->assertUnauthorized();
 
@@ -124,21 +125,22 @@ class ProjectWorkflowTest extends TestCase
         $this->postJson('/api/v1/rentals/applications', $payload)->assertCreated()->assertHeader('Idempotency-Replayed', 'true');
         $this->assertDatabaseCount('rental_applications', 1);
 
+        $originalIcon = $project->icon_url;
         $project->update(['daily_cents' => 777, 'days' => 3, 'icon_url' => '/storage/images/rental-projects/replacement.webp']);
-        $this->getJson("/api/v1/rentals/applications/{$id}")->assertOk()->assertJsonPath('data.icon_url', $project->icon_url);
+        $this->getJson("/api/v1/rentals/applications/{$id}")->assertOk()->assertJsonPath('data.icon_url', $originalIcon);
         $this->actingAs($staff, 'admin');
         Livewire::test(ListRentalApplications::class)
-            ->callAction(TestAction::make('approve')->table($id))
+            ->callAction([TestAction::make('details')->table($id), 'approve'])
             ->assertHasNoActionErrors();
         $application = RentalApplication::query()->findOrFail($id);
         $this->assertSame('2026-12-03T04:00:00.000000Z', $application->next_payout_at->toISOString());
         $this->getJson('/api/v1/rentals/applications?status=active&date_from=2026-12-02&date_to=2026-12-02')
             ->assertOk()->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.icon_url', $project->icon_url)
+            ->assertJsonPath('data.0.icon_url', $originalIcon)
             ->assertJsonPath('meta.status_counts.active', 1)->assertJsonPath('meta.active_daily_cents', 500)
             ->assertJsonPath('meta.received_cents', 0)->assertJsonPath('data.0.expires_at', '2026-12-04T04:00:00.000000Z');
         $project->update(['icon_url' => null]);
-        $this->getJson("/api/v1/rentals/applications/{$id}")->assertOk()->assertJsonPath('data.icon_url', null);
+        $this->getJson("/api/v1/rentals/applications/{$id}")->assertOk()->assertJsonPath('data.icon_url', $originalIcon);
         $this->artisan('rental:settle')->expectsOutput('0 payouts posted.')->assertSuccessful();
 
         $this->travelTo(now()->parse('2026-12-04T04:00:00Z'));

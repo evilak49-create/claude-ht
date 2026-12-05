@@ -4,14 +4,19 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\AgentContests\Pages\CreateAgentContest;
 use App\Filament\Resources\AgentContests\Pages\EditAgentContest;
+use App\Filament\Resources\GoldenEggRoundResource\Pages\ListGoldenEggRounds;
 use App\Filament\Resources\InvitationTiers\Pages\CreateInvitationTier;
+use App\Filament\Resources\InvitationTiers\Pages\CreatePurchaseInvitationTier;
 use App\Models\Administrator;
 use App\Models\AgentContest;
+use App\Models\GoldenEggRound;
 use App\Models\InvitationTier;
 use App\Models\PromotionSetting;
 use App\Models\User;
+use App\Services\AgentContests;
 use App\Services\Promotions;
 use App\Services\Wallet;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +62,32 @@ class PromotionsTest extends TestCase
         $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'last-smash'])
             ->assertOk()->assertJsonPath('data.credited_cents', 1000);
         $this->assertSame(1000, $inviter->refresh()->balance_cents);
+    }
+
+    public function test_egg_ranges_are_snapshotted_when_a_round_opens(): void
+    {
+        $inviter = $this->member('13800001234');
+        $this->withToken($inviter->issueApiToken());
+        $settings = PromotionSetting::current();
+        $settings->update([
+            'egg_target_cents' => 1000, 'egg_first_bps' => 8000, 'egg_first_max_bps' => 8000,
+            'egg_later_min_bps' => 10000, 'egg_later_max_bps' => 10000,
+        ]);
+        $this->getJson('/api/v1/activities/golden-egg')->assertOk();
+        $settings->update([
+            'egg_target_cents' => 2000, 'egg_first_bps' => 5000, 'egg_first_max_bps' => 5000,
+        ]);
+        $promotions = app(Promotions::class);
+        $promotions->registered($this->member('13800001235', $inviter));
+        $promotions->registered($this->member('13800001236', $inviter));
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'first-in-round'])
+            ->assertOk()->assertJsonPath('data.awarded_cents', 800)->assertJsonPath('data.round.chances', 1);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'second-in-round'])
+            ->assertOk()->assertJsonPath('data.awarded_cents', 200)->assertJsonPath('data.credited_cents', 1000)
+            ->assertJsonPath('data.round.target_cents', 2000);
+        $promotions->registered($this->member('13800001237', $inviter));
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'first-in-next-round'])
+            ->assertOk()->assertJsonPath('data.awarded_cents', 1000);
     }
 
     public function test_invite_tasks_have_independent_tiers_and_do_not_carry_over(): void
@@ -261,15 +292,14 @@ class PromotionsTest extends TestCase
             'password' => 'unused-password',
         ]);
         $this->actingAs($admin, 'admin');
-        foreach (['agent-contests', 'agent-contests/create', 'promotion-settings', 'invitation-tiers', 'invitation-tiers/create'] as $path) {
+        foreach (['agent-contests', 'agent-contests/create', 'promotion-settings', 'golden-egg-rounds', 'invitation-tiers', 'invitation-tiers/create', 'purchase-invitation-tiers', 'purchase-invitation-tiers/create'] as $path) {
             $this->get("/admin/{$path}")->assertOk();
         }
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         Livewire::test(CreateInvitationTier::class)->fillForm([
-            'kind' => 'rental',
             'target' => 3,
-            'reward_cents' => 1000,
+            'reward_cents' => 10,
         ])->call('create')->assertHasNoFormErrors();
         $this->assertDatabaseHas('invitation_tiers', [
             'kind' => 'rental',
@@ -277,23 +307,77 @@ class PromotionsTest extends TestCase
             'target' => 3,
             'reward_cents' => 1000,
         ]);
+        Livewire::test(CreatePurchaseInvitationTier::class)->fillForm([
+            'target' => 2,
+            'reward_cents' => 25,
+        ])->call('create')->assertHasNoFormErrors();
+        $this->assertDatabaseHas('invitation_tiers', ['kind' => 'purchase', 'position' => 1, 'target' => 2, 'reward_cents' => 2500]);
+        $this->get('/admin/purchase-invitation-tiers')->assertOk();
+
+        $inviter = $this->member('13800005555');
+        $friend = $this->member('13800005556', $inviter);
+        $promotions = app(Promotions::class);
+        $promotions->registered($friend);
+        $promotions->smash($inviter, 'admin-round-fixture');
+        $round = GoldenEggRound::query()->where('user_id', $inviter->id)->sole();
+        $this->get('/admin/golden-egg-rounds')->assertOk();
+        $inviteList = Livewire::test(ListGoldenEggRounds::class)->call('callTableColumnAction', 'invitees_count', (string) $round->id);
+        $this->assertSame('invitees', $inviteList->instance()->getMountedAction()?->getName());
+        $this->assertStringContainsString($friend->phone, $inviteList->instance()->getSchema('mountedActionSchema0')
+            ->getComponent('invited_members')->getState()[0]);
+        $smashList = Livewire::test(ListGoldenEggRounds::class)->mountAction(TestAction::make('smashes')->table($round));
+        $this->assertStringContainsString('USD 9.00', $smashList->instance()->getSchema('mountedActionSchema0')
+            ->getComponent('round_smashes')->getState()[0]);
         Livewire::test(CreateAgentContest::class)->fillForm([
-            'number' => '2026-W50',
+            'number' => '50',
             'starts_at' => now()->addDay()->format('Y-m-d H:i:s'),
             'ends_at' => now()->addDays(7)->format('Y-m-d H:i:s'),
-            'next_starts_at' => now()->addDays(8)->format('Y-m-d H:i:s'),
-            'prize_cents' => 100000,
-            'first_filler_phone' => '136****0001',
-            'second_filler_phone' => '136****0002',
-            'third_filler_phone' => '136****0003',
+            'prize_cents' => 1000,
         ])->call('create')->assertHasNoFormErrors();
-        $contest = AgentContest::query()->where('number', '2026-W50')->firstOrFail();
+        $contest = AgentContest::query()->where('number', '50')->firstOrFail();
         $this->assertSame(100000, $contest->prize_cents);
         $this->get("/admin/agent-contests/{$contest->id}")->assertOk();
         Livewire::test(EditAgentContest::class, ['record' => $contest->id])->fillForm([
-            'prize_cents' => 200000,
+            'prize_cents' => 2000,
         ])->call('save')->assertHasNoFormErrors();
         $this->assertSame(200000, $contest->refresh()->prize_cents);
+    }
+
+    public function test_sequential_contest_claim_window_and_virtual_rank_are_derived_from_saved_configuration(): void
+    {
+        $this->travelTo(now()->startOfDay());
+        $service = app(AgentContests::class);
+        $configuration = [
+            'number' => '1', 'starts_at' => now()->addHour()->toDateTimeString(), 'ends_at' => now()->addHours(4)->toDateTimeString(),
+            'prize_cents' => 101, 'first_prize_bps' => 6000, 'second_prize_bps' => 3000, 'third_prize_bps' => 1000,
+        ];
+        $contest = $service->saveConfiguration($configuration);
+        $entry = $service->saveVirtualEntry($contest, [
+            'phone' => '138****0000', 'initial_count' => 5, 'increment_base' => 2, 'enabled' => true,
+        ]);
+        $member = $this->member('13800001230');
+        $this->withToken($member->issueApiToken());
+        $this->travelTo($contest->starts_at->addHours(2));
+        $this->artisan('promotions:settle-contests')->assertSuccessful();
+        $entry->refresh();
+        $this->assertContains($entry->current_count, [5, 7, 9, 11]);
+        $this->assertEquals($contest->starts_at->addHours(2), $entry->last_updated_at);
+        $this->getJson("/api/v1/activities/agent-contest/{$contest->id}")->assertOk()
+            ->assertJsonPath('data.rankings.0.phone', '138****0000')->assertJsonPath('data.rankings.0.prize_cents', 61);
+        $this->travelTo($contest->ends_at);
+        $this->assertTrue($service->settle($contest->id));
+        $this->getJson("/api/v1/activities/agent-contest/{$contest->id}")->assertOk()
+            ->assertJsonPath('data.status', 'settled')->assertJsonPath('data.contest.next_starts_at', null);
+        $this->postJson("/api/v1/activities/agent-contest/{$contest->id}/claim")->assertUnprocessable();
+
+        $next = $service->saveConfiguration([
+            ...$configuration, 'number' => '2', 'starts_at' => now()->addHour()->toDateTimeString(),
+            'ends_at' => now()->addHours(2)->toDateTimeString(),
+        ]);
+        $this->getJson("/api/v1/activities/agent-contest/{$contest->id}")->assertOk()
+            ->assertJsonPath('data.contest.next_starts_at', $next->starts_at->toISOString());
+        $this->travelTo($next->starts_at);
+        $this->getJson("/api/v1/activities/agent-contest/{$contest->id}")->assertOk()->assertJsonPath('data.status', 'closed');
     }
 
     private function member(string $phone, ?User $inviter = null): User

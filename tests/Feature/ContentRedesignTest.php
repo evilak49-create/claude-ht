@@ -1,0 +1,106 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\AnnouncementResource\Pages\ManageAnnouncements;
+use App\Filament\Resources\LanguageEntryResource\Pages\ListLanguageEntries;
+use App\Filament\Resources\SupportConversationResource\Pages\ListSupportConversations;
+use App\Models\Announcement;
+use App\Models\Administrator;
+use App\Models\ContentSource;
+use App\Models\User;
+use App\Services\FrontendCopy;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class ContentRedesignTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_announcement_dismissal_follows_the_account_across_tokens(): void
+    {
+        $older = Announcement::create(['title' => '公告一', 'body' => '正文一', 'published_at' => now()->subDay()]);
+        $newer = Announcement::create(['title' => '公告二', 'body' => '正文二', 'published_at' => now()]);
+        Announcement::create(['title' => '隐藏公告', 'body' => '正文三']);
+        $member = User::factory()->create();
+
+        $this->getJson('/api/v1/announcements')->assertOk()->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.id', $newer->id);
+        $this->withToken($member->issueApiToken())->postJson("/api/v1/announcements/{$newer->id}/dismiss")->assertOk();
+        $this->withToken($member->issueApiToken())->getJson('/api/v1/member/announcements')->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $older->id);
+    }
+
+    public function test_deleted_interface_translation_displays_chinese_and_preserves_placeholders(): void
+    {
+        $copy = app(FrontendCopy::class);
+        $record = ContentSource::findOrFail('pack.engagement.countReadyToClaim');
+        $copy->save($record, '{count} 笔可领取', ['en' => '{count} ready']);
+        $this->getJson('/api/v1/languages/en/pack')
+            ->assertJson(['data' => ['messages' => ['engagement.countReadyToClaim' => '{count} ready']]]);
+        try {
+            $copy->save($record, '{count} 笔可领取', ['en' => 'Ready']);
+            $this->fail('Translations must keep the count placeholder.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('translations.en', $exception->errors());
+        }
+        $copy->save($record, '{count} 笔可领取', ['en' => '']);
+        $this->getJson('/api/v1/languages/en/pack')
+            ->assertJson(['data' => ['messages' => ['engagement.countReadyToClaim' => '{count} 笔可领取']]]);
+    }
+
+    public function test_guest_support_records_anonymous_handoff_and_link_click(): void
+    {
+        config(['content-ai.endpoint' => null, 'content-ai.model' => null]);
+        app(\App\Services\ContentCatalog::class)->publish('support.handoff_url', 'https://example.test/help');
+        $session = (string) Str::uuid();
+        $result = $this->postJson('/api/v1/support/guest', ['session_id' => $session, 'message' => '我要转人工'])
+            ->assertOk()->assertJsonPath('data.handoff_url', 'https://example.test/help');
+        $exchangeId = $result->json('data.exchange_id');
+        $this->assertDatabaseHas('support_conversations', ['guest_id' => $session, 'user_id' => null]);
+        $this->assertDatabaseHas('support_exchanges', ['id' => $exchangeId, 'state' => 'handoff', 'handoff_reason' => 'requested']);
+        $this->postJson("/api/v1/support/guest/handoff/{$exchangeId}", ['session_id' => (string) Str::uuid()])->assertNotFound();
+        $this->postJson("/api/v1/support/guest/handoff/{$exchangeId}", ['session_id' => $session])->assertOk();
+        $this->assertNotNull(\App\Models\SupportExchange::findOrFail($exchangeId)->handoff_clicked_at);
+    }
+
+    public function test_administrator_can_open_the_content_and_support_lists_and_settings(): void
+    {
+        $this->actingAs(Administrator::create([
+            'name' => 'Editor', 'email' => 'editor@example.test', 'password' => 'content-test-password',
+        ]), 'admin');
+        Announcement::create(['title' => '首页公告', 'body' => '正文', 'published_at' => now()]);
+        $conversation = \App\Models\SupportConversation::create(['guest_id' => (string) Str::uuid()]);
+        $conversation->exchanges()->create([
+            'question' => '如何提交？', 'request_id' => (string) Str::uuid(), 'state' => 'handoff',
+            'language' => 'zh-CN', 'answer' => '人工客服', 'answered_at' => now(), 'handoff_reason' => 'requested',
+        ]);
+
+        $this->get('/admin/announcements')->assertOk()->assertSee('首页公告');
+        $this->get('/admin/language-entries?tableFilters[language][value]=en')->assertOk()->assertSee('简体中文');
+        $this->get('/admin/support-conversations')->assertOk()->assertSee('如何提交？');
+        $this->get('/admin/support-settings')->assertOk()->assertSee('外部人工客服链接');
+
+        Livewire::test(ManageAnnouncements::class)
+            ->callAction('create', ['title' => '即时发布', 'body' => '正文'])
+            ->assertHasNoActionErrors();
+        $this->assertNotNull(Announcement::where('title', '即时发布')->firstOrFail()->published_at);
+
+        Livewire::test(ListLanguageEntries::class)
+            ->callAction(TestAction::make('edit')->table(ContentSource::findOrFail('pack.home')), [
+                'source_text' => '首页', 'translation' => 'Start',
+            ])->assertHasNoActionErrors();
+        $this->getJson('/api/v1/languages/en/pack')->assertJsonPath('data.messages.home', 'Start');
+
+        $details = Livewire::test(ListSupportConversations::class)
+            ->filterTable('state', 'handoff')
+            ->searchTable('如何提交')
+            ->assertCanSeeTableRecords([$conversation])
+            ->mountAction(TestAction::make('details')->table($conversation));
+        $this->assertStringContainsString('系统 · 转人工', $details->instance()->getMountedAction()->getModalContent()->render());
+    }
+}

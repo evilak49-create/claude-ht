@@ -5,12 +5,13 @@ namespace App\Models;
 use App\Models\Concerns\HasOrderNumber;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class RentalApplication extends Model
 {
     use HasOrderNumber;
 
-    public const STATUSES = ['pending' => '待审核', 'active' => '出租中', 'expired' => '已到期', 'rejected' => '审核未通过'];
+    public const STATUSES = ['pending' => '待审核', 'active' => '出租中', 'expired' => '已到期', 'rejected' => '审核未通过', 'cancelled' => '已取消'];
 
     protected $guarded = [];
 
@@ -26,6 +27,7 @@ class RentalApplication extends Model
             'expires_at' => 'immutable_datetime',
             'next_payout_at' => 'immutable_datetime',
             'completed_at' => 'immutable_datetime',
+            'cancelled_at' => 'immutable_datetime',
         ];
     }
 
@@ -37,5 +39,10 @@ class RentalApplication extends Model
     public function rentalProject(): BelongsTo
     {
         return $this->belongsTo(RentalProject::class);
+    }
+
+    public function shopItem(): HasOne
+    {
+        return $this->hasOne(ShopItem::class);
     }
 }

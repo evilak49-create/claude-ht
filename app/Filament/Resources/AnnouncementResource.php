@@ -1,0 +1,77 @@
+<?php
+
+namespace App\Filament\Resources;
+
+use App\Filament\Resources\AnnouncementResource\Pages\ManageAnnouncements;
+use App\Models\Administrator;
+use App\Models\Announcement;
+use Filament\Actions\Action;
+use Filament\Actions\EditAction;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\TernaryFilter;
+use Filament\Tables\Table;
+use Illuminate\Support\HtmlString;
+use UnitEnum;
+
+class AnnouncementResource extends Resource
+{
+    protected static ?string $model = Announcement::class;
+
+    protected static string|UnitEnum|null $navigationGroup = '内容管理';
+
+    protected static ?string $modelLabel = '公告';
+
+    protected static ?string $pluralModelLabel = '公告管理';
+
+    public static function canAccess(): bool
+    {
+        $user = Filament::auth()->user();
+
+        return $user instanceof Administrator && $user->allows('content.manage');
+    }
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('title')->label('标题')->required()->maxLength(255)->columnSpanFull(),
+            Textarea::make('body')->label('正文')->required()->maxLength(12000)->rows(8)->columnSpanFull(),
+        ]);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table->columns([
+            TextColumn::make('id')->label('ID')->sortable(),
+            TextColumn::make('title')->label('标题')->searchable()->wrap(),
+            TextColumn::make('status')->label('状态')->badge()
+                ->state(fn (Announcement $record): string => $record->published_at ? '已发布' : '已下架'),
+            TextColumn::make('created_at')->label('创建时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
+            TextColumn::make('published_at')->label('发布时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
+            TextColumn::make('updated_at')->label('更新时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
+        ])->defaultSort(fn ($query) => $query->latest('published_at')->latest('id'))
+            ->filters([TernaryFilter::make('published_at')->label('发布状态')->nullable()
+                ->trueLabel('已发布')->falseLabel('已下架')])
+            ->recordActions([
+                Action::make('preview')->label('预览')->modal()->modalHeading(fn (Announcement $record): string => $record->title)
+                    ->modalContent(fn (Announcement $record) => new HtmlString('<p>'.nl2br(e($record->body)).'</p>'))
+                    ->modalSubmitAction(false)->modalCancelActionLabel('关闭'),
+                EditAction::make(),
+                Action::make('unpublish')->label('下架')->color('danger')->requiresConfirmation()
+                    ->visible(fn (Announcement $record): bool => $record->published_at !== null)
+                    ->action(fn (Announcement $record) => $record->update(['published_at' => null])),
+                Action::make('publish')->label('发布')->requiresConfirmation()
+                    ->visible(fn (Announcement $record): bool => $record->published_at === null)
+                    ->action(fn (Announcement $record) => $record->update(['published_at' => now()])),
+            ]);
+    }
+
+    public static function getPages(): array
+    {
+        return ['index' => ManageAnnouncements::route('/')];
+    }
+}

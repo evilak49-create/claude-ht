@@ -3,6 +3,9 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
+use Symfony\Component\HtmlSanitizer\HtmlSanitizer;
+use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
 
 class HelpArticle extends Model
 {
@@ -14,6 +17,11 @@ class HelpArticle extends Model
         self::REGISTRATION_TUTORIAL => '注册教程',
         self::HELP_CENTER => '帮助中心',
         'rental_terms' => '租赁条款',
+        'home_tagline' => '首页顶部文案',
+        'agent_contest_rules' => '代理争霸规则',
+        'golden_egg_rules' => '砸金蛋规则',
+        'team_info' => '团队说明',
+        'about' => '关于我们',
         'other' => '其他',
     ];
 
@@ -24,6 +32,26 @@ class HelpArticle extends Model
     protected function casts(): array
     {
         return ['published' => 'boolean'];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (HelpArticle $article): void {
+            $article->slug ??= 'article-'.strtolower((string) Str::ulid());
+        });
+    }
+
+    public static function bodyHtml(string $body): string
+    {
+        if (! preg_match('/^\s*<[a-z][a-z0-9]*(?:\s|>)/i', $body)) {
+            return '<p>'.nl2br(e($body)).'</p>';
+        }
+
+        $sanitizer = new HtmlSanitizer((new HtmlSanitizerConfig)->allowSafeElements()
+            ->allowRelativeLinks()->allowRelativeMedias()
+            ->allowAttribute('width', 'img')->allowAttribute('height', 'img'));
+
+        return $sanitizer->sanitize($body);
     }
 
     public function contentKey(string $attribute): string

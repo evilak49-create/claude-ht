@@ -106,44 +106,40 @@ class ContentSupportTest extends TestCase
             'answer' => 'Use BEP20 for the payout address.', 'article_slugs' => ['bep20'],
         ])]]]])]);
         $this->postJson('/api/v1/support/guest', ['message' => 'Which payout network?', 'language' => 'en'])
-            ->assertOk()->assertExactJson(['data' => ['reply' => 'Use BEP20 for the payout address.']]);
+            ->assertOk()->assertJsonPath('data.reply', 'Use BEP20 for the payout address.');
         Http::assertSent(fn ($request) => json_decode($request['messages'][1]['content'], true)['history'] === []);
-        $this->assertDatabaseCount('support_conversations', 0);
-        $this->assertDatabaseCount('support_exchanges', 0);
+        $this->assertDatabaseHas('support_conversations', ['user_id' => null]);
+        $this->assertDatabaseCount('support_exchanges', 1);
     }
 
-    public function test_support_can_use_published_articles_without_an_ai_provider(): void
+    public function test_support_offers_human_handoff_without_an_ai_provider(): void
     {
         config(['content-ai.endpoint' => null, 'content-ai.model' => null]);
         Http::fake();
-        $article = $this->getJson('/api/v1/help/articles/bep20?language=en')->assertOk()->json('data.body.text');
+        app(ContentCatalog::class)->publish('support.handoff_url', 'https://example.test/manual');
         $this->postJson('/api/v1/support/guest', ['message' => 'Where is the payout address?', 'language' => 'en'])
-            ->assertOk()->assertJsonPath('data.reply', $article);
-        $this->postJson('/api/v1/support/guest', ['message' => 'How do I bake bread?', 'language' => 'en'])
-            ->assertOk()->assertJsonPath('data.reply', 'The help center does not currently cover this question.');
+            ->assertOk()->assertJsonPath('data.state', 'handoff')->assertJsonPath('data.handoff_url', 'https://example.test/manual');
 
         $member = User::factory()->create();
         $this->withToken($member->issueApiToken())->postJson('/api/v1/support/messages', [
             'message' => 'BEP20', 'language' => 'en', 'request_id' => 'ee857463-2e0a-4c6f-b61c-762dde93f301',
-        ])->assertCreated()->assertJsonPath('data.reply.message', $article);
+        ])->assertCreated()->assertJsonPath('data.reply.message', 'A human support agent can help with this question.')
+            ->assertJsonPath('data.reply.role', 'system');
         Http::assertNothingSent();
     }
 
-    public function test_a_failed_support_request_can_be_retried_without_duplicate_messages(): void
+    public function test_a_failed_support_request_returns_handoff_without_duplicate_messages(): void
     {
         config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
-        Http::fake(['example.test/*' => Http::sequence()->pushStatus(500)->push([
-            'choices' => [['message' => ['content' => '{"answer":"Unsupported article","article_slugs":["private"]}']]],
-        ])]);
+        Http::fake(['example.test/*' => Http::response([], 500)]);
         $member = User::factory()->create();
         $this->withToken($member->issueApiToken());
         $payload = ['request_id' => '93fabc9f-063e-44c3-a41c-6d6ec626be09', 'message' => 'Unrelated question', 'language' => 'en'];
-        $this->postJson('/api/v1/support/messages', $payload)->assertServiceUnavailable()
+        $this->postJson('/api/v1/support/messages', $payload)->assertCreated()
             ->assertJsonPath('data.state', 'failed');
         $this->postJson('/api/v1/support/messages', $payload)->assertOk()
-            ->assertJsonPath('data.reply.message', 'The help center does not currently cover this question.');
-        $this->postJson('/api/v1/support/messages', $payload)->assertOk();
-        Http::assertSentCount(2);
+            ->assertJsonPath('data.reply.message', 'A human support agent can help with this question.');
+        Http::assertSentCount(1);
         $this->getJson('/api/v1/support/conversation')->assertJsonCount(2, 'data.messages');
     }
 
@@ -163,17 +159,19 @@ class ContentSupportTest extends TestCase
         $this->getJson('/api/v1/content')->assertJsonPath('data.home.tagline.text', '后台首页文案');
 
         Livewire::test(ManageHelpArticles::class)
-            ->callAction('create', ['slug' => 'new-help', 'sort_order' => 1, 'title' => '新文章', 'body' => '新正文', 'published' => true])
+            ->callAction('create', ['sort_order' => 1, 'title' => '新文章', 'body' => '新正文'])
             ->assertHasNoActionErrors();
+        $article = HelpArticle::where('title', '新文章')->firstOrFail();
+        $this->assertStringStartsWith('article-', $article->slug);
         $this->getJson('/api/v1/help/articles?language=en')->assertJsonPath('data.0.title.text', '新文章');
 
         $payout = ContentSource::findOrFail('help.payout_slug');
         Livewire::test(ManageSiteContent::class)
-            ->callAction(TestAction::make('edit')->table($payout), ['source_text' => 'new-help'])
+            ->callAction(TestAction::make('edit')->table($payout), ['source_text' => $article->slug])
             ->assertHasNoActionErrors();
-        $this->getJson('/api/v1/help/payout-address')->assertOk()->assertJsonPath('data.slug', 'new-help');
+        $this->getJson('/api/v1/help/payout-address')->assertOk()->assertJsonPath('data.slug', $article->slug);
         Livewire::test(ManageHelpArticles::class)
-            ->callAction(TestAction::make('edit')->table(HelpArticle::where('slug', 'new-help')->firstOrFail()), ['published' => false])
+            ->callAction(TestAction::make('edit')->table($article), ['published' => false])
             ->assertHasActionErrors(['published']);
 
         $english = ContentLanguage::findOrFail('en');
@@ -194,15 +192,12 @@ class ContentSupportTest extends TestCase
         $this->actingAs($administrator, 'admin');
         $terms = $this->getJson('/api/v1/content')->json('data.rental.terms');
 
-        foreach ([
-            'account-registration' => HelpArticle::REGISTRATION_TUTORIAL,
-            'rental-policy-explainer' => 'rental_terms',
-        ] as $slug => $type) {
+        foreach ([HelpArticle::REGISTRATION_TUTORIAL, 'rental_terms'] as $type) {
             Livewire::test(ManageHelpArticles::class)
                 ->callAction('create', [
-                    'slug' => $slug, 'type' => $type, 'title' => '新文章', 'body' => '正文', 'published' => true,
+                    'type' => $type, 'title' => '新文章', 'body' => '正文',
                 ])->assertHasNoActionErrors();
-            $this->assertDatabaseHas('help_articles', ['slug' => $slug, 'type' => $type]);
+            $slug = HelpArticle::where('type', $type)->latest('id')->firstOrFail()->slug;
             $this->getJson("/api/v1/help/articles/{$slug}")->assertOk()->assertJsonPath('data.type', $type);
             $this->getJson('/api/v1/help/articles')->assertJsonMissing(['slug' => $slug]);
         }

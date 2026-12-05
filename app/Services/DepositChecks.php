@@ -12,6 +12,11 @@ class DepositChecks
 {
     public function __construct(private Payments $payments) {}
 
+    public static function timeout(): int
+    {
+        return max(15, min(3600, (int) (\App\Models\SystemConfiguration::read('deposit_check')['timeout_seconds'] ?? 180)));
+    }
+
     public function start(int $member, string $token, string $network): array
     {
         $method = $this->payments->enabledMethods()->where(['token' => $token, 'network' => $network])->firstOrFail();
@@ -25,13 +30,13 @@ class DepositChecks
             }
 
             $cursor = Deposit::query()->where(['deposit_address_id' => $address->id, 'deposit_method_id' => $method->id])
-                ->when(! $check, fn ($query) => $query->where('credited_at', '<', now()->subMinutes(3)))
+                ->when(! $check, fn ($query) => $query->where('credited_at', '<', now()->subSeconds(self::timeout())))
                 ->max('wallet_entry_id') ?? 0;
             $check = DepositCheck::query()->create([
                 'deposit_address_id' => $address->id,
                 'deposit_method_id' => $method->id,
                 'credit_cursor' => $cursor,
-                'expires_at' => now()->addMinutes(3),
+                'expires_at' => now()->addSeconds(self::timeout()),
             ]);
             CheckDepositChain::dispatch($check->id, $check->expires_at->timestamp)->beforeCommit();
 
@@ -64,7 +69,7 @@ class DepositChecks
             ->oldest('wallet_entry_id')->first();
         $state = $credit ? 'credited' : 'checking';
         if (! $credit && now()->gte($check->expires_at)) {
-            $seen = $deposits->where('status', 'confirming')->where('created_at', '>=', $check->created_at->copy()->subMinutes(3))->exists();
+            $seen = $deposits->where('status', 'confirming')->where('created_at', '>=', $check->created_at->copy()->subSeconds((int) $check->created_at->diffInSeconds($check->expires_at)))->exists();
             $state = $seen ? 'chain_pending' : 'timed_out';
         }
 

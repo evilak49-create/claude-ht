@@ -1,0 +1,88 @@
+<?php
+
+namespace App\Filament\Resources\Payments;
+
+use App\Filament\Resources\Payments\Pages\ManagePayoutAccounts;
+use App\Models\PayoutAccount;
+use App\Models\Withdrawal;
+use App\Services\ChainAddress;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+class PayoutAccountResource extends Resource
+{
+    protected static ?string $model = PayoutAccount::class;
+    protected static string|\UnitEnum|null $navigationGroup = '资金管理';
+    protected static ?string $pluralModelLabel = '付款地址';
+
+    public static function canAccess(): bool
+    {
+        return auth('admin')->user()?->allows('funds.configure') ?? false;
+    }
+
+    public static function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            Select::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC'])->required()->disabledOn('edit'),
+            Select::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20'])->required()->disabledOn('edit'),
+            TextInput::make('address')->label('付款地址')->required()->maxLength(64)->disabledOn('edit'),
+            TextInput::make('signing_account')->label('签名账户标识')->password()->required(fn (?PayoutAccount $record) => ! $record)
+                ->formatStateUsing(fn () => null)->dehydrated(fn ($state) => filled($state))->maxLength(128),
+            Toggle::make('enabled')->label('启用'),
+            Toggle::make('is_default')->label('设为默认'),
+        ]);
+    }
+
+    public static function save(array $data, ?PayoutAccount $record = null): PayoutAccount
+    {
+        abort_unless(static::canAccess(), 403);
+        return DB::transaction(function () use ($data, $record): PayoutAccount {
+            $account = $record ? PayoutAccount::query()->lockForUpdate()->findOrFail($record->id) : new PayoutAccount;
+            $account->fill($data);
+            $address = ChainAddress::normalize($account->network, $account->address);
+            if (! $address) {
+                throw ValidationException::withMessages(['mountedActions.0.data.address' => '地址与网络不匹配。']);
+            }
+            $account->address = $address;
+            $account->is_default = $account->enabled && $account->is_default;
+            if ($account->is_default) {
+                PayoutAccount::query()->where('network', $account->network)->where('token', $account->token)
+                    ->when($account->exists, fn ($query) => $query->whereKeyNot($account->id))->update(['is_default' => false]);
+            }
+            $account->save();
+            return $account;
+        }, 3);
+    }
+
+    public static function table(Table $table): Table
+    {
+        return $table->columns([
+            TextColumn::make('id')->label('ID'),
+            TextColumn::make('token')->label('币种'),
+            TextColumn::make('network')->label('网络'),
+            TextColumn::make('address')->label('地址')->searchable()->copyable(),
+            TextColumn::make('available_cents')->label('已核对可用余额')->placeholder('未同步')->formatStateUsing(fn ($state) => number_format($state / 100, 2)),
+            TextColumn::make('sent')->label('累计成功出款')->state(fn (PayoutAccount $record) => Withdrawal::query()->where('payout_account_id', $record->id)->where('status', 'completed')->sum('amount_cents') / 100),
+            IconColumn::make('is_default')->label('默认')->boolean(),
+            IconColumn::make('enabled')->label('启用')->boolean(),
+        ])->filters([
+            SelectFilter::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC']),
+            SelectFilter::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20']),
+        ])->recordActions([EditAction::make()->using(fn (PayoutAccount $record, array $data) => static::save($data, $record))]);
+    }
+
+    public static function getPages(): array
+    {
+        return ['index' => ManagePayoutAccounts::route('/')];
+    }
+}

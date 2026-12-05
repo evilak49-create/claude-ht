@@ -21,8 +21,12 @@ class AuthenticateMember
             })->first()
             : null;
 
-        if (! $member) {
+        if (! $member || $member->disabled_at || $member->temporary_password_expires_at?->isPast()) {
             return response()->json(['code' => 'unauthenticated', 'message' => '请先登录。'], 401);
+        }
+
+        if ($member->temporary_password_expires_at && ! ($request->is('api/v1/me/password') || $request->is('api/v1/me') || $request->is('api/v1/auth/logout'))) {
+            return response()->json(['code' => 'password_reset_required', 'message' => '请先设置新的登录密码。'], 403);
         }
 
         $request->setUserResolver(fn () => $member);

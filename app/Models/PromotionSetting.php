@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 class PromotionSetting extends Model
 {
     protected $fillable = [
-        'egg_target_cents', 'egg_first_bps', 'level_one_bps', 'level_two_bps', 'level_three_bps',
+        'egg_target_cents', 'egg_first_bps', 'egg_first_max_bps', 'egg_later_min_bps', 'egg_later_max_bps',
+        'level_one_bps', 'level_two_bps', 'level_three_bps',
     ];
 
     public static function current(): self

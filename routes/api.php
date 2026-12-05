@@ -7,6 +7,7 @@ use App\Http\Controllers\MemberWalletController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
+    Route::post('promotion/visit', \App\Http\Controllers\PromotionVisitController::class)->middleware('throttle:30,1');
     Route::post('auth/register', [MemberAccountController::class, 'register'])->middleware('throttle:auth-register');
     Route::get('auth/register/captcha', [MemberAccountController::class, 'registrationCaptcha'])->middleware('throttle:auth-captcha');
     Route::get('auth/region', [MemberAccountController::class, 'registrationRegion'])->middleware('throttle:auth-region');
@@ -23,6 +24,7 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('me/avatar', [MemberAccountController::class, 'resetAvatar']);
         });
         Route::put('me/password', [MemberAccountController::class, 'password'])->middleware('throttle:8,1');
+        Route::put('me/payment-password', [MemberAccountController::class, 'paymentPassword'])->middleware('throttle:8,1');
         Route::post('auth/logout', [MemberAccountController::class, 'logout']);
         Route::get('home', [MemberWalletController::class, 'home']);
         Route::get('wallet/entries', [MemberWalletController::class, 'index']);

@@ -85,12 +85,12 @@ class SiteContentResource extends Resource
             $source = in_array($key, ['home.tagline', 'support.name'], true)
                 ? TextInput::make('source_text')->helperText($key === 'home.tagline' ? '留空时显示「按月签约，按天结算租金」。' : null)
                 : Textarea::make('source_text')->rows(3);
-            $source->label($label)->required($key !== 'home.tagline')->maxLength($limit)->columnSpanFull();
+            $source->label($label)->required($key !== 'home.tagline')->maxLength($limit);
 
             $translations = app(ContentCatalog::class)->languages()
                 ->reject(fn (ContentLanguage $language) => $language->code === ContentCatalog::DEFAULT_LANGUAGE)
                 ->map(fn (ContentLanguage $language) => Textarea::make('translations.'.$language->code)
-                    ->label($language->label)->rows(3)->maxLength(12000)->columnSpanFull());
+                    ->label($language->label)->rows(3)->maxLength(12000));
 
             return [$source, ...$translations];
         });
@@ -141,7 +141,17 @@ class SiteContentResource extends Resource
                 }
             }
 
-            return app(FrontendCopy::class)->save($record, $text, $translations);
+            try {
+                return app(FrontendCopy::class)->save($record, $text, $translations);
+            } catch (ValidationException $exception) {
+                $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
+                $errors = [];
+                foreach ($exception->errors() as $field => $messages) {
+                    $errors["{$path}.{$field}"] = $messages;
+                }
+
+                throw ValidationException::withMessages($errors);
+            }
         }, 3);
     }
 

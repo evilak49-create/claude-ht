@@ -75,11 +75,10 @@ class Promotions
                 }
 
                 $remaining = $round->target_cents - $round->progress_cents;
-                $awarded = match (true) {
-                    (int) $round->progress_cents === 0 => min($remaining - 1, $this->applyRate($remaining, $round->first_bps)),
-                    $remaining === 1 => 1,
-                    default => $this->applyRate($remaining, 3000),
-                };
+                $rate = (int) $round->progress_cents === 0
+                    ? random_int($round->first_bps, $round->first_max_bps)
+                    : random_int($round->later_min_bps, $round->later_max_bps);
+                $awarded = max(1, min($remaining, $this->applyRate($remaining, $rate)));
                 $progress = $round->progress_cents + $awarded;
                 $complete = $progress === (int) $round->target_cents;
                 $smash = (object) [
@@ -143,6 +142,7 @@ class Promotions
 
         return [
             'rental' => [...$this->task($user, 'rental'), 'total_tiers' => (int) ($tierCounts['rental'] ?? 0)],
+            'purchase' => [...$this->task($user, 'purchase'), 'total_tiers' => (int) ($tierCounts['purchase'] ?? 0)],
             'invite_url' => $user->inviteUrl(),
         ];
     }
@@ -166,6 +166,24 @@ class Promotions
 
             return $tier;
         }, 3);
+    }
+
+    public function completedInvitationTier(InvitationTier $tier): Builder
+    {
+        $previousPosition = (int) InvitationTier::query()->where('kind', $tier->kind)
+            ->where('position', '<', $tier->position)->max('position');
+        $latestClaim = DB::table('invitation_claims')->where('kind', $tier->kind)->groupBy('user_id')
+            ->selectRaw('user_id, MAX(tier_position) AS tier_position, MAX(last_qualification_id) AS last_qualification_id');
+        $claimable = DB::table('invitation_qualifications AS qualifications')
+            ->leftJoinSub($latestClaim, 'claims', 'claims.user_id', '=', 'qualifications.inviter_id')
+            ->where('qualifications.kind', $tier->kind)
+            ->whereRaw('COALESCE(claims.tier_position, 0) = ?', [$previousPosition])
+            ->whereRaw('qualifications.id > COALESCE(claims.last_qualification_id, 0)')
+            ->groupBy('qualifications.inviter_id')->havingRaw('COUNT(*) >= ?', [$tier->target])
+            ->selectRaw('qualifications.inviter_id AS user_id, NULL AS created_at, NULL AS credited_cents');
+        $claimed = DB::table('invitation_claims')->where('tier_id', $tier->id)->select(['user_id', 'created_at', 'credited_cents']);
+
+        return DB::query()->fromSub($claimed->unionAll($claimable), 'progress');
     }
 
     public function claimTask(User $user, string $kind, int $tierId): array
@@ -374,6 +392,9 @@ class Promotions
             'number' => ($previous->number ?? 0) + 1,
             'target_cents' => $settings->egg_target_cents,
             'first_bps' => $settings->egg_first_bps,
+            'first_max_bps' => max($settings->egg_first_bps, $settings->egg_first_max_bps),
+            'later_min_bps' => $settings->egg_later_min_bps,
+            'later_max_bps' => $settings->egg_later_max_bps,
             'created_at' => now(),
             'updated_at' => now(),
         ]);

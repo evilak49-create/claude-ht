@@ -2,29 +2,54 @@
 
 namespace App\Services;
 
+use App\Models\SystemConfiguration;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
 class ContentAi
 {
-    public function configured(): bool
+    public const CONFIGURATION_KEY = 'ai.default';
+
+    public function settings(): array
     {
-        return filled(config('content-ai.endpoint')) && filled(config('content-ai.model'));
+        return SystemConfiguration::read(self::CONFIGURATION_KEY) ?? (array) config('content-ai');
     }
 
-    public function complete(string $instruction, array $input): string
+    public function configured(): bool
     {
-        if (! $this->configured()) {
+        $settings = $this->settings();
+
+        return filled($settings['endpoint'] ?? null) && filled($settings['model'] ?? null);
+    }
+
+    public function complete(string $instruction, array $input, ?int $maximumTimeout = null): string
+    {
+        return $this->requestCompletion($this->settings(), $instruction, $input, $maximumTimeout);
+    }
+
+    public function test(array $settings): void
+    {
+        $this->requestCompletion($settings, 'Reply only with OK.', ['connection_test' => true]);
+    }
+
+    private function requestCompletion(array $settings, string $instruction, array $input, ?int $maximumTimeout = null): string
+    {
+        if (blank($settings['endpoint'] ?? null) || blank($settings['model'] ?? null)) {
             throw new RuntimeException('Content AI endpoint and model are required.');
         }
 
-        $client = Http::acceptJson()->asJson()->timeout(config('content-ai.timeout'))->withoutRedirecting();
-        if (filled(config('content-ai.key'))) {
-            $client->withToken(config('content-ai.key'));
+        $timeout = max(1, (int) ($settings['timeout'] ?? 15));
+        $client = Http::acceptJson()->asJson()
+            ->timeout($maximumTimeout === null ? $timeout : min($timeout, $maximumTimeout))->withoutRedirecting();
+        if (filled($settings['provider'] ?? null)) {
+            $client->withOptions(app(PublicServiceEndpoint::class)->requestOptions($settings['endpoint']));
+        }
+        if (filled($settings['key'] ?? null)) {
+            $client->withToken($settings['key']);
         }
 
-        $response = $client->post(config('content-ai.endpoint'), [
-            'model' => config('content-ai.model'),
+        $response = $client->post($settings['endpoint'], [
+            'model' => $settings['model'],
             'messages' => [
                 ['role' => 'system', 'content' => $instruction],
                 ['role' => 'user', 'content' => json_encode($input, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)],

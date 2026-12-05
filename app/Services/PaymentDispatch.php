@@ -19,7 +19,8 @@ class PaymentDispatch
             return;
         }
 
-        $withdrawals = Withdrawal::query()->where('status', 'transfer');
+        Withdrawal::query()->where('status', 'transfer')->where('next_attempt_at', '<=', now())->update(['status' => 'verify']);
+        $withdrawals = Withdrawal::query()->where('status', 'transfer')->whereNull('next_attempt_at');
         $this->due(clone $withdrawals, 'next_attempt_at')->oldest('id')->limit(15)->get()
             ->each(function (Withdrawal $withdrawal) use ($withdrawals): void {
                 $claimed = $this->due((clone $withdrawals)->whereKey($withdrawal->id), 'next_attempt_at')
@@ -29,22 +30,23 @@ class PaymentDispatch
                 }
                 try {
                     $this->gateway->payout("withdrawal:{$withdrawal->id}", [
-                        'token' => 'USDT',
-                        'network' => 'BEP20',
+                        'token' => $withdrawal->token,
+                        'network' => $withdrawal->network,
                         'address' => $withdrawal->address,
                         'amount_cents' => $withdrawal->amount_cents,
+                        'source_address' => $withdrawal->payoutAccount?->address,
+                        'signing_account' => $withdrawal->payoutAccount?->signing_account,
                     ]);
                 } catch (RuntimeException $exception) {
                     report($exception);
                 }
             });
 
-        $configuredNetworks = PaymentNetwork::query()->whereNotNull('sweep_address')->pluck('sweep_address', 'code');
         $deposits = Deposit::query()->whereIn('sweep_status', ['queued', 'sending'])
-            ->where(fn (Builder $query) => $query->whereNotNull('sweep_destination')->orWhereIn('network', $configuredNetworks->keys()));
+            ->whereNotNull('sweep_batch_id')->whereNotNull('sweep_destination');
         $this->due(clone $deposits, 'sweep_next_attempt_at')->oldest('id')->limit(15)->get()
-            ->each(function (Deposit $deposit) use ($deposits, $configuredNetworks): void {
-                $destination = $deposit->sweep_destination ?? $configuredNetworks[$deposit->network];
+            ->each(function (Deposit $deposit) use ($deposits): void {
+                $destination = $deposit->sweep_destination;
                 $claimed = $this->due((clone $deposits)->whereKey($deposit->id), 'sweep_next_attempt_at')->update([
                     'sweep_destination' => $destination,
                     'sweep_status' => 'sending',
@@ -72,10 +74,9 @@ class PaymentDispatch
 
     public function retrySweep(int $id): void
     {
-        Deposit::query()->whereKey($id)->where('sweep_status', 'failed')->update([
+        Deposit::query()->whereKey($id)->where('sweep_status', 'failed')->whereNotNull('sweep_batch_id')->update([
             'sweep_attempt' => DB::raw('sweep_attempt + 1'),
             'sweep_status' => 'queued',
-            'sweep_destination' => null,
             'sweep_transaction_hash' => null,
             'sweep_next_attempt_at' => null,
         ]);

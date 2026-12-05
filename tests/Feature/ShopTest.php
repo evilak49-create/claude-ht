@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\Administrator;
+use App\Models\InvitationTier;
 use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
 use App\Models\ShopItem;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
 use App\Models\User;
 use App\Services\BusinessCalendar;
+use App\Services\ShopWorkflow;
 use App\Services\Wallet;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -19,6 +21,28 @@ use Tests\TestCase;
 class ShopTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_successful_purchases_qualify_once_per_direct_invitee_and_can_be_claimed(): void
+    {
+        $inviter = User::factory()->create();
+        $friend = User::factory()->create(['inviter_id' => $inviter->id]);
+        $tier = InvitationTier::create(['kind' => 'purchase', 'position' => 1, 'target' => 1, 'reward_cents' => 500]);
+        $project = RentalProject::query()->create([
+            'name' => 'Purchase', 'application_fields' => [], 'daily_cents' => 100, 'sale_price_cents' => 100,
+            'pickup_fee_cents' => 0,
+        ]);
+        app(Wallet::class)->credit($friend->id, 500, 'deposit', 'deposit-fixture');
+        $quote = ['project_id' => $project->id, 'quantity' => 2, 'unit_price_cents' => 100, 'pickup_fee_cents' => 0];
+        app(ShopWorkflow::class)->purchase($friend, $quote);
+        app(ShopWorkflow::class)->purchase($friend, $quote);
+
+        $this->assertDatabaseCount('invitation_qualifications', 1);
+        $this->withToken($inviter->issueApiToken())->getJson('/api/v1/activities/invite-tasks')->assertOk()
+            ->assertJsonPath('data.purchase.status', 'claimable')->assertJsonPath('data.rental.status', 'unconfigured');
+        $this->postJson('/api/v1/activities/invite-tasks/purchase/claim', ['tier_id' => $tier->id])
+            ->assertOk()->assertJsonPath('data.credited_cents', 500);
+        $this->assertSame(500, $inviter->refresh()->balance_cents);
+    }
 
     public function test_shop_purchases_rent_or_take_delivery_per_account(): void
     {
@@ -78,10 +102,11 @@ class ShopTest extends TestCase
         $administrator = Administrator::query()->create(['name' => 'Test', 'email' => 'shop-admin@example.test', 'password' => 'fixture-password']);
         $this->actingAs($administrator, 'admin');
         Livewire::test(ListShopItems::class)->callAction(TestAction::make('deliver')->table(ShopItem::findOrFail($ids[1])), [
-            'details' => 'Test delivery account',
+            'account' => 'Test delivery account', 'password' => 'sample-password',
         ])->assertHasNoActionErrors();
         $this->assertStringNotContainsString('Test delivery account', DB::table('shop_items')->where('id', $ids[1])->value('delivery_details'));
-        $this->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertOk()->assertJsonPath('data.details', 'Test delivery account');
+        $this->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertOk()
+            ->assertJsonPath('data.details', "账号：Test delivery account\n密码：sample-password");
         $this->withHeader('Idempotency-Key', 'delivered-item-rent')->postJson('/api/v1/shop/items/'.$ids[1].'/rent', $start)->assertConflict();
         $this->withToken(User::factory()->create()->issueApiToken())->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertNotFound();
     }

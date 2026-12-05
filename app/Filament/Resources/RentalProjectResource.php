@@ -5,19 +5,26 @@ namespace App\Filament\Resources;
 use App\Filament\Forms\PublicImageUpload;
 use App\Filament\Resources\RentalProjectResource\Pages\ManageRentalProjects;
 use App\Models\HelpArticle;
+use App\Models\Administrator;
 use App\Models\RentalProject;
 use App\Services\ContentCatalog;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class RentalProjectResource extends Resource
 {
@@ -27,7 +34,7 @@ class RentalProjectResource extends Resource
 
     protected static ?string $pluralModelLabel = '出租项目';
 
-    protected static string|\UnitEnum|null $navigationGroup = '出租与商城';
+    protected static string|\UnitEnum|null $navigationGroup = '出租管理';
 
     protected static ?int $navigationSort = 10;
 
@@ -36,19 +43,23 @@ class RentalProjectResource extends Resource
         return $schema->components([
             TextInput::make('name')->label('项目名称（简体中文）')->required()->maxLength(255),
             PublicImageUpload::make('icon_url')->label('项目图标')->directory('images/rental-projects'),
+            Textarea::make('description')->label('商品描述')->maxLength(4000)->columnSpanFull(),
             Select::make('registration_tutorial_id')->label('账号注册教程')
                 ->relationship('registrationTutorial', 'title', fn (Builder $query) => $query
                     ->where('published', true)->where('type', HelpArticle::REGISTRATION_TUTORIAL))
                 ->searchable()->helperText('请先在内容管理的文章中心发布注册教程，再选择对应文章。留空时，前台显示通用注册步骤。'),
-            TextInput::make('cost_cents')->label('账号参考成本（USD 分）')->integer()->minValue(0)->maxValue(100000000000)->default(0)->required(),
-            TextInput::make('sale_price_cents')->label('商城售价（USD 分）')->integer()->minValue(1)->maxValue(100000000000)->helperText('开放出租且设置售价的项目会出现在商城。'),
-            TextInput::make('pickup_fee_cents')->label('每个账号提货费（USD 分）')->integer()->minValue(0)->maxValue(100000000000)->default(2500)->required(),
-            TextInput::make('daily_cents')->label('每日租金（USD 分）')->integer()->minValue(1)->maxValue(100000000000)->required(),
-            TextInput::make('days')->label('发放天数')->integer()->minValue(1)->maxValue(3650)->required(),
+            self::usd('cost_cents', '账号参考成本', 0),
+            self::usd('sale_price_cents', '商城售价', 0.01)->live(onBlur: true)
+                ->helperText('开放申请且设置售价的项目可在商城购买。'),
+            self::usd('pickup_fee_cents', '每个账号提货费', 0)
+                ->required(fn (\Filament\Schemas\Components\Utilities\Get $get): bool => filled($get('sale_price_cents')))
+                ->helperText('免费提货请填写 0。'),
+            self::usd('daily_cents', '每日佣金', 0.01)->required(),
+            TextInput::make('days')->label('发放天数')->integer()->minValue(1)->maxValue(3650)->default(30)->required(),
             TextInput::make('sort_order')->label('排序')->integer()->minValue(0)->maxValue(1000000)->default(0)->required(),
-            Toggle::make('is_open')->label('开放申请')->default(false),
-            Toggle::make('show_on_home')->label('关闭申请时在首页展示')->default(false),
-            Repeater::make('application_fields')->label('申请字段')->defaultItems(0)->maxItems(50)->columns(4)->columnSpanFull()
+            Toggle::make('is_open')->label('开放申请')->default(true),
+            Toggle::make('show_on_home')->label('在首页展示')->default(true),
+            Repeater::make('application_fields')->label('申请字段')->default(RentalProject::DEFAULT_FIELDS)->maxItems(50)->columns(4)->columnSpanFull()
                 ->helperText('拖动调整顺序。字段标识仅允许小写字母、数字及下划线。')
                 ->schema([
                     TextInput::make('key')->label('字段标识')->required()->regex('/^[a-z][a-z0-9_]{0,39}$/D')->distinct(),
@@ -63,30 +74,83 @@ class RentalProjectResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([
+        return $table->modifyQueryUsing(fn (Builder $query) => $query->withCount([
+            'rentalApplications as rental_member_count' => fn (Builder $applications) => $applications
+                ->whereNotNull('approved_at')->select(DB::raw('count(distinct user_id)')),
+            'shopOrders as purchase_member_count' => fn (Builder $orders) => $orders->select(DB::raw('count(distinct user_id)')),
+        ]))->columns([
+            TextColumn::make('id')->label('ID')->sortable(),
+            ImageColumn::make('icon_url')->label('图标')->size(36),
             TextColumn::make('name')->label('项目名称')->searchable(),
-            TextColumn::make('cost_cents')->label('参考成本')->money('USD', divideBy: 100),
-            TextColumn::make('sale_price_cents')->label('商城售价')->money('USD', divideBy: 100),
-            TextColumn::make('pickup_fee_cents')->label('单个提货费')->money('USD', divideBy: 100),
-            TextColumn::make('daily_cents')->label('每日租金')->money('USD', divideBy: 100),
-            TextColumn::make('days')->label('周期'),
+            TextColumn::make('daily_cents')->label('每日佣金')->money('USD', divideBy: 100),
+            TextColumn::make('total_cents')->label('预计总佣金')
+                ->state(fn (RentalProject $record): int => $record->daily_cents * $record->days)->money('USD', divideBy: 100),
+            TextColumn::make('rental_member_count')->label('出租人数')->numeric(),
+            TextColumn::make('purchase_member_count')->label('购买人数')->numeric(),
             TextColumn::make('sort_order')->label('排序')->sortable(),
             IconColumn::make('is_open')->label('开放')->boolean(),
-            IconColumn::make('show_on_home')->label('首页预览')->boolean(),
+            IconColumn::make('show_on_home')->label('首页展示')->boolean(),
         ])->defaultSort('sort_order')->recordActions([
-            EditAction::make()->using(function (RentalProject $record, array $data): RentalProject {
-                $record->update($data);
+            EditAction::make()->authorize(fn (): bool => self::canManage())->using(function (RentalProject $record, array $data): RentalProject {
+                $record->update(self::normalize($data));
                 self::publish($record);
 
                 return $record;
             })->databaseTransaction(),
+            Action::make('disable')->label('停用')->color('warning')->requiresConfirmation()
+                ->authorize(fn (): bool => self::canManage())
+                ->visible(fn (RentalProject $record): bool => $record->is_open)
+                ->action(fn (RentalProject $record) => $record->update(['is_open' => false])),
+            Action::make('remove')->label('删除')->color('danger')->requiresConfirmation()
+                ->authorize(fn (): bool => self::canManage())
+                ->visible(fn (RentalProject $record): bool => self::canRemove($record))
+                ->action(function (RentalProject $record): void {
+                    DB::transaction(function () use ($record): void {
+                        $project = RentalProject::query()->lockForUpdate()->findOrFail($record->id);
+                        if (! self::canRemove($project)) {
+                            throw ValidationException::withMessages(['project' => '已有申请或购买记录，请停用项目。']);
+                        }
+                        $project->delete();
+                    }, 3);
+                }),
         ]);
+    }
+
+    public static function canManage(): bool
+    {
+        $administrator = Filament::auth()->user();
+
+        return $administrator instanceof Administrator && $administrator->allows('projects.manage');
+    }
+
+    public static function normalize(array $data): array
+    {
+        $data['cost_cents'] ??= 0;
+        if (isset($data['sale_price_cents']) && ! isset($data['pickup_fee_cents'])) {
+            throw ValidationException::withMessages(['data.pickup_fee_cents' => '设置商城售价后，请填写每个账号的提货费。']);
+        }
+
+        return $data;
+    }
+
+    private static function canRemove(RentalProject $record): bool
+    {
+        return ! $record->rentalApplications()->exists() && ! $record->shopOrders()->exists();
+    }
+
+    private static function usd(string $name, string $label, float $minimum): TextInput
+    {
+        return TextInput::make($name)->label($label)->prefix('USD')->numeric()->minValue($minimum)->maxValue(1000000000)
+            ->rule('decimal:0,2')
+            ->formatStateUsing(fn ($state): ?float => $state === null ? null : $state / 100)
+            ->dehydrateStateUsing(fn ($state): ?int => blank($state) ? null : (int) round((float) $state * 100));
     }
 
     public static function publish(RentalProject $record): void
     {
         $content = app(ContentCatalog::class);
         $content->publish("rental_projects.{$record->id}.name", $record->name);
+        $content->publish("rental_projects.{$record->id}.description", $record->description ?? '');
         foreach ($record->application_fields as $field) {
             $content->publish("rental_projects.{$record->id}.fields.{$field['key']}", $field['label']);
         }

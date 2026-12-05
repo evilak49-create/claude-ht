@@ -10,7 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Storage;
+use App\Services\PublicAssets;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -57,13 +57,14 @@ class MemberAccountController extends Controller
             'phone_country' => ['nullable', 'string', 'regex:/^[A-Z]{2}$/D'],
             'telegram' => ['nullable', 'string', 'regex:/^@?[A-Za-z0-9_]{1,32}$/D'],
             'whatsapp' => ['nullable', 'string', self::PHONE_RULE],
+            'promotion_visitor' => ['nullable', 'uuid'],
             'captcha_id' => ['required', 'uuid'],
             'captcha_answer' => ['required', 'string', 'regex:/^[A-Za-z0-9]{5}$/D'],
         ]);
         $captcha->consume($data['captcha_id'], $data['captcha_answer']);
 
         try {
-            return DB::transaction(function () use ($data): JsonResponse {
+            return DB::transaction(function () use ($data, $request): JsonResponse {
                 $inviter = isset($data['invite_code'])
                     ? User::query()->where('invite_code', $data['invite_code'])->lockForUpdate()->firstOrFail()
                     : null;
@@ -78,6 +79,9 @@ class MemberAccountController extends Controller
                     'inviter_id' => $inviter?->id,
                 ]);
 
+                $member->forceFill(['registration_ip' => $request->ip(), 'registration_country' => $data['phone_country'] ?? null,
+                    'promotion_channel_id' => app(\App\Services\ChannelAttribution::class)->latest($data['promotion_visitor'] ?? null),
+                ])->save();
                 if ($inviter) {
                     app(Promotions::class)->registered($member);
                 }
@@ -103,7 +107,7 @@ class MemberAccountController extends Controller
         return DB::transaction(function () use ($data): JsonResponse {
             $member = User::query()->where('phone', $data['phone'])->lockForUpdate()->first();
             $valid = Hash::check($data['password'], $member?->password ?? '$2y$12$zDBBoRA0h84EXX5hu41QJOViCSlWZ1bRzqO4Jh9nOd6z/1M69rFmK');
-            if (! $member || ! $valid) {
+            if (! $member || ! $valid || $member->disabled_at || $member->temporary_password_expires_at?->isPast()) {
                 throw ValidationException::withMessages(['phone' => '手机号码或密码有误。']);
             }
 
@@ -121,8 +125,8 @@ class MemberAccountController extends Controller
         $data = $request->validate([
             'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=2048,max_height=2048'],
         ]);
-        $path = $data['avatar']->store(self::AVATAR_DIRECTORY, 'public');
-        abort_if($path === false, 500);
+        $url = app(PublicAssets::class)->store($data['avatar'], self::AVATAR_DIRECTORY);
+        $path = str_starts_with($url, '/storage/') ? substr($url, 9) : $url;
 
         return $this->replaceAvatar($request->user(), $path);
     }
@@ -134,8 +138,6 @@ class MemberAccountController extends Controller
 
     private function replaceAvatar(User $user, ?string $path): JsonResponse
     {
-        $disk = Storage::disk('public');
-
         try {
             $previous = DB::transaction(function () use ($user, $path): ?string {
                 $member = User::query()->lockForUpdate()->findOrFail($user->getKey());
@@ -147,17 +149,30 @@ class MemberAccountController extends Controller
             }, 3);
         } catch (Throwable $error) {
             if ($path !== null) {
-                $disk->delete($path);
+                $this->deleteAvatar($path);
             }
 
             throw $error;
         }
 
-        if (is_string($previous) && str_starts_with($previous, self::AVATAR_DIRECTORY.'/')) {
-            $disk->delete($previous);
+        if ($previous !== null && $previous !== $path) {
+            $this->deleteAvatar($previous);
         }
 
         return response()->json(['data' => ['avatar_url' => $this->avatarUrl($path)]]);
+    }
+
+    private function deleteAvatar(string $path): void
+    {
+        if (! str_starts_with($path, self::AVATAR_DIRECTORY.'/') && ! str_starts_with($path, 'https://')) {
+            return;
+        }
+
+        try {
+            app(PublicAssets::class)->delete($path);
+        } catch (Throwable) {
+            logger()->warning('An unused member avatar could not be removed.');
+        }
     }
 
     public function logout(Request $request): JsonResponse
@@ -180,11 +195,27 @@ class MemberAccountController extends Controller
                 throw ValidationException::withMessages(['current_password' => '当前密码不正确。']);
             }
 
-            $member->update(['password' => $data['password']]);
+            $member->forceFill(['password' => $data['password'], 'temporary_password_expires_at' => null])->save();
             DB::table('member_api_tokens')->where('user_id', $member->id)->delete();
         }, 3);
 
         return response()->json(['data' => ['logged_out' => true]]);
+    }
+
+    public function paymentPassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string', $this->validatePasswordBytes(...)],
+            'payment_password' => ['required', 'digits:6', 'confirmed'],
+        ]);
+        DB::transaction(function () use ($request, $data): void {
+            $member = User::query()->lockForUpdate()->findOrFail($request->user()->id);
+            if (! Hash::check($data['current_password'], $member->password)) {
+                throw ValidationException::withMessages(['current_password' => '当前密码不正确。']);
+            }
+            $member->forceFill(['payment_password' => $data['payment_password']])->save();
+        }, 3);
+        return response()->json(['data' => ['payment_password_set' => true]]);
     }
 
     private function normalizePhone(Request $request): void
@@ -204,6 +235,7 @@ class MemberAccountController extends Controller
 
     private function session(User $member, int $status = 200): JsonResponse
     {
+        $member->forceFill(['last_login_at' => now()])->save();
         return response()->json(['data' => [
             'access_token' => $member->issueApiToken(),
             'token_type' => 'Bearer',
@@ -223,12 +255,14 @@ class MemberAccountController extends Controller
             'invite_url' => $member->inviteUrl(),
             'balance_cents' => $member->balance_cents,
             'currency' => 'USD',
+            'password_reset_required' => $member->temporary_password_expires_at !== null,
+            'payment_password_set' => $member->payment_password !== null,
             'created_at' => $member->created_at->toISOString(),
         ];
     }
 
     private function avatarUrl(?string $path): ?string
     {
-        return $path === null ? null : '/storage/'.$path;
+        return $path === null || str_starts_with($path, 'https://') ? $path : '/storage/'.$path;
     }
 }

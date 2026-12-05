@@ -109,50 +109,65 @@ class Payments
 
     public function quote(User $user, ?int $amountCents = null, ?WithdrawalSetting $settings = null): array
     {
-        $settings ??= WithdrawalSetting::query()->findOrFail(1);
-        $total = $amountCents !== null ? $amountCents + $settings->fee_cents : null;
+        $settings ??= $this->withdrawalSetting($user);
+        $fee = $settings->fee_type === 'percent' && $amountCents !== null
+            ? intdiv($amountCents * $settings->fee_bps + 5000, 10000)
+            : $settings->fee_cents;
+        $received = $amountCents === null ? null : max(0, $amountCents - $fee);
         $enabled = $settings->enabled && $this->gateway->available();
 
         return [
             'enabled' => $enabled,
-            'token' => 'USDT',
-            'network' => 'BEP20',
+            'token' => $user->payout_token ?: 'USDT',
+            'network' => $user->payout_network ?: 'BEP20',
             'address' => $user->payout_address,
             'minimum_cents' => $settings->minimum_cents,
-            'fee_cents' => $settings->fee_cents,
+            'fee_cents' => $fee,
+            'fee_type' => $settings->fee_type,
+            'fee_bps' => (int) $settings->fee_bps,
+            'payment_password_set' => $user->payment_password !== null,
             'amount_cents' => $amountCents,
-            'received_amount_cents' => $amountCents,
-            'total_debit_cents' => $total,
+            'received_amount_cents' => $received,
+            'total_debit_cents' => $amountCents,
             'balance_cents' => $user->balance_cents,
             'can_submit' => $enabled && $user->payout_address !== null && $amountCents !== null
-                && $amountCents >= $settings->minimum_cents && $total <= $user->balance_cents,
+                && $amountCents >= $settings->minimum_cents && $amountCents <= $user->balance_cents && $received > 0,
         ];
     }
 
-    public function requestWithdrawal(int $userId, int $amount, string $confirmedAddress, int $confirmedFee, string $idempotencyKey): array
+    private function withdrawalSetting(User $user, bool $lock = false): WithdrawalSetting
     {
-        return DB::transaction(function () use ($userId, $amount, $confirmedAddress, $confirmedFee, $idempotencyKey): array {
+        $query = WithdrawalSetting::query()->where('token', $user->payout_token ?: 'USDT')->where('network', $user->payout_network ?: 'BEP20');
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+        return $query->first() ?? new WithdrawalSetting(['enabled' => false, 'minimum_cents' => 0, 'fee_cents' => 0, 'fee_type' => 'fixed']);
+    }
+
+    public function requestWithdrawal(int $userId, int $amount, string $confirmedAddress, int $confirmedFee, string $idempotencyKey, ?string $paymentPassword = null, ?string $token = null, ?string $network = null): array
+    {
+        return DB::transaction(function () use ($userId, $amount, $confirmedAddress, $confirmedFee, $idempotencyKey, $paymentPassword, $token, $network): array {
             $user = User::query()->lockForUpdate()->findOrFail($userId);
-            $confirmedAddress = ChainAddress::normalize('BEP20', $confirmedAddress);
+            $confirmedAddress = ChainAddress::normalize($network ?? $user->payout_network ?? 'BEP20', $confirmedAddress);
             $prior = Withdrawal::query()->where('user_id', $userId)->where('idempotency_key', $idempotencyKey)->first();
             if ($prior) {
-                if ($prior->address !== $confirmedAddress || $prior->fee_cents !== $confirmedFee || $prior->amount_cents !== $amount) {
+                if ($prior->address !== $confirmedAddress || $prior->fee_cents !== $confirmedFee || $prior->total_debit_cents !== $amount || ($network && $prior->network !== $network) || ($token && $prior->token !== $token)) {
                     abort(409, '该请求标识已用于其他提现信息。');
                 }
 
                 return ['withdrawal' => $prior, 'balance_cents' => $user->balance_cents, 'created' => false];
             }
 
-            $settings = WithdrawalSetting::query()->lockForUpdate()->findOrFail(1);
+            $settings = $this->withdrawalSetting($user, lock: true);
             $quote = $this->quote($user, $amount, $settings);
-            if ($confirmedAddress !== $quote['address'] || $confirmedFee !== $quote['fee_cents']) {
+            if ($confirmedAddress !== $quote['address'] || $confirmedFee !== $quote['fee_cents'] || ($network && $quote['network'] !== $network) || ($token && $quote['token'] !== $token)) {
                 return ['quote' => $quote];
             }
             if (! $quote['enabled']) {
                 throw ValidationException::withMessages(['amount_cents' => '提现暂未开放。']);
             }
             if ($quote['address'] === null) {
-                throw ValidationException::withMessages(['address' => '请先绑定 BEP20 收款地址。']);
+                throw ValidationException::withMessages(['address' => '请先绑定收款地址。']);
             }
             if ($amount < $quote['minimum_cents']) {
                 throw ValidationException::withMessages(['amount_cents' => '提现金额低于最低提现金额。']);
@@ -161,11 +176,16 @@ class Payments
                 throw ValidationException::withMessages(['amount_cents' => '可用余额不足以支付提现金额和手续费。']);
             }
 
+            if ($paymentPassword !== null && (! $user->payment_password || ! \Illuminate\Support\Facades\Hash::check($paymentPassword, $user->payment_password))) {
+                throw ValidationException::withMessages(['payment_password' => $user->payment_password ? '支付密码不正确。' : '请先设置支付密码。']);
+            }
+            abort_if($user->disabled_at !== null, 403);
             $withdrawal = Withdrawal::query()->create([
                 'user_id' => $userId,
                 'idempotency_key' => $idempotencyKey,
                 'address' => $quote['address'],
-                'amount_cents' => $amount,
+                'amount_cents' => $quote['received_amount_cents'],
+                'token' => $quote['token'], 'network' => $quote['network'],
                 'fee_cents' => $quote['fee_cents'],
                 'total_debit_cents' => $quote['total_debit_cents'],
                 'status' => 'review',
@@ -179,14 +199,21 @@ class Payments
         }, 5);
     }
 
-    public function approve(int $id, ?int $administrator = null): void
+    public function approve(int $id, ?int $administrator = null, ?int $payoutAccountId = null): void
     {
         if (! $this->gateway->available()) {
             throw ValidationException::withMessages(['status' => '请先配置支付网关。']);
         }
 
+        $order = Withdrawal::query()->findOrFail($id);
+        $accounts = \App\Models\PayoutAccount::query()->where('token', $order->token)->where('network', $order->network)->where('enabled', true);
+        $account = $payoutAccountId === null ? $accounts->where('is_default', true)->first() : $accounts->find($payoutAccountId);
+        if (! $account || ($account->available_cents !== null && $account->available_cents < $order->amount_cents)) {
+            throw ValidationException::withMessages(['payout_account_id' => '请选择有足够余额且匹配币种和网络的出款地址。']);
+        }
         $updated = Withdrawal::query()->whereKey($id)->where('status', 'review')->update([
             'status' => 'transfer',
+            'payout_account_id' => $account->id,
             'reviewed_by' => $administrator,
             'reviewed_at' => now(),
         ]);
@@ -195,7 +222,12 @@ class Payments
 
     public function reject(int $id, string $reason, ?int $administrator = null): void
     {
-        $this->updateWithdrawal($id, 'review', 'failed', failureReason: $reason, administrator: $administrator);
+        $this->updateWithdrawal($id, 'review', 'rejected', failureReason: $reason, administrator: $administrator);
+    }
+
+    public function cancel(int $id, string $reason, ?int $administrator = null, bool $refund = true): void
+    {
+        $this->updateWithdrawal($id, 'review', 'cancelled', failureReason: $reason, administrator: $administrator, refund: $refund);
     }
 
     public function receivePayout(array $event): void
@@ -203,13 +235,13 @@ class Payments
         $id = (int) substr($event['reference'], strlen('withdrawal:'));
         $order = Withdrawal::query()->findOrFail($id);
         if (
-            $order->address !== ChainAddress::normalize('BEP20', $event['address'])
+            $order->address !== ChainAddress::normalize($order->network, $event['address'])
             || $order->amount_cents !== $event['amount_cents']
         ) {
             abort(409, '提现回调与原申请的收款地址或金额不一致。');
         }
 
-        $this->updateWithdrawal($id, 'transfer', $event['status'], $event['transaction_hash'] ?? null, $event['failure_reason'] ?? null);
+        $this->updateWithdrawal($id, $order->status === 'verify' ? 'verify' : 'transfer', $event['status'], $event['transaction_hash'] ?? null, $event['failure_reason'] ?? null);
     }
 
     private function updateWithdrawal(
@@ -219,19 +251,20 @@ class Payments
         ?string $transactionHash = null,
         ?string $failureReason = null,
         ?int $administrator = null,
+        bool $refund = true,
     ): void {
         $userId = Withdrawal::query()->findOrFail($id)->user_id;
-        DB::transaction(function () use ($id, $userId, $expected, $status, $transactionHash, $failureReason, $administrator): void {
+        DB::transaction(function () use ($id, $userId, $expected, $status, $transactionHash, $failureReason, $administrator, $refund): void {
             User::query()->lockForUpdate()->findOrFail($userId);
             $withdrawal = Withdrawal::query()->lockForUpdate()->findOrFail($id);
             if ($withdrawal->status === $status && $withdrawal->transaction_hash === $transactionHash
                 && ($expected === 'review' || $withdrawal->next_attempt_at !== null)) {
                 return;
             }
-            if ($withdrawal->status !== $expected || ($expected === 'transfer' && $withdrawal->next_attempt_at === null)) {
+            if ($withdrawal->status !== $expected || (in_array($expected, ['transfer', 'verify'], true) && $withdrawal->next_attempt_at === null)) {
                 abort(409, '提现状态已经更新。');
             }
-            if ($status === 'failed') {
+            if (in_array($status, ['failed', 'cancelled'], true) && $refund) {
                 $entry = $this->wallet->credit($userId, $withdrawal->total_debit_cents, 'withdrawal_refund', "withdrawal:{$withdrawal->id}", [
                     'withdrawal_id' => $withdrawal->id,
                 ]);
@@ -240,7 +273,11 @@ class Payments
             if ($expected === 'review') {
                 $withdrawal->fill(['reviewed_by' => $administrator, 'reviewed_at' => now()]);
             }
-            $withdrawal->fill(['status' => $status, 'transaction_hash' => $transactionHash, 'failure_reason' => $failureReason])->save();
+            $withdrawal->fill(['status' => $status, 'transaction_hash' => $transactionHash, 'failure_reason' => $failureReason]);
+            if ($status === 'completed') {
+                $withdrawal->completed_at = now();
+            }
+            $withdrawal->save();
         }, 5);
     }
 }

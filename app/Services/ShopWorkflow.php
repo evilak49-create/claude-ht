@@ -20,15 +20,16 @@ class ShopWorkflow
     public function purchase(User $user, array $quote): ShopOrder
     {
         return DB::transaction(function () use ($user, $quote): ShopOrder {
-            User::query()->lockForUpdate()->findOrFail($user->id);
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
             $project = RentalProject::query()->lockForUpdate()->findOrFail($quote['project_id']);
-            if (! $project->is_open || ! $project->sale_price_cents) {
+            if (! $project->is_open || ! $project->sale_price_cents || $project->pickup_fee_cents === null) {
                 throw new BusinessRule('shop_unavailable', '该商品暂不可购买。');
             }
             if ($project->sale_price_cents !== (int) $quote['unit_price_cents'] || $project->pickup_fee_cents !== (int) $quote['pickup_fee_cents']) {
                 throw new BusinessRule('shop_quote_changed', '商品价格或提货费已更新，请重新确认。');
             }
 
+            $firstPurchase = $user->inviter_id && ! ShopOrder::query()->where('user_id', $user->id)->exists();
             $order = ShopOrder::query()->create([
                 'user_id' => $user->id, 'rental_project_id' => $project->id,
                 'project_name' => $project->name, 'icon_url' => $project->icon_url,
@@ -37,6 +38,9 @@ class ShopWorkflow
             ]);
             $this->wallet->debit($user->id, $order->unit_price_cents * $order->quantity, 'shop_purchase', (string) $order->id);
             $order->items()->createMany(array_fill(0, $order->quantity, ['state' => 'owned']));
+            if ($firstPurchase) {
+                $this->promotions->inviteQualified($user, 'purchase');
+            }
 
             return $order->load('items');
         }, 3);
@@ -66,6 +70,9 @@ class ShopWorkflow
             $item = $this->lockOwnedItem($user, $id);
             $order = $item->shopOrder;
             $project = RentalProject::query()->lockForUpdate()->findOrFail($order->rental_project_id);
+            if (! $project->is_open) {
+                throw new BusinessRule('project_closed', '项目暂未开放。');
+            }
             if ($project->daily_cents !== (int) $quote['daily_cents'] || $project->days !== (int) $quote['days']) {
                 throw new BusinessRule('project_quote_changed', '项目条件已更新，请重新确认。');
             }

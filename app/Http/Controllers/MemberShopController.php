@@ -17,11 +17,13 @@ class MemberShopController extends Controller
     public function products(Request $request): JsonResponse
     {
         $language = $this->language($request);
-        $products = RentalProject::query()->where('is_open', true)->where('sale_price_cents', '>', 0)->orderBy('sort_order')->orderBy('id')->get();
+        $products = RentalProject::query()->where('is_open', true)->where('sale_price_cents', '>', 0)
+            ->whereNotNull('pickup_fee_cents')->orderBy('sort_order')->orderBy('id')->get();
 
         return response()->json(['data' => $products->map(fn (RentalProject $project) => [
             'id' => $project->id,
             'name' => $this->content->text("rental_projects.{$project->id}.name", $language, $project->name)['text'],
+            'description' => $this->content->text("rental_projects.{$project->id}.description", $language, $project->description ?? '')['text'],
             'icon_url' => $project->icon_url ? url($project->icon_url) : null,
             'unit_price_cents' => $project->sale_price_cents, 'pickup_fee_cents' => $project->pickup_fee_cents,
         ])]);
@@ -48,8 +50,8 @@ class MemberShopController extends Controller
             'owned' => $query->where('state', 'owned')->whereHas('shopOrder', fn ($q) => $q->where('action_deadline', '>', now())),
             'expired' => $query->where('state', 'owned')->whereHas('shopOrder', fn ($q) => $q->where('action_deadline', '<=', now())),
             'rented' => $query->where('state', 'rented')->whereHas('rentalApplication', fn ($q) => $q->where('status', 'active')),
-            'rental_ended' => $query->where('state', 'rented')->whereHas('rentalApplication', fn ($q) => $q->where('status', 'expired')),
-            'awaiting_delivery', 'delivered' => $query->where('state', $status),
+            'rental_ended' => $query->where('state', 'rented')->whereHas('rentalApplication', fn ($q) => $q->whereIn('status', ['expired', 'cancelled'])),
+            'awaiting_delivery', 'delivered', 'cancelled' => $query->where('state', $status),
             default => null,
         };
         $items = $query->latest('id')->paginate(20);
@@ -105,12 +107,13 @@ class MemberShopController extends Controller
     {
         $order = $item->shopOrder;
         $project = $order->rentalProject;
+        $name = $this->content->text("rental_projects.{$project->id}.name", $language, $order->project_name);
 
         return [
             'id' => $item->id, 'order_no' => $item->order_no, 'order_id' => $order->id, 'purchase_order_no' => $order->order_no,
             'status' => $item->status(), 'unit_price_cents' => $order->unit_price_cents,
             'pickup_fee_cents' => $order->pickup_fee_cents, 'icon_url' => $order->icon_url ? url($order->icon_url) : null,
-            'name' => $this->content->text("rental_projects.{$project->id}.name", $language, $order->project_name)['text'],
+            'name' => $name['source_text'] === $order->project_name ? $name['text'] : $order->project_name,
             'daily_cents' => $item->rentalApplication?->daily_cents ?? $project->daily_cents,
             'days' => $item->rentalApplication?->days ?? $project->days,
             'purchased_at' => $order->created_at->toISOString(), 'action_deadline' => $order->action_deadline->toISOString(),

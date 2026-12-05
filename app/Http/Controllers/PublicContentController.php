@@ -34,14 +34,14 @@ class PublicContentController extends Controller
         return response()->json(['data' => [
             'code' => $language->code,
             'version' => $language->pack_version,
-            'messages' => (object) $language->pack,
+            'messages' => (object) ($language->pack + (ContentLanguage::find(ContentCatalog::DEFAULT_LANGUAGE)?->pack ?? [])),
         ]]);
     }
 
     public function content(Request $request): JsonResponse
     {
         $language = $this->language($request);
-        $keys = array_fill_keys([...ContentCatalog::SITE_KEYS, ...ContentCatalog::SETTINGS], null);
+        $keys = array_fill_keys([...ContentCatalog::SITE_KEYS, 'support.avatar_url', 'help.payout_slug'], null);
         $keys['home.tagline'] = ContentCatalog::DEFAULT_TAGLINE;
         $content = ['language' => $language];
         foreach ($this->catalog->texts($keys, $language) as $key => $text) {
@@ -55,7 +55,7 @@ class PublicContentController extends Controller
     {
         $language = $this->language($request);
         $params = $request->validate(['keys' => ['sometimes', 'array', 'max:50'], 'keys.*' => ['string', 'max:180']]);
-        $keys = collect([...ContentCatalog::SITE_KEYS, ...ContentCatalog::SETTINGS]);
+        $keys = collect([...ContentCatalog::SITE_KEYS, 'support.avatar_url', 'help.payout_slug']);
 
         if (isset($params['keys'])) {
             $requestedHelpSlugs = collect($params['keys'])->filter(fn (string $key) => preg_match('/^help\.([a-z0-9-]+)\.(title|body)$/D', $key))
@@ -121,6 +121,9 @@ class PublicContentController extends Controller
             $article->contentKey('body') => $article->body,
         ], $language);
 
-        return $this->summarize($article, $texts[$article->contentKey('title')]) + ['body' => $texts[$article->contentKey('body')]];
+        $body = $texts[$article->contentKey('body')];
+
+        return $this->summarize($article, $texts[$article->contentKey('title')])
+            + ['body' => $body, 'body_html' => HelpArticle::bodyHtml($body['text'])];
     }
 }

@@ -17,7 +17,9 @@ class ContentCatalog
 
     public const SITE_KEYS = ['home.tagline', 'rental.terms', 'about.body', 'support.name', 'support.greeting'];
 
-    public const SETTINGS = ['support.avatar_url', 'help.payout_slug'];
+    public const SUPPORT_COPY = ['support.handoff_message', 'support.handoff_label'];
+
+    public const SETTINGS = ['support.avatar_url', 'help.payout_slug', 'support.ai_enabled', 'support.ai_rules', 'support.handoff_url'];
 
     public function languages(): Collection
     {
@@ -112,7 +114,7 @@ class ContentCatalog
 
         $current = DB::table('content_translations')->where('content_key', $source->key)->where('language_code', $language)->first();
         if ($current && ((int) $current->source_version > $source->version ||
-                ((int) $current->source_version === $source->version && $current->status === 'translated'))) {
+                ((int) $current->source_version === $source->version && in_array($current->status, ['translated', 'source'], true)))) {
             return false;
         }
 

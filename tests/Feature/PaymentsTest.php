@@ -69,7 +69,7 @@ class PaymentsTest extends TestCase
         Queue::assertPushed(CheckDepositChain::class, 2);
     }
 
-    public function test_withdrawal_checks_confirmed_details_and_refunds_the_entire_debit_once(): void
+    public function test_withdrawal_checks_confirmed_details_and_rejects_without_double_debit(): void
     {
         $this->configureGateway();
         $firstAddress = '0x'.str_repeat('1', 40);
@@ -88,14 +88,20 @@ class PaymentsTest extends TestCase
         $withdrawal = $payments->requestWithdrawal($user->id, 4000, $secondAddress, 200, 'attempt-1')['withdrawal'];
         $retried = $payments->requestWithdrawal($user->id, 4000, $secondAddress, 200, 'attempt-1')['withdrawal'];
         $this->assertSame($withdrawal->id, $retried->id);
-        $this->assertSame(10800, $user->fresh()->balance_cents);
+        $this->assertSame(11000, $user->fresh()->balance_cents);
+        $this->assertSame(3800, $withdrawal->amount_cents);
 
         $payments->reject($withdrawal->id, 'Test rejection');
         $payments->reject($withdrawal->id, 'Test rejection');
 
-        $this->assertSame(15000, $user->fresh()->balance_cents);
-        $this->assertSame('failed', $withdrawal->fresh()->publicStatus());
-        $this->assertDatabaseCount('wallet_entries', 2);
+        $this->assertSame(11000, $user->fresh()->balance_cents);
+        $this->assertSame('rejected', $withdrawal->fresh()->publicStatus());
+        $this->assertDatabaseCount('wallet_entries', 1);
+        $cancelled = $payments->requestWithdrawal($user->id, 4000, $secondAddress, 200, 'attempt-2')['withdrawal'];
+        $payments->cancel($cancelled->id, 'Cancellation');
+        $payments->cancel($cancelled->id, 'Cancellation');
+        $this->assertSame(11000, $user->fresh()->balance_cents);
+        $this->assertSame('cancelled', $cancelled->fresh()->publicStatus());
     }
 
     public function test_withdrawal_records_are_scoped_and_summarize_the_entire_date_range(): void
@@ -138,7 +144,7 @@ class PaymentsTest extends TestCase
 
         $this->postJson('/api/v1/withdrawals/quote', ['amount_cents' => 4000], $headers)
             ->assertOk()->assertJsonPath('data.enabled', false)->assertJsonPath('data.can_submit', false);
-        $this->postJson('/api/v1/withdrawals', ['amount_cents' => 4000, 'confirmed_address' => $user->payout_address, 'confirmed_fee_cents' => 200], $headers)
+        $this->postJson('/api/v1/withdrawals', ['amount_cents' => 4000, 'confirmed_address' => $user->payout_address, 'confirmed_fee_cents' => 200, 'token' => 'USDT', 'network' => 'BEP20', 'payment_password' => '123456'], $headers)
             ->assertUnprocessable();
         $this->assertSame(15000, $user->fresh()->balance_cents);
         $this->assertDatabaseCount('withdrawals', 0);
@@ -245,8 +251,10 @@ class PaymentsTest extends TestCase
         DepositMethod::query()->create(['token' => 'USDT', 'network' => $network, 'contract' => $contract, 'confirmations' => 12, 'enabled' => true]);
         DepositAddress::query()->create(['user_id' => $user->id, 'network' => $network, 'address' => $depositAddress]);
         WithdrawalSetting::query()->findOrFail(1)->update(['enabled' => true]);
+        $user->forceFill(['payment_password' => '123456'])->save();
+        $this->createPayoutAccount($network, $destination);
         $headers = ['Authorization' => 'Bearer '.$user->issueApiToken(), 'Idempotency-Key' => 'approved-withdrawal'];
-        $order = $this->postJson('/api/v1/withdrawals', ['amount_cents' => 4000, 'confirmed_address' => $user->payout_address, 'confirmed_fee_cents' => 200], $headers)
+        $order = $this->postJson('/api/v1/withdrawals', ['amount_cents' => 4000, 'confirmed_address' => $user->payout_address, 'confirmed_fee_cents' => 200, 'token' => 'USDT', 'network' => 'BEP20', 'payment_password' => '123456'], $headers)
             ->assertCreated()->assertJsonPath('data.status', 'processing')->json('data');
         $this->artisan('payments:dispatch')->assertSuccessful();
         Http::assertNothingSent();
@@ -255,21 +263,25 @@ class PaymentsTest extends TestCase
             'transaction_hash' => str_repeat('c', 64), 'transfer_index' => 0, 'amount' => '25', 'confirmations' => 12])->assertNoContent();
 
         $this->artisan('payments:dispatch')->assertSuccessful();
+        Http::assertSentCount(1);
+        $administrator = Administrator::query()->create(['name' => 'Sweep operator', 'email' => 'sweep@example.test', 'password' => 'test-password']);
+        $batch = \Illuminate\Support\Facades\DB::table('sweep_batches')->insertGetId(['token' => 'USDT', 'network' => $network, 'destination' => $destination, 'administrator_id' => $administrator->id]);
+        Deposit::query()->update(['sweep_batch_id' => $batch, 'sweep_destination' => $destination]);
         $this->artisan('payments:dispatch')->assertSuccessful();
         Http::assertSentCount(2);
         Http::assertSent(fn (Request $request) => $request->url() === 'https://gateway.example/payouts'
-            && $request->hasHeader('Idempotency-Key', 'withdrawal:'.$order['id']) && $request['amount_cents'] === 4000);
+            && $request->hasHeader('Idempotency-Key', 'withdrawal:'.$order['id']) && $request['amount_cents'] === 3800);
         $sweepReference = 'sweep:'.Deposit::query()->sole()->id.':1';
         Http::assertSent(fn (Request $request) => $request->url() === 'https://gateway.example/sweeps'
             && $request->hasHeader('Idempotency-Key', $sweepReference) && $request['address'] === $destination);
         $this->getJson('/api/v1/withdrawals/'.$order['id'], $headers)->assertOk()->assertJsonPath('data.status', 'processing');
         $this->sendCallback(['type' => 'payout', 'reference' => 'withdrawal:'.$order['id'], 'status' => 'completed', 'address' => $user->payout_address,
-            'amount_cents' => 4000, 'transaction_hash' => str_repeat('d', 64)])->assertNoContent();
+            'amount_cents' => 3800, 'transaction_hash' => str_repeat('d', 64)])->assertNoContent();
         $this->sendCallback(['type' => 'sweep', 'reference' => $sweepReference, 'status' => 'completed', 'network' => $network, 'address' => $destination,
             'transaction_hash' => str_repeat('e', 64)])->assertNoContent();
         $this->getJson('/api/v1/wallet/entries/'.$order['wallet_entry_id'], $headers)->assertOk()->assertJsonPath('data.status', 'completed');
         $this->assertSame('completed', Deposit::query()->sole()->sweep_status);
-        $this->assertSame(13300, $user->fresh()->balance_cents);
+        $this->assertSame(13500, $user->fresh()->balance_cents);
         $this->assertDatabaseCount('wallet_entries', 2);
     }
 
@@ -287,6 +299,37 @@ class PaymentsTest extends TestCase
             ])
             ->assertHasNoActionErrors();
         $this->assertDatabaseHas('deposit_methods', ['contract' => '0x'.str_repeat('a', 40)]);
+    }
+
+    private function createPayoutAccount(string $network, string $address): void
+    {
+        \App\Models\PayoutAccount::query()->create(['network' => $network, 'token' => 'USDT', 'address' => $address,
+            'enabled' => true, 'is_default' => true, 'signing_account' => 'test-signer']);
+    }
+
+    public function test_payout_timeout_cannot_redispatch_and_confirmed_failure_refunds_once(): void
+    {
+        $this->configureGateway();
+        Http::fake(['https://gateway.example/payouts' => Http::response([], 202)]);
+        $address = '0x'.str_repeat('a', 40);
+        $this->createPayoutAccount('BEP20', '0x'.str_repeat('b', 40));
+        $user = User::factory()->create(['balance_cents' => 10000, 'payout_address' => $address]);
+        WithdrawalSetting::query()->findOrFail(1)->update(['enabled' => true, 'minimum_cents' => 1000, 'fee_cents' => 200]);
+        $payments = app(Payments::class);
+        $order = $payments->requestWithdrawal($user->id, 4000, $address, 200, 'timeout-test')['withdrawal'];
+        $payments->approve($order->id);
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        $this->travel(6)->minutes();
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        Http::assertSentCount(1);
+        $this->assertSame('verify', $order->fresh()->status);
+        $this->assertSame(6000, $user->fresh()->balance_cents);
+        $callback = ['type' => 'payout', 'reference' => 'withdrawal:'.$order->id, 'status' => 'failed',
+            'address' => $address, 'amount_cents' => 3800, 'failure_reason' => 'Confirmed failed'];
+        $this->sendCallback($callback)->assertNoContent();
+        $this->sendCallback($callback)->assertNoContent();
+        $this->assertSame(10000, $user->fresh()->balance_cents);
+        $this->assertDatabaseCount('wallet_entries', 2);
     }
 
     private function configureGateway(): void
