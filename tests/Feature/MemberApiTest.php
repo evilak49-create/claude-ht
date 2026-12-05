@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Wallet;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Tests\TestCase;
@@ -50,6 +51,36 @@ class MemberApiTest extends TestCase
         ])->assertOk();
         $this->withToken($login->json('data.access_token'))->postJson('/api/v1/auth/logout')->assertOk();
         $this->getJson('/api/v1/me')->assertUnauthorized();
+    }
+
+    public function test_payment_password_has_its_own_member_rate_limit(): void
+    {
+        $member = User::factory()->create(['password' => 'member-password']);
+        $this->withToken($member->issueApiToken());
+        $path = '/api/v1/me/payment-password';
+        $password = [
+            'current_password' => 'member-password',
+            'payment_password' => '123456',
+            'payment_password_confirmation' => '123456',
+        ];
+
+        for ($i = 0; $i < 8; $i++) {
+            $this->getJson('/api/v1/withdrawals/settings')->assertOk();
+        }
+
+        $this->putJson($path, $password)->assertOk()->assertJsonPath('data.payment_password_set', true);
+        $this->assertTrue(Hash::check('123456', $member->refresh()->payment_password));
+
+        for ($i = 0; $i < 7; $i++) {
+            $this->putJson($path, ['current_password' => 'wrong-login-password'] + $password)
+                ->assertUnprocessable()->assertJsonValidationErrors('current_password');
+        }
+
+        $this->putJson($path, $password)->assertTooManyRequests()->assertHeader('Retry-After');
+        $this->getJson('/api/v1/withdrawals/settings')->assertOk()->assertJsonPath('data.payment_password_set', true);
+
+        $otherMember = User::factory()->create(['password' => 'member-password']);
+        $this->withToken($otherMember->issueApiToken())->putJson($path, $password)->assertOk();
     }
 
     public function test_registration_requires_a_fresh_and_correct_image_code(): void

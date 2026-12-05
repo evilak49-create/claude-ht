@@ -4,6 +4,7 @@ use App\Http\Controllers\MemberAccountController;
 use App\Http\Controllers\MemberProjectsController;
 use App\Http\Controllers\MemberShopController;
 use App\Http\Controllers\MemberWalletController;
+use App\Http\Middleware\ThrottlePaymentPassword;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -26,7 +27,7 @@ Route::prefix('v1')->group(function (): void {
             Route::delete('me/avatar', [MemberAccountController::class, 'resetAvatar']);
         });
         Route::put('me/password', [MemberAccountController::class, 'password'])->middleware('throttle:8,1');
-        Route::put('me/payment-password', [MemberAccountController::class, 'paymentPassword'])->middleware('throttle:8,1');
+        Route::put('me/payment-password', [MemberAccountController::class, 'paymentPassword'])->middleware(ThrottlePaymentPassword::class);
         Route::post('auth/logout', [MemberAccountController::class, 'logout']);
         Route::get('home', [MemberWalletController::class, 'home']);
         Route::get('wallet/entries', [MemberWalletController::class, 'index']);
