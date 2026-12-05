@@ -13,6 +13,7 @@ use Filament\Actions\Action;
 use Filament\Facades\Filament;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Section;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -58,21 +59,31 @@ class RentalApplicationResource extends AdminResource
                 }),
         ])->recordActions([
             Action::make('details')->label('查看详情')
+                ->modalHeading('出租申请详情')
+                ->modalWidth('3xl')
+                ->stickyModalHeader()
+                ->stickyModalFooter()
+                ->modalCancelActionLabel('关闭')
                 ->schema([
-                    TextEntry::make('order_no')->label('订单编号')->copyable(),
-                    TextEntry::make('project_name')->label('项目'),
-                    TextEntry::make('contacts')->label('联系方式')->state(self::contacts(...)),
-                    TextEntry::make('created_at')->label('提交时间')->dateTime(timezone: 'Asia/Singapore'),
-                    TextEntry::make('approved_at')->label('首次出租时间')->dateTime(timezone: 'Asia/Singapore'),
-                    TextEntry::make('review_reason')->label('拒绝原因')->placeholder('—'),
-                    TextEntry::make('cancelled_at')->label('取消时间')->dateTime(timezone: 'Asia/Singapore'),
-                    TextEntry::make('received_cents')->label('已发放')->money('USD', divideBy: 100),
-                    TextEntry::make('account_details')->label('账号资料')
-                        ->visible(fn (): bool => self::canOperate())
-                        ->state(fn (RentalApplication $record): array => self::accountFields($record))
-                        ->listWithLineBreaks()->placeholder('无申请字段')
-                        ->extraAttributes(['style' => 'white-space: pre-wrap; overflow-wrap: anywhere']),
-                    TextEntry::make('terms_version')->label('条款版本'),
+                    Section::make('申请信息')->columns(['sm' => 2])->schema([
+                        TextEntry::make('order_no')->label('订单编号')->copyable(),
+                        TextEntry::make('status')->label('状态')->badge()
+                            ->formatStateUsing(fn (string $state) => RentalApplication::STATUSES[$state] ?? $state),
+                        TextEntry::make('project_name')->label('项目'),
+                        TextEntry::make('contacts')->label('联系方式')->state(self::contacts(...)),
+                        TextEntry::make('created_at')->label('提交时间')->dateTime(timezone: 'Asia/Singapore')->placeholder('—'),
+                        TextEntry::make('approved_at')->label('首次出租时间')->dateTime(timezone: 'Asia/Singapore')->placeholder('—'),
+                        TextEntry::make('received_cents')->label('已发放')->money('USD', divideBy: 100),
+                        TextEntry::make('terms_version')->label('条款版本')->placeholder('—'),
+                        TextEntry::make('cancelled_at')->label('取消时间')->dateTime(timezone: 'Asia/Singapore')
+                            ->visible(fn (RentalApplication $record): bool => $record->cancelled_at !== null),
+                        TextEntry::make('review_reason')->label('拒绝原因')->columnSpanFull()
+                            ->visible(fn (RentalApplication $record): bool => filled($record->review_reason)),
+                    ]),
+                    Section::make('账号资料')->visible(fn (): bool => self::canOperate())->schema([
+                        TextEntry::make('account_details')->hiddenLabel()->state(self::accountFields(...))
+                            ->placeholder('无申请字段'),
+                    ]),
                 ])->modal()->modalSubmitAction(false)->extraModalFooterActions([
                     Action::make('approve')->label('通过')->color('success')->requiresConfirmation()
                         ->visible(fn (RentalApplication $record) => $record->status === 'pending')
@@ -119,15 +130,16 @@ class RentalApplicationResource extends AdminResource
         ])->render());
     }
 
-    private static function accountFields(RentalApplication $record): array
+    private static function accountFields(RentalApplication $record): ?HtmlString
     {
-        if (! self::canOperate()) {
-            return [];
+        if (! self::canOperate() || blank($record->application_fields)) {
+            return null;
         }
-        $data = $record->account_data;
 
-        return collect($record->application_fields)
-            ->map(fn (array $field): string => $field['label'].'：'.($data[$field['key']] ?? '—'))->all();
+        return new HtmlString(view('filament.rental-account-details', [
+            'fields' => $record->application_fields,
+            'values' => $record->account_data,
+        ])->render());
     }
 
     private static function review(RentalApplication $record, Action $action, bool $approved, ?string $reason = null): void

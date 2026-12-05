@@ -39,6 +39,117 @@
 .ops-page .fi-page {
     gap: clamp(1rem, 2vw, 1.75rem);
 }
+
+.fi-body .fi-modal > .fi-modal-window-ctn > .fi-modal-window {
+    --ops-dialog-gutter: clamp(1rem, 3vw, 1.5rem);
+    --ops-dialog-edge: var(--ops-border, #e0e7f0);
+    box-shadow: 0 24px 64px rgb(23 42 70 / .18), 0 0 0 1px var(--ops-dialog-edge);
+}
+.fi-body .fi-modal > .fi-modal-window-ctn > .fi-modal-window > .fi-modal-header {
+    padding: var(--ops-dialog-gutter);
+    border-bottom: 1px solid var(--ops-dialog-edge);
+}
+.fi-body .fi-modal .fi-modal-heading {
+    color: var(--ops-ink, #152238);
+    font-size: 1.125rem;
+    font-weight: 650;
+    line-height: 1.4;
+}
+.fi-body .fi-modal > .fi-modal-window-ctn > .fi-modal-window > .fi-modal-content {
+    padding-block: var(--ops-dialog-gutter);
+}
+.fi-body .fi-modal > .fi-modal-window-ctn > .fi-modal-window > .fi-modal-footer {
+    padding: .85rem var(--ops-dialog-gutter);
+    border-top: 1px solid var(--ops-dialog-edge);
+    background-color: var(--ops-soft, #f7f9fc);
+}
+.fi-body .fi-modal .fi-in-entry-content {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+.fi-body .fi-modal .fi-section {
+    border-radius: .7rem;
+    box-shadow: 0 0 0 1px var(--ops-dialog-edge);
+}
+
+.ops-rental-credentials {
+    width: 100%;
+    overflow: hidden;
+    border: 1px solid var(--ops-dialog-edge, #e0e7f0);
+    border-radius: .6rem;
+}
+.ops-rental-credential {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 26%) minmax(0, 1fr);
+    align-items: start;
+    gap: .35rem .75rem;
+    padding: .7rem .8rem;
+}
+.ops-rental-credential + .ops-rental-credential {
+    border-top: 1px solid var(--ops-dialog-edge, #e0e7f0);
+}
+.ops-rental-credential dt {
+    color: var(--ops-muted, #4b5d74);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.ops-rental-credential dd {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: .55rem;
+    min-width: 0;
+}
+.ops-rental-credential-value {
+    min-width: 0;
+    color: var(--ops-ink, #152238);
+    font-family: ui-monospace, monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.ops-rental-copy-control {
+    display: grid;
+    flex: none;
+    justify-items: center;
+    gap: .2rem;
+}
+.ops-rental-copy-control button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .3rem;
+    min-height: 2.75rem;
+    padding-inline: .55rem;
+    border: 1px solid var(--ops-dialog-edge, #e0e7f0);
+    border-radius: .45rem;
+    background: var(--ops-soft, #f7f9fc);
+    color: var(--ops-link, #1d4ed8);
+    font-weight: 600;
+    cursor: pointer;
+}
+.ops-rental-copy-control button:hover {
+    border-color: currentColor;
+}
+.ops-rental-copy-control button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+.ops-rental-copy-control svg {
+    width: 1rem;
+    height: 1rem;
+}
+.ops-rental-copy-feedback {
+    color: var(--ops-muted, #4b5d74);
+    font-size: .75rem;
+}
+.ops-rental-copy-feedback:empty {
+    display: none;
+}
+@media (max-width: 32rem) {
+    .ops-rental-credential {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
 .ops-page .fi-ta-ctn,
 .ops-page .fi-section {
     border-radius: .8rem;

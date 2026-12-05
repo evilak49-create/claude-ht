@@ -13,6 +13,7 @@ use App\Support\AdminAccess;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Js;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -140,7 +141,12 @@ class ProjectWorkflowTest extends TestCase
         $contacts = $schema->getComponent('contacts')->getState()->toHtml();
         $this->assertStringContainsString('href="https://t.me/RentalMember"', $contacts);
         $this->assertStringContainsString('href="https://wa.me/6581234567"', $contacts);
-        $this->assertContains('密码： secret value ', $schema->getComponent('account_details')->getState());
+        $accountDetails = $schema->getComponent('account_details')->getState()->toHtml();
+        $this->assertStringContainsString('aria-label="复制帐号"', $accountDetails);
+        $this->assertStringContainsString('aria-label="复制密码"', $accountDetails);
+        $this->assertStringContainsString('writeText('.Js::from('example')->toHtml().')', $accountDetails);
+        $this->assertStringContainsString('writeText('.Js::from(' secret value ')->toHtml().')', $accountDetails);
+        $this->assertStringContainsString('已复制', $accountDetails);
 
         $finance = Administrator::query()->create([
             'name' => 'Finance', 'email' => 'finance@example.com', 'password' => 'test-password', 'role' => AdminAccess::FINANCE,
