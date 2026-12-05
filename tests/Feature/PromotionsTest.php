@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\AgentContests\Pages\CreateAgentContest;
 use App\Filament\Resources\AgentContests\Pages\EditAgentContest;
+use App\Filament\Resources\AgentContests\Pages\ListAgentContests;
+use App\Filament\Resources\AgentContests\Pages\ViewAgentContest;
 use App\Filament\Resources\GoldenEggRoundResource\Pages\ListGoldenEggRounds;
 use App\Filament\Resources\InvitationTiers\Pages\CreateInvitationTier;
 use App\Filament\Resources\InvitationTiers\Pages\CreatePurchaseInvitationTier;
@@ -383,6 +385,44 @@ class PromotionsTest extends TestCase
 
         Livewire::test(ListGoldenEggRounds::class)->assertActionHidden('configure')->mountAction('configure')
             ->assertActionNotMounted('configure');
+    }
+
+
+    public function test_agent_contest_header_opens_virtual_configuration_for_the_selected_period(): void
+    {
+        $admin = Administrator::query()->create([
+            'name' => 'Contest Administrator', 'email' => 'contest-admin@example.test', 'password' => 'unused-password',
+        ]);
+        $contest = app(AgentContests::class)->saveConfiguration([
+            'number' => '55', 'starts_at' => now()->addDay(), 'ends_at' => now()->addDays(2), 'prize_cents' => 10000,
+            'first_prize_bps' => 5000, 'second_prize_bps' => 3000, 'third_prize_bps' => 2000,
+        ]);
+        $this->actingAs($admin, 'admin');
+        $response = $this->get('/admin/agent-contests')->assertOk();
+        preg_match('/id="admin-pro-layout" data-layout="([^"]+)"/', $response->getContent(), $matches);
+        $layout = json_decode(html_entity_decode($matches[1] ?? '', ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
+        $activities = collect($layout['groups'])->firstWhere('label', '活动管理');
+        $labels = collect($activities['items'])->pluck('label')
+            ->filter(fn (string $label) => str_contains($label, '代理争霸') || str_contains($label, '虚拟'));
+        $this->assertSame(['代理争霸'], $labels->values()->all());
+
+        $url = url("/admin/agent-contests/{$contest->id}").'?relation=1';
+        Livewire::test(ListAgentContests::class)->assertActionVisible('virtualConfiguration')
+            ->callAction('virtualConfiguration', data: ['contest_id' => $contest->id])
+            ->assertHasNoActionErrors()->assertRedirect($url);
+        $this->get($url)->assertOk()->assertSee('虚拟参赛配置');
+        Livewire::withQueryParams(['relation' => '1'])->test(ViewAgentContest::class, ['record' => $contest->id])
+            ->assertSet('activeRelationManager', '1');
+    }
+
+    public function test_finance_can_list_contests_but_cannot_open_the_virtual_configuration_action(): void
+    {
+        $finance = Administrator::query()->create([
+            'name' => 'Contest Viewer', 'email' => 'contest-finance@example.test', 'password' => 'unused-password',
+            'role' => AdminAccess::FINANCE,
+        ]);
+        $this->actingAs($finance, 'admin')->get('/admin/agent-contests')->assertOk();
+        Livewire::test(ListAgentContests::class)->assertActionHidden('virtualConfiguration');
     }
 
 
