@@ -71,26 +71,18 @@ export function buildBepChain(settings) {
                 : { to: target.destination, value: target.units };
             const gasPrice = (await rpc.getFeeData()).gasPrice;
             if (!gasPrice || gasPrice > BigInt(settings.maxGasPrice)) throw new Error('gas_price_limit');
+            const confirmedBlock = Math.max(0, await rpc.getBlockNumber() - settings.confirmations + 1);
+            const balance = await rpc.getBalance(wallet.address, confirmedBlock);
+            const minimum = gasPrice * 21000n + (tx.value || 0n);
+            if (balance < minimum) return { shortfall: minimum - balance };
             const estimated = await rpc.estimateGas({ ...tx, from: wallet.address });
             const gasLimit = estimated * 12n / 10n + 1n;
             const fee = gasPrice * gasLimit;
-            const balance = await rpc.getBalance(wallet.address);
             if (balance < fee + (tx.value || 0n)) return { shortfall: fee + (tx.value || 0n) - balance };
             const nonce = await rpc.getTransactionCount(wallet.address, 'pending');
             const { Transaction } = await import('ethers');
             const payload = await signer.signTransaction({ ...tx, nonce, gasLimit, gasPrice, chainId: 97, type: 0 });
             return { payload, hash: Transaction.from(payload).hash.slice(2) };
-        },
-        async gasReserve(source, target) {
-            const data = tokenInterface.encodeFunctionData('transfer', [target.destination, target.units]);
-            const balance = await rpc.getBalance(source);
-            const gasPrice = (await rpc.getFeeData()).gasPrice;
-            if (!gasPrice || gasPrice > BigInt(settings.maxGasPrice)) throw new Error('gas_price_limit');
-            const reserve = gasPrice * BigInt(settings.tokenGasLimit);
-            return {
-                amount: reserve > balance ? reserve - balance : 0n,
-                data,
-            };
         },
         async broadcast(signed) { await rpc.broadcastTransaction(signed.payload); },
         async receipt(hash, head) {
@@ -142,14 +134,13 @@ export function buildTronChain(settings) {
             }
             return transfers;
         },
-        async gasReserve(source) {
-            const balance = BigInt(await tron.trx.getBalance(source));
-            const reserve = BigInt(settings.feeLimit) + BigInt(settings.bandwidthReserve);
-            return { amount: reserve > balance ? reserve - balance : 0n };
-        },
         async prepare(wallet, key, target) {
             let transaction;
             if (target.contract) {
+                const account = await request('/walletsolidity/getaccount', { address: wallet.address, visible: true });
+                const balance = BigInt(account.balance ?? 0);
+                const reserve = BigInt(settings.feeLimit) + BigInt(settings.bandwidthReserve);
+                if (balance < reserve) return { shortfall: reserve - balance };
                 const result = await tron.transactionBuilder.triggerSmartContract(
                     target.contract, 'transfer(address,uint256)', { feeLimit: settings.feeLimit },
                     [{ type: 'address', value: target.destination }, { type: 'uint256', value: target.units.toString() }], wallet.address,

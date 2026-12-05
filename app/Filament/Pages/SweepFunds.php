@@ -88,6 +88,7 @@ class SweepFunds extends Page
                 'network' => $method->network, 'token' => $method->token, 'received' => $sweep->total($records),
                 'queued' => $sweep->total($records->where('sweep_status', 'queued')),
                 'sending' => $sweep->total($records->where('sweep_status', 'sending')),
+                'waiting_fee' => $sweep->total($records->where('sweep_status', 'waiting_fee')),
                 'completed' => $sweep->total($records->where('sweep_status', 'completed')),
                 'failed' => $records->where('sweep_status', 'failed')->count(),
             ];

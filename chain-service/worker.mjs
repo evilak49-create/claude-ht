@@ -66,11 +66,11 @@ export class ChainWorker {
 
     approve(body) {
         const cloned = JSON.stringify(body);
-        this.vault.atomic(() => {
-            const old = this.vault.db.prepare('SELECT body FROM jobs WHERE reference=?').get(body.reference);
+        return this.vault.atomic(() => {
+            const old = this.vault.db.prepare('SELECT body,state FROM jobs WHERE reference=?').get(body.reference);
             if (old) {
                 if (old.body !== cloned) throw new Error('sweep_reference_conflict');
-                return;
+                return old.state === 'waiting_fee' ? 'waiting_fee' : 'queued';
             }
             const receipt = this.vault.db.prepare('SELECT body,delivered FROM notifications WHERE reference=?').get(this.depositReference({
                 network: body.network, transaction_hash: body.source_transaction_hash, transfer_index: body.source_transfer_index,
@@ -92,17 +92,20 @@ export class ChainWorker {
 
             this.vault.db.prepare('INSERT INTO jobs(reference,network,body) VALUES (?,?,?)')
                 .run(body.reference, body.network, cloned);
+            return 'queued';
         });
     }
 
     async sweep(network) {
-        const job = this.vault.db.prepare("SELECT * FROM jobs WHERE network=? AND state='pending' ORDER BY rowid LIMIT 1").get(network);
+        const job = this.vault.db.prepare(`
+            SELECT * FROM jobs WHERE network=? AND state IN ('pending','waiting_fee')
+                AND next_check_at<=? ORDER BY state='waiting_fee',rowid LIMIT 1
+        `).get(network, Date.now());
         if (!job) return;
         const chain = this.chains[network];
         const settings = this.settings.networks[network];
         const jobData = JSON.parse(job.body);
         const source = this.vault.byKey(jobData.key_reference);
-        const gasWallet = this.vault.address(network, 'platform:gas');
         const head = await chain.head();
         const existing = this.saved(job.reference + ':token');
         if (existing) {
@@ -117,26 +120,16 @@ export class ChainWorker {
         }
 
         const target = { destination: jobData.address, contract: jobData.contract, units: this.tokenUnits(settings, jobData) };
-        const fundRef = job.reference + ':fee';
-        const funded = this.saved(fundRef);
-        if (funded) {
-            const result = await this.chainResult(chain, funded, head);
-            if (!result) return;
-            if (!result.ok) return this.finish(job, jobData, 'failed', null);
-        } else {
-            const { amount } = await chain.gasReserve(source.address, target);
-            if (amount > 0n) {
-                if (amount > BigInt(settings.maxTopup)) throw new Error('platform_gas_limit');
-                const signed = await chain.prepare(gasWallet, this.vault.decrypt(gasWallet), { destination: source.address, units: amount });
-                if (!signed.hash) return; // Await funds in the platform test wallet.
-                this.persist(fundRef, network, signed);
-                await this.chainResult(chain, signed, head);
-                return;
-            }
-        }
         const signed = await chain.prepare(source, this.vault.decrypt(source), target);
-        if (!signed.hash) return;
-        this.persist(job.reference + ':token', network, signed);
+        if (signed.shortfall > 0n) {
+            this.vault.db.prepare("UPDATE jobs SET state='waiting_fee',next_check_at=? WHERE reference=?")
+                .run(Date.now() + 15000, job.reference);
+            return;
+        }
+        this.vault.atomic(() => {
+            this.persist(job.reference + ':token', network, signed);
+            this.vault.db.prepare("UPDATE jobs SET state='pending',next_check_at=0 WHERE reference=?").run(job.reference);
+        });
         await this.chainResult(chain, signed, head);
     }
 

@@ -64,12 +64,14 @@ class PaymentCustody
         return $source->custody_key_reference;
     }
 
-    public function sweep(string $reference, DepositAddress $source, array $transfer): void
+    public function sweep(string $reference, DepositAddress $source, array $transfer): bool
     {
-        $this->send('/sweeps', $reference, [
+        $response = $this->send('/sweeps', $reference, [
             'key_reference' => $this->keyReference($source),
             'fee_payer' => 'platform',
         ] + $transfer);
+
+        return ($response['status'] ?? null) === 'waiting_fee';
     }
 
     private function verifiedAddress(string $network, array $response): array

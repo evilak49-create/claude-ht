@@ -12,7 +12,7 @@ import { makeHandler } from './server.mjs';
 import { Vault } from './vault.mjs';
 import { ChainWorker } from './worker.mjs';
 
-test('BEP20 deposit and sponsored sweep broadcast and settle on an isolated EVM chain', { timeout:30000 }, async t => {
+test('BEP20 deposit and manually funded sweep settle on an isolated EVM chain', { timeout:30000 }, async t => {
     const chainProvider=ganache.provider({ chain:{ chainId:97, networkId:97 }, logging:{quiet:true} });
     const server=createServer(async (request,response) => {
         let raw='';
@@ -46,7 +46,6 @@ test('BEP20 deposit and sponsored sweep broadcast and settle on an isolated EVM 
     const vault=new Vault(join(dir,'wallets.sqlite'),randomBytes(32));
     t.after(()=>{vault.db.close();rmSync(dir,{recursive:true});});
     const escrowKey=Object.values(chainProvider.getInitialAccounts())[0].secretKey;
-    const sponsor=vault.provision('BEP20','platform:gas',escrowKey);
     const dest=vault.provision('BEP20','platform:treasury');
     const member=vault.provision('BEP20','member:1');
 
@@ -57,7 +56,7 @@ test('BEP20 deposit and sponsored sweep broadcast and settle on an isolated EVM 
     const address=(await contract.getAddress()).toLowerCase();
     const balanceReader=new Contract(address,artifact.abi,rpc);
     const scanFrom=(await rpc.getBlockNumber())+1;
-    const conf={ rpc:rpcUrl,confirmations:1,maxGasPrice:'25000000000',tokenGasLimit:150000,maxTopup:'4000000000000000',
+    const conf={ rpc:rpcUrl,confirmations:1,maxGasPrice:'25000000000',
         tokens:[{token:'USDT',contract:address,decimals:6}],scanFrom };
     const chain=buildBepChain(conf);
     const notifications=[];
@@ -80,6 +79,12 @@ test('BEP20 deposit and sponsored sweep broadcast and settle on an isolated EVM 
         source_address:member.address,address:dest.address,source_transaction_hash:notifications[0].transaction_hash,
         source_transfer_index:notifications[0].transfer_index,amount:'12.5',
     });
+    await worker.sweep('BEP20');
+    assert.equal(vault.db.prepare('SELECT state FROM jobs').get().state,'waiting_fee');
+    assert.equal(vault.db.prepare('SELECT count(*) AS count FROM signed_transactions').get().count,0);
+    await (await signer.sendTransaction({ to:member.address,value:4000000000000000n })).wait();
+    await new Promise(resolve=>setTimeout(resolve,350));
+    vault.db.prepare('UPDATE jobs SET next_check_at=0').run();
     for (let i=0;i<6 && notifications.length<2;i++) {
         await worker.sweep('BEP20');
         await chainProvider.request({method:'evm_mine',params:[]});
@@ -90,6 +95,5 @@ test('BEP20 deposit and sponsored sweep broadcast and settle on an isolated EVM 
     assert.equal(completed.status,'completed');
     assert.equal(await balanceReader.balanceOf(dest.address),12500000n);
     assert.equal(await balanceReader.balanceOf(member.address),0n);
-    const sponsorship=vault.db.prepare("SELECT hash FROM signed_transactions WHERE reference='sweep:1:1:fee'").get();
-    assert.equal((await rpc.getTransaction('0x'+sponsorship.hash)).from.toLowerCase(),sponsor.address);
+    assert.deepEqual(vault.db.prepare('SELECT reference FROM signed_transactions').all().map(row => row.reference),['sweep:1:1:token']);
 });

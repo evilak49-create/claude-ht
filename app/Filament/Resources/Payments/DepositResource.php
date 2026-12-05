@@ -30,7 +30,7 @@ class DepositResource extends Resource
 
     private const STATUSES = ['confirming' => '充值确认中', 'credited' => '已入账', 'below_precision' => '金额低于 1 美分'];
 
-    private const SWEEP_STATUSES = ['queued' => '待归集', 'sending' => '归集中', 'completed' => '已归集', 'failed' => '归集失败'];
+    private const SWEEP_STATUSES = ['queued' => '待归集', 'waiting_fee' => '待补手续费', 'sending' => '归集中', 'completed' => '已归集', 'failed' => '归集失败'];
 
     public static function getNavigationItemActiveRoutePattern(): array
     {

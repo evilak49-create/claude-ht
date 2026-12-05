@@ -30,7 +30,6 @@ export function readSettings() {
         conf.rpc = url.origin;
         if (!Number.isSafeInteger(conf.confirmations) || conf.confirmations < 1 || conf.confirmations > 64) throw new Error('invalid_confirmations');
         if (conf.scanFrom !== undefined && (!Number.isSafeInteger(conf.scanFrom) || conf.scanFrom < 1)) throw new Error('invalid_starting_block');
-        if (BigInt(conf.maxTopup) <= 0n) throw new Error('invalid_topup_limit');
         const tokens = new Set();
         const contracts = new Set();
         for (const token of conf.tokens) {
@@ -121,12 +120,12 @@ export function makeHandler(vault, worker, settings) {
 
                 const [whole, fraction = ''] = data.amount.split('.');
                 const amount = (whole.replace(/^0+(?=\d)/, '') + (fraction ? '.' + fraction : '')).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
-                worker.approve({
+                const status = worker.approve({
                     reference: data.reference, network, token: token.token, contract: token.contract,
                     key_reference: source.key_reference, source_address: source.address, address: treasury,
                     source_transaction_hash: data.source_transaction_hash, source_transfer_index: data.source_transfer_index, amount,
                 });
-                return respond(response, 202, { status: 'queued' });
+                return respond(response, 202, { status });
             }
             return respond(response, 404, { error: 'not_found' });
         } catch (error) {

@@ -64,7 +64,7 @@ test('the address API authenticates callers, returns only a public locator, and 
 });
 
 for (const network of ['BEP20', 'TRC20']) {
-    test(network + ' credited transfer, sponsored sweep and duplicate callbacks survive a retry', async t => {
+    test(network + ' waits for manual funding and retries only the signed token transfer', async t => {
         const { vault } = fixture(t);
         const source = vault.provision(network,'member:7');
         const sponsor = vault.provision(network,'platform:gas');
@@ -75,8 +75,10 @@ for (const network of ['BEP20', 'TRC20']) {
         const chain = {
             head: () => mockFabric.head,
             scan: () => [credited],
-            gasReserve: () => ({ amount:mockFabric.remainingGas }),
             prepare: async (wallet,secret,tx) => {
+                assert.equal(wallet.address, source.address);
+                assert.equal(tx.contract, token.address);
+                if (mockFabric.remainingGas > 0n) return { shortfall: mockFabric.remainingGas };
                 assert.equal(addressFor(network,secret),wallet.address);
                 let payload;
                 if (network === 'BEP20') {
@@ -104,7 +106,7 @@ for (const network of ['BEP20', 'TRC20']) {
         };
         const tokenConf = { token:'USDT', contract:token.address, decimals:6 };
         const settings = { token:'test-authorized-token', callback:'http://127.0.0.1/callback', webhookSecret:'isolated-test-webhook',
-            networks:{[network]:{ tokens:[tokenConf], confirmations:2, scanFrom:5, maxTopup:'10' }} };
+            networks:{[network]:{ tokens:[tokenConf], confirmations:2, scanFrom:5 }} };
         const delivered=[];
         const worker = new ChainWorker(vault,{[network]:chain},settings,async (_, request) => {
             assert.equal(request.headers['X-Payment-Signature'], createHmac('sha256',settings.webhookSecret)
@@ -131,21 +133,26 @@ for (const network of ['BEP20', 'TRC20']) {
         assert.equal((await call(handler,'POST','/sweeps',{...body,reference:'sweep:2:1'})).status,409);
         await worker.sweep(network);
         await worker.sweep(network);
+        const waiting = await call(handler,'POST','/sweeps',body);
+        assert.equal(waiting.status,202);
+        assert.equal(waiting.body.status,'waiting_fee');
+        assert.equal(mockFabric.signed.length,0);
+        assert.equal(mockFabric.broadcasts.length,0);
+        mockFabric.remainingGas=0n;
+        vault.db.prepare('UPDATE jobs SET next_check_at=0').run();
+        await worker.sweep(network);
+        await worker.sweep(network);
         assert.equal(mockFabric.signed.length,1);
         assert.deepEqual(mockFabric.broadcasts,[mockFabric.signed[0].hash,mockFabric.signed[0].hash]);
-        assert.equal(mockFabric.signed[0].sender,sponsor.address);
-        mockFabric.receipts.set(mockFabric.signed[0].hash,{ok:true,transfers:[]});
-        mockFabric.remainingGas=0n;
-        await worker.sweep(network);
-        assert.equal(mockFabric.signed[1].sender,source.address);
-        assert.equal(mockFabric.signed[1].tx.units,25000000n);
-        mockFabric.receipts.set(mockFabric.signed[1].hash,{ok:true,transfers:[{
+        assert.equal(mockFabric.signed[0].sender,source.address);
+        assert.equal(mockFabric.signed[0].tx.units,25000000n);
+        mockFabric.receipts.set(mockFabric.signed[0].hash,{ok:true,transfers:[{
             source:source.address, address:treasury.address, contract:token.address, units:25000000n,
         }]});
         await worker.sweep(network);
         await worker.deliver();
         assert.equal(delivered.length,2);
         assert.equal(delivered[1].status,'completed');
-        assert.equal(delivered[1].transaction_hash,mockFabric.signed[1].hash);
+        assert.equal(delivered[1].transaction_hash,mockFabric.signed[0].hash);
     });
 }

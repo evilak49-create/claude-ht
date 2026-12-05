@@ -410,7 +410,7 @@ class PaymentsTest extends TestCase
             'https://custody.example/addresses/resolve' => Http::sequence()
                 ->push(['address' => $destination, 'key_reference' => 'key_opaque_wrong'])
                 ->push(['address' => $address, 'key_reference' => 'key_opaque_existing']),
-            'https://custody.example/sweeps' => Http::response([], 202),
+            'https://custody.example/sweeps' => Http::response(['status' => 'waiting_fee'], 202),
         ]);
 
         $this->withToken($member->issueApiToken())->postJson('/api/v1/deposits/address', ['token' => 'USDT', 'network' => 'BEP20'])
@@ -434,6 +434,7 @@ class PaymentsTest extends TestCase
         $this->artisan('payments:dispatch')->assertSuccessful();
         $deposit = Deposit::query()->sole();
         $reference = "sweep:{$deposit->id}:1";
+        $this->assertSame('waiting_fee', $deposit->sweep_status);
         $this->assertSame('key_opaque_existing', $source->fresh()->custody_key_reference);
         Http::assertSent(fn (Request $request) => $request->url() === 'https://custody.example/sweeps'
             && $request->hasHeader('Idempotency-Key', $reference)

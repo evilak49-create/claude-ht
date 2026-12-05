@@ -50,7 +50,8 @@ export class Vault {
                 reference TEXT PRIMARY KEY,
                 network TEXT NOT NULL,
                 body TEXT NOT NULL,
-                state TEXT NOT NULL DEFAULT 'pending'
+                state TEXT NOT NULL DEFAULT 'pending',
+                next_check_at INTEGER NOT NULL DEFAULT 0
             );
             CREATE TABLE IF NOT EXISTS signed_transactions (
                 reference TEXT PRIMARY KEY,
@@ -59,6 +60,9 @@ export class Vault {
                 payload TEXT NOT NULL
             );
         `);
+        if (!this.db.prepare('PRAGMA table_info(jobs)').all().some(column => column.name === 'next_check_at')) {
+            this.db.exec('ALTER TABLE jobs ADD COLUMN next_check_at INTEGER NOT NULL DEFAULT 0');
+        }
     }
 
     atomic(run) {

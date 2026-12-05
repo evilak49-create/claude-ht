@@ -21,7 +21,8 @@ class ManualSweep
     {
         $rows = Deposit::query()->where('network', $network)->where('status', 'credited')
             ->where('sweep_status', 'queued')->whereNull('sweep_batch_id')
-            ->whereHas('method', fn ($query) => $query->where('token', $token))->orderBy('id')->get();
+            ->whereHas('method', fn ($query) => $query->where('token', $token))
+            ->with('depositAddress:id,address')->orderBy('id')->get();
 
         $destination = PaymentNetwork::query()->where('code', $network)->value('sweep_address');
 
@@ -29,6 +30,7 @@ class ManualSweep
             'destination' => $destination,
             'ids' => $rows->modelKeys(),
             'addresses' => $rows->pluck('deposit_address_id')->unique()->count(),
+            'source_addresses' => $rows->pluck('depositAddress.address')->filter()->unique()->values()->all(),
             'amount' => $this->total($rows),
             'fingerprint' => hash('sha256', json_encode([$destination, $rows->modelKeys(), $rows->pluck('amount')], JSON_THROW_ON_ERROR)),
         ];

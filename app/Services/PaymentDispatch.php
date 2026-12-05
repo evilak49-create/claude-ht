@@ -62,7 +62,7 @@ class PaymentDispatch
         }
 
         $preferred = $this->custody->configured() ? 'custody' : 'gateway';
-        $deposits = Deposit::query()->whereIn('sweep_status', ['queued', 'sending'])
+        $deposits = Deposit::query()->whereIn('sweep_status', ['queued', 'sending', 'waiting_fee'])
             ->whereNotNull('sweep_batch_id')->whereNotNull('sweep_destination')
             ->where(function (Builder $query) use ($signers, $preferred): void {
                 $query->whereIn('sweep_signer', $signers);
@@ -99,7 +99,10 @@ class PaymentDispatch
                         'amount' => $deposit->amount,
                     ];
                     if ($signer === 'custody') {
-                        $this->custody->sweep($reference, $source, $transfer);
+                        if ($this->custody->sweep($reference, $source, $transfer)) {
+                            Deposit::query()->whereKey($deposit->id)->where('sweep_attempt', $deposit->sweep_attempt)
+                                ->where('sweep_status', 'sending')->update(['sweep_status' => 'waiting_fee']);
+                        }
                     } else {
                         $this->gateway->sweep($reference, $transfer);
                     }
@@ -134,7 +137,7 @@ class PaymentDispatch
             if ($deposit->sweep_status === $event['status'] && $deposit->sweep_transaction_hash === $event['transaction_hash']) {
                 return;
             }
-            abort_unless($deposit->sweep_status === 'sending', 409, '归集状态已经更新。');
+            abort_unless(in_array($deposit->sweep_status, ['sending', 'waiting_fee'], true), 409, '归集状态已经更新。');
             $deposit->update([
                 'sweep_status' => $event['status'],
                 'sweep_transaction_hash' => $event['transaction_hash'],
