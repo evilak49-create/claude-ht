@@ -68,7 +68,7 @@ class WithdrawalResource extends AdminResource
             TextColumn::make('created_at')->label('申请时间')->dateTime('m-d H:i', timezone: 'Asia/Singapore')
                 ->tooltip(fn (Withdrawal $record) => $record->created_at?->timezone('Asia/Singapore')->format('Y-m-d H:i:s').' UTC+8'),
         ])->filters([
-            SelectFilter::make('status')->label('状态')->options(self::STATUSES)->default('review'),
+            SelectFilter::make('status')->label('状态')->options(self::STATUSES),
             SelectFilter::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC']),
             SelectFilter::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20']),
         ])->recordActionsColumnLabel('操作')->recordActions([

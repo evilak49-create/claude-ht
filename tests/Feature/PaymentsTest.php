@@ -38,6 +38,24 @@ class PaymentsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_withdrawal_management_shows_every_status_by_default(): void
+    {
+        $admin = Administrator::query()->create(['name' => 'Payout Operator', 'email' => 'payout-list@example.test', 'password' => 'local-password', 'role' => 'finance']);
+        $this->actingAs($admin, 'admin');
+        $member = User::factory()->create();
+        $orders = collect(['review', 'transfer', 'completed'])->map(fn (string $status) => Withdrawal::query()->create([
+            'user_id' => $member->id, 'idempotency_key' => 'payout-list-'.$status,
+            'address' => '0x'.str_repeat('4', 40), 'amount_cents' => 1000, 'fee_cents' => 0,
+            'total_debit_cents' => 1000, 'token' => 'USDT', 'network' => 'BEP20', 'status' => $status,
+        ]));
+
+        Livewire::test(ManageWithdrawals::class)
+            ->assertCanSeeTableRecords($orders)
+            ->filterTable('status', 'review')
+            ->assertCanSeeTableRecords($orders->take(1))
+            ->assertCanNotSeeTableRecords($orders->skip(1));
+    }
+
     public function test_withdrawal_rules_default_to_enabled_with_no_fee(): void
     {
         $initial = WithdrawalSetting::query()->findOrFail(1);
