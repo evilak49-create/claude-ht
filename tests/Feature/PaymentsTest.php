@@ -31,6 +31,35 @@ class PaymentsTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_deposit_address_and_check_have_separate_limits_from_page_reads(): void
+    {
+        $this->configureGateway();
+        Queue::fake();
+        config(['payments.custody_url' => 'https://custody.example', 'payments.custody_token' => 'isolated-test-credential']);
+        $member = User::factory()->create();
+        $address = '0x'.str_repeat('1', 40);
+        $headers = ['Authorization' => 'Bearer '.$member->issueApiToken()];
+        $input = ['token' => 'USDT', 'network' => 'BEP20'];
+
+        PaymentNetwork::query()->whereKey('BEP20')->update(['enabled' => true]);
+        DepositMethod::query()->create($input + ['contract' => '0x'.str_repeat('2', 40), 'confirmations' => 2, 'enabled' => true]);
+        DepositAddress::query()->create(['user_id' => $member->id, 'network' => 'BEP20', 'address' => $address]);
+
+        for ($i = 0; $i < 32; $i++) {
+            $this->getJson('/api/v1/deposits/status', $headers)->assertOk();
+        }
+        for ($i = 0; $i < 30; $i++) {
+            $this->postJson('/api/v1/deposits/address', $input, $headers)->assertOk()->assertJsonPath('data.address', $address);
+        }
+        $this->postJson('/api/v1/deposits/address', $input, $headers)->assertStatus(429)->assertHeader('Retry-After');
+        for ($i = 0; $i < 10; $i++) {
+            $this->postJson('/api/v1/deposits/checks', $input, $headers)->assertAccepted();
+        }
+        $this->postJson('/api/v1/deposits/checks', $input, $headers)->assertStatus(429);
+        $this->getJson('/api/v1/deposits/methods', $headers)->assertOk();
+        Queue::assertPushed(CheckDepositChain::class, 1);
+    }
+
     public function test_deposit_check_queues_once_expires_and_can_still_report_a_late_credit(): void
     {
         $this->configureGateway();
