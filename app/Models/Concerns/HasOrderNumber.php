@@ -10,7 +10,7 @@ trait HasOrderNumber
     public static function bootHasOrderNumber(): void
     {
         static::creating(function (Model $record): void {
-            $record->setAttribute('order_no', OrderNumber::reserve($record->getConnection()));
+            $record->setAttribute('order_no', OrderNumber::reserve($record->getConnection(), static::ORDER_PREFIX));
         });
     }
 }

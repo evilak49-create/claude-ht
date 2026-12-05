@@ -639,6 +639,22 @@
     "添加收款账户",
     "Add payout account"
   ],
+  "common.copyOrderNumber": [
+    "复制订单编号",
+    "Copy order number"
+  ],
+  "common.orderNumberCopied": [
+    "订单编号已复制",
+    "Order number copied"
+  ],
+  "common.searchOrderNumber": [
+    "搜索订单编号",
+    "Search order number"
+  ],
+  "common.orderNotFound": [
+    "未找到该订单",
+    "Order not found"
+  ],
   "funds.addressCopied": [
     "地址已复制",
     "Address copied"

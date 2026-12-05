@@ -69,12 +69,14 @@ class MemberProjectsController extends Controller
     {
         $filters = $request->validate([
             'status' => ['nullable', Rule::in(array_keys(RentalApplication::STATUSES))],
+            'order_no' => ['sometimes', 'nullable', 'string', 'max:16'],
             'date_from' => ['required_with:date_to', 'nullable', 'date_format:Y-m-d'],
             'date_to' => ['required_with:date_from', 'nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             ...$this->pageRules(),
         ]);
         $language = $this->language($request);
-        $query = RentalApplication::query()->where('user_id', $request->user()->id);
+        $query = RentalApplication::query()->where('user_id', $request->user()->id)
+            ->when($filters['order_no'] ?? null, fn (Builder $query, string $number) => $query->where('order_no', $number));
         if (isset($filters['date_from'], $filters['date_to'])) {
             $query->where('created_at', '>=', BusinessCalendar::dayStart($filters['date_from']))
                 ->where('created_at', '<', BusinessCalendar::dayStart($filters['date_to'])->addDay());

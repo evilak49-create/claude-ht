@@ -10,6 +10,8 @@ class Deposit extends Model
 {
     use HasOrderNumber;
 
+    protected const ORDER_PREFIX = 'CZ';
+
     protected $guarded = ['id'];
 
     protected function casts(): array

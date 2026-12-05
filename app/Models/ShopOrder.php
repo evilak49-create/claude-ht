@@ -11,6 +11,8 @@ class ShopOrder extends Model
 {
     use HasOrderNumber;
 
+    protected const ORDER_PREFIX = 'GM';
+
     protected $guarded = [];
 
     protected function casts(): array

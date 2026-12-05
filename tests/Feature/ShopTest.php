@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Administrator;
 use App\Models\InvitationTier;
 use App\Filament\Resources\ShopItemResource\Pages\DeliverShopItem;
+use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
 use App\Models\ShopItem;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
@@ -60,7 +61,7 @@ class ShopTest extends TestCase
         $this->withHeader('Idempotency-Key', 'buy-test-order');
         $receipt = $this->postJson('/api/v1/shop/orders', $purchase)->assertCreated()->assertJsonPath('data.balance_cents', 3000)->json('data');
         $ids = $receipt['item_ids'];
-        $this->assertMatchesRegularExpression('/^AI[A-Za-z0-9]{12}$/D', $receipt['order_no']);
+        $this->assertMatchesRegularExpression('/^GM-261202-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/D', $receipt['order_no']);
         $this->postJson('/api/v1/shop/orders', $purchase)->assertCreated()->assertJsonPath('data.item_ids', $ids)->assertJsonPath('data.order_no', $receipt['order_no']);
         $this->assertDatabaseCount('shop_orders', 1);
         $this->assertDatabaseCount('shop_items', 3);
@@ -73,13 +74,21 @@ class ShopTest extends TestCase
         $numbers = ShopItem::query()->pluck('order_no')->all();
         $this->assertCount(4, array_unique([$receipt['order_no'], ...$numbers]));
         foreach ($numbers as $number) {
-            $this->assertMatchesRegularExpression('/^AI[A-Za-z0-9]{12}$/D', $number);
+            $this->assertMatchesRegularExpression('/^GM-261202-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/D', $number);
         }
+        $this->getJson('/api/v1/shop/orders?order_no='.$receipt['order_no'])->assertOk()->assertJsonCount(3, 'data');
+        $this->getJson('/api/v1/shop/orders?order_no='.$item['order_no'])->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $ids[0]);
+        $legacy = 'AIAbcD1234xyZ5';
+        DB::table('order_numbers')->insert(['number' => $legacy]);
+        DB::table('shop_items')->where('id', $ids[2])->update(['order_no' => $legacy]);
+        $this->getJson('/api/v1/shop/orders?order_no='.$legacy)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.order_no', $legacy)->assertJsonPath('data.0.purchase_order_no', $receipt['order_no']);
         $start = ['daily_cents' => $item['daily_cents'], 'days' => $item['days'], 'terms_version' => $item['terms']['version'], 'terms_accepted' => true];
         $rentalId = $this->withHeader('Idempotency-Key', 'rent-unit-one')->postJson('/api/v1/shop/items/'.$ids[0].'/rent', $start)
             ->assertCreated()->json('data.rental_id');
         $rental = RentalApplication::query()->findOrFail($rentalId);
-        $this->assertMatchesRegularExpression('/^AI[A-Za-z0-9]{12}$/D', $rental->order_no);
+        $this->assertMatchesRegularExpression('/^ZL-261231-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/D', $rental->order_no);
+        $this->getJson('/api/v1/rentals/applications?order_no='.$rental->order_no)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.order_no', $rental->order_no);
         $this->assertSame(4000, $rental->cost_cents);
         $this->assertSame('active', $rental->status);
         $this->assertEquals(BusinessCalendar::firstPayout(now()), $rental->next_payout_at);
@@ -100,6 +109,9 @@ class ShopTest extends TestCase
 
         $administrator = Administrator::query()->create(['name' => 'Test', 'email' => 'shop-admin@example.test', 'password' => 'fixture-password']);
         $this->actingAs($administrator, 'admin');
+        Livewire::test(ListShopItems::class)->searchTable($legacy)
+            ->assertCanSeeTableRecords([ShopItem::query()->findOrFail($ids[2])])
+            ->assertCanNotSeeTableRecords([ShopItem::query()->findOrFail($ids[0])]);
         Livewire::test(DeliverShopItem::class, ['record' => $ids[1]])->fillForm([
             'account' => 'Test delivery account', 'password' => 'sample-password',
             'notes' => '<p><strong>First note</strong></p><p>Second note</p>',
@@ -109,5 +121,6 @@ class ShopTest extends TestCase
             ->assertJsonPath('data.details', "账号：Test delivery account\n密码：sample-password\n补充说明：First note\nSecond note");
         $this->withHeader('Idempotency-Key', 'delivered-item-rent')->postJson('/api/v1/shop/items/'.$ids[1].'/rent', $start)->assertConflict();
         $this->withToken(User::factory()->create()->issueApiToken())->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertNotFound();
+        $this->getJson('/api/v1/shop/orders?order_no='.$legacy)->assertOk()->assertJsonCount(0, 'data');
     }
 }

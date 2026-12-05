@@ -10,6 +10,8 @@ class ShopItem extends Model
 {
     use HasOrderNumber;
 
+    protected const ORDER_PREFIX = 'GM';
+
     public const STATES = ['owned' => '已购买', 'rented' => '出租中', 'rental_ended' => '出租期满',
         'awaiting_delivery' => '待交付', 'delivered' => '已交付', 'expired' => '已过期', 'cancelled' => '已取消'];
 

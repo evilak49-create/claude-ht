@@ -201,6 +201,7 @@ class MemberPaymentsController extends Controller
     private function recordFilters(Request $request, array $statuses): array
     {
         return $request->validate([
+            'order_no' => ['sometimes', 'nullable', 'string', 'max:16'],
             'page' => ['sometimes', 'integer', 'min:1'],
             'status' => ['sometimes', Rule::in($statuses)],
             'date_from' => ['required_with:date_to', 'date_format:Y-m-d'],
@@ -215,7 +216,7 @@ class MemberPaymentsController extends Controller
                 ->where('created_at', '<', BusinessCalendar::dayStart($filters['date_to'])->addDay());
         }
 
-        return $query;
+        return $query->when($filters['order_no'] ?? null, fn (Builder $query, string $number) => $query->where('order_no', $number));
     }
 
     private function depositPayload(Deposit $deposit): array

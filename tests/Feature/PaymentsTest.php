@@ -138,7 +138,8 @@ class PaymentsTest extends TestCase
         $create($member, 'completed', 7000, '2026-12-03 15:59:59', 'previous-day');
         $create($member, 'review', 2500, '2026-12-03 16:00:00', 'review');
         $create($member, 'transfer', 1000, '2026-12-04 03:00:00', 'transfer');
-        $create($member, 'completed', 5000, '2026-12-04 03:01:00', 'completed');
+        $withdrawal = $create($member, 'completed', 5000, '2026-12-04 03:01:00', 'completed');
+        $this->assertMatchesRegularExpression('/^TX-[0-9]{6}-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/D', $withdrawal->order_no);
         $create($member, 'failed', 2000, '2026-12-04 03:02:00', 'failed');
         $create($other, 'completed', 9000, '2026-12-04 03:03:00', 'other');
 
@@ -151,6 +152,8 @@ class PaymentsTest extends TestCase
             ->assertJsonPath('meta.completed_cents', 5000)->assertJsonPath('meta.processing_cents', 3500);
         $this->getJson($range.'&status=failed')->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.status', 'failed')->assertJsonPath('meta.completed_cents', 5000);
+        $this->getJson($path.'?order_no='.$withdrawal->order_no)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.order_no', $withdrawal->order_no);
         $this->getJson($path.'?status=completed')->assertOk()->assertJsonCount(2, 'data')
             ->assertJsonPath('meta.completed_cents', 12000);
         $this->getJson($path.'?date_from=2026-12-05&date_to=2026-12-04')
@@ -238,6 +241,10 @@ class PaymentsTest extends TestCase
         $this->getJson('/api/v1/deposits/records', $headers)->assertOk()->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.status', 'credited')->assertJsonPath('data.0.amount_cents', 2500)
             ->assertJsonPath('data.0.token', 'USDC')->assertJsonPath('data.0.network', 'BEP20');
+        $orderNo = Deposit::query()->where('user_id', $user->id)->value('order_no');
+        $this->assertMatchesRegularExpression('/^CZ-[0-9]{6}-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/D', $orderNo);
+        $this->getJson('/api/v1/deposits/records?order_no='.$orderNo, $headers)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.order_no', $orderNo);
         $this->getJson('/api/v1/deposits/records', $otherHeaders)->assertOk()->assertJsonCount(0, 'data');
         $this->getJson('/api/v1/deposits/records')->assertUnauthorized();
 

@@ -10,6 +10,8 @@ class InvestmentOrder extends Model
 {
     use HasOrderNumber;
 
+    protected const ORDER_PREFIX = 'TZ';
+
     public const STATUSES = ['active' => '收益中', 'exception' => '异常', 'completed' => '已完成'];
 
     protected $guarded = [];

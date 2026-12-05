@@ -10,6 +10,8 @@ class Withdrawal extends Model
 {
     use HasOrderNumber;
 
+    protected const ORDER_PREFIX = 'TX';
+
     protected $guarded = ['id'];
 
     protected function casts(): array

@@ -49,9 +49,16 @@ class MemberShopController extends Controller
 
     public function records(Request $request): JsonResponse
     {
-        $filters = $request->validate(['status' => ['sometimes', Rule::in(array_keys(ShopItem::STATES))], 'page' => ['sometimes', 'integer', 'min:1']]);
+        $filters = $request->validate([
+            'status' => ['sometimes', Rule::in(array_keys(ShopItem::STATES))],
+            'page' => ['sometimes', 'integer', 'min:1'],
+            'order_no' => ['sometimes', 'nullable', 'string', 'max:16'],
+        ]);
         $query = ShopItem::query()->whereHas('shopOrder', fn ($q) => $q->where('user_id', $request->user()->id))
-            ->with(['shopOrder.rentalProject', 'rentalApplication']);
+            ->with(['shopOrder.rentalProject', 'rentalApplication'])
+            ->when($filters['order_no'] ?? null, fn ($query, string $number) => $query->where(
+                fn ($items) => $items->where('order_no', $number)->orWhereRelation('shopOrder', 'order_no', $number)
+            ));
         $status = $filters['status'] ?? null;
         match ($status) {
             'owned' => $query->where('state', 'owned')->whereHas('shopOrder', fn ($q) => $q->where('action_deadline', '>', now())),

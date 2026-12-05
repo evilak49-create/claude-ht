@@ -11,6 +11,8 @@ class RentalApplication extends Model
 {
     use HasOrderNumber;
 
+    protected const ORDER_PREFIX = 'ZL';
+
     public const STATUSES = ['pending' => '待审核', 'active' => '出租中', 'expired' => '已到期', 'rejected' => '审核未通过', 'cancelled' => '已取消'];
 
     protected $guarded = [];
