@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\HelpArticle;
 use App\Models\RentalProject;
 use App\Models\ShopItem;
 use App\Services\ContentCatalog;
@@ -20,13 +21,19 @@ class MemberShopController extends Controller
         $products = RentalProject::query()->where('is_open', true)->where('sale_price_cents', '>', 0)
             ->whereNotNull('pickup_fee_cents')->orderBy('sort_order')->orderBy('id')->get();
 
-        return response()->json(['data' => $products->map(fn (RentalProject $project) => [
-            'id' => $project->id,
-            'name' => $this->content->text("rental_projects.{$project->id}.name", $language, $project->name)['text'],
-            'description' => $this->content->text("rental_projects.{$project->id}.description", $language, $project->description ?? '')['text'],
-            'icon_url' => $project->icon_url ? url($project->icon_url) : null,
-            'unit_price_cents' => $project->sale_price_cents, 'pickup_fee_cents' => $project->pickup_fee_cents,
-        ])]);
+        return response()->json(['data' => $products->map(function (RentalProject $project) use ($language): array {
+            $localized = $this->content->text("rental_projects.{$project->id}.description", $language, $project->description ?? '')['text'];
+            $description = HelpArticle::displayBody($localized);
+
+            return [
+                'id' => $project->id,
+                'name' => $this->content->text("rental_projects.{$project->id}.name", $language, $project->name)['text'],
+                'description' => $description['text'],
+                'description_html' => $description['html'],
+                'icon_url' => $project->icon_url ? url($project->icon_url) : null,
+                'unit_price_cents' => $project->sale_price_cents, 'pickup_fee_cents' => $project->pickup_fee_cents,
+            ];
+        })]);
     }
 
     public function buy(Request $request): JsonResponse

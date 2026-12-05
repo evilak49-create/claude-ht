@@ -12,7 +12,6 @@ class ManageAnnouncements extends ManageRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()->label('发布公告')
-            ->mutateDataUsing(fn (array $data): array => $data + ['published_at' => now()])];
+        return [CreateAction::make()->label('发布公告')];
     }
 }

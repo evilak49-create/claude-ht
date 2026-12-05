@@ -3,10 +3,11 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
+use App\Filament\Resources\MemberResource\Pages\AdjustMemberBalance;
+use App\Filament\Resources\MemberResource\Pages\ChangeMemberStatus;
 use App\Filament\Resources\MemberResource\Pages\ViewMember;
 use App\Models\Administrator;
 use App\Models\User;
-use App\Services\BusinessRule;
 use App\Services\MemberAdministration;
 use App\Services\ChainAddress;
 use Filament\Actions\ActionGroup;
@@ -17,19 +18,15 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Grid;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
-use App\Services\Wallet;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class MemberResource extends Resource
@@ -100,17 +97,7 @@ class MemberResource extends Resource
         return ActionGroup::make([
             Action::make('adjustBalance')->label('调整余额')->color('warning')
                 ->authorize(fn () => Filament::auth()->user()?->allows('funds.adjust') ?? false)
-                ->modalHeading('调整会员余额')
-                ->modalDescription(fn (User $record): string => "会员 #{$record->id} {$record->name}，当前余额 ".number_format($record->balance_cents / 100, 2).' USD')
-                ->modalSubmitActionLabel('确认调整')
-                ->schema([
-                    Hidden::make('operation_id')->default(fn (): string => (string) Str::uuid())->required()->rule('uuid'),
-                    Select::make('direction')->label('调整方向')->options(['credit' => '加款', 'debit' => '扣款'])->required(),
-                    TextInput::make('amount')->label('金额')->suffix('USD')->numeric()->step(0.01)->minValue(0.01)
-                        ->regex('/^(?:0|[1-9][0-9]{0,9})(?:\.[0-9]{1,2})?$/D')->required(),
-                    Textarea::make('reason')->label('调整原因')->required()->maxLength(500)->rows(3),
-                ])
-                ->action(fn (User $record, array $data, Action $action, Wallet $wallet) => self::adjustBalance($record, $data, $action, $wallet)),
+                ->url(fn (User $record): string => self::getUrl('adjust-balance', ['record' => $record])),
             Action::make('resetLogin')->label('重置登录密码')->requiresConfirmation()
                 ->authorize(fn () => Filament::auth()->user()?->allows('members.status') ?? false)
                 ->action(function (User $record, MemberAdministration $service): void {
@@ -139,8 +126,7 @@ class MemberResource extends Resource
                 }),
             Action::make('changeStatus')->label(fn (User $record) => $record->disabled_at ? '恢复账号' : '禁用账号')
                 ->authorize(fn () => Filament::auth()->user()?->allows('members.status') ?? false)
-                ->schema([Textarea::make('reason')->label('原因')->required()->maxLength(500)])
-                ->action(fn (User $record, array $data, MemberAdministration $service) => $service->changeStatus(Filament::auth()->user(), $record, ! $record->disabled_at, $data['reason'])),
+                ->url(fn (User $record): string => self::getUrl('change-status', ['record' => $record])),
         ])->label('更多操作')->button()->record($record);
 
     }
@@ -205,36 +191,13 @@ class MemberResource extends Resource
         Notification::make()->title('会员资料已保存')->success()->send();
     }
 
-    private static function adjustBalance(User $record, array $data, Action $action, Wallet $wallet): void
-    {
-        $administrator = Filament::auth()->user();
-        abort_unless($administrator instanceof Administrator && $administrator->allows('funds.adjust'), 403);
-        [$whole, $fraction] = array_pad(explode('.', (string) $data['amount'], 2), 2, '');
-        $cents = (int) $whole * 100 + (int) str_pad($fraction, 2, '0');
-        $reference = "member-adjustment:{$administrator->id}:{$data['operation_id']}";
-        $metadata = [
-            'administrator_id' => $administrator->id,
-            'administrator_name' => $administrator->name,
-            'reason' => $data['reason'],
-        ];
-
-        try {
-            if ($data['direction'] === 'credit') {
-                $wallet->credit($record->id, $cents, 'manual_adjustment', $reference, $metadata);
-            } else {
-                $wallet->debit($record->id, $cents, 'manual_adjustment', $reference, $metadata);
-            }
-        } catch (BusinessRule $exception) {
-            throw ValidationException::withMessages([
-                "mountedActions.{$action->getNestingIndex()}.data.amount" => $exception->getMessage(),
-            ]);
-        }
-
-        Notification::make()->title('余额调整已入账')->success()->send();
-    }
-
     public static function getPages(): array
     {
-        return ['index' => ListMembers::route('/'), 'view' => ViewMember::route('/{record}')];
+        return [
+            'index' => ListMembers::route('/'),
+            'view' => ViewMember::route('/{record}'),
+            'adjust-balance' => AdjustMemberBalance::route('/{record}/adjust-balance'),
+            'change-status' => ChangeMemberStatus::route('/{record}/change-status'),
+        ];
     }
 }

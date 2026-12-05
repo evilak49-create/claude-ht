@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\AnnouncementResource\Pages\ManageAnnouncements;
-use App\Filament\Resources\LanguageEntryResource\Pages\ListLanguageEntries;
+use App\Filament\Resources\AnnouncementResource\Pages\CreateAnnouncement;
+use App\Filament\Resources\LanguageEntryResource\Pages\EditLanguageEntry;
 use App\Filament\Resources\SupportConversationResource\Pages\ListSupportConversations;
 use App\Models\Announcement;
 use App\Models\Administrator;
@@ -29,7 +29,7 @@ class ContentRedesignTest extends TestCase
         $member = User::factory()->create();
 
         $this->getJson('/api/v1/announcements')->assertOk()->assertJsonCount(2, 'data')
-            ->assertJsonPath('data.0.id', $newer->id);
+            ->assertJsonPath('data.0.id', $newer->id)->assertJsonPath('data.0.body_html', '<p>正文二</p>');
         $this->withToken($member->issueApiToken())->postJson("/api/v1/announcements/{$newer->id}/dismiss")->assertOk();
         $this->withToken($member->issueApiToken())->getJson('/api/v1/member/announcements')->assertOk()
             ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $older->id);
@@ -80,20 +80,28 @@ class ContentRedesignTest extends TestCase
             'language' => 'zh-CN', 'answer' => '人工客服', 'answered_at' => now(), 'handoff_reason' => 'requested',
         ]);
 
-        $this->get('/admin/announcements')->assertOk()->assertSee('首页公告');
-        $this->get('/admin/language-entries?tableFilters[language][value]=en')->assertOk()->assertSee('简体中文');
+        $this->get('/admin/announcements')->assertOk()->assertSee('首页公告')->assertSee('/admin/announcements/create');
+        $this->get('/admin/language-entries?filters[language][value]=en&search=pack.home')->assertOk()
+            ->assertSee('简体中文')->assertSee('/admin/language-entries/pack.home/edit?language=en');
+        $this->get('/admin/language-entries/pack.home/edit?language=unrecognized')->assertNotFound();
         $this->get('/admin/support-conversations')->assertOk()->assertSee('如何提交？');
         $this->get('/admin/support-settings')->assertOk()->assertSee('外部人工客服链接');
 
-        Livewire::test(ManageAnnouncements::class)
-            ->callAction('create', ['title' => '即时发布', 'body' => '正文'])
-            ->assertHasNoActionErrors();
-        $this->assertNotNull(Announcement::where('title', '即时发布')->firstOrFail()->published_at);
+        $this->get('/admin/announcements/create')->assertOk();
+        Livewire::test(CreateAnnouncement::class)
+            ->fillForm(['title' => '即时发布', 'body' => '<p onclick="alert(1)"><strong>正文</strong></p>'])
+            ->call('create')->assertHasNoFormErrors();
+        $announcement = Announcement::where('title', '即时发布')->firstOrFail();
+        $this->assertNotNull($announcement->published_at);
+        $this->assertSame('<p><strong>正文</strong></p>', $announcement->body);
+        $this->get('/admin/announcements')->assertOk()->assertSee('/admin/announcements/'.$announcement->getRouteKey().'/edit');
+        $this->get('/admin/announcements/'.$announcement->getRouteKey().'/edit')->assertOk();
+        $this->getJson('/api/v1/announcements')
+            ->assertJsonFragment(['id' => $announcement->id, 'body_html' => '<p><strong>正文</strong></p>']);
 
-        Livewire::test(ListLanguageEntries::class)
-            ->callAction(TestAction::make('edit')->table(ContentSource::findOrFail('pack.home')), [
-                'source_text' => '首页', 'translation' => 'Start',
-            ])->assertHasNoActionErrors();
+        Livewire::test(EditLanguageEntry::class, ['record' => 'pack.home'])
+            ->fillForm(['source_text' => '<p>首页</p>', 'translation' => '<p><strong>Start</strong></p>'])
+            ->call('save')->assertHasNoFormErrors();
         $this->getJson('/api/v1/languages/en/pack')->assertJsonPath('data.messages.home', 'Start');
 
         $details = Livewire::test(ListSupportConversations::class)

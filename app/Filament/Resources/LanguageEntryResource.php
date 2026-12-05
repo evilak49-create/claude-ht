@@ -3,20 +3,18 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\LanguageEntryResource\Pages\ListLanguageEntries;
+use App\Filament\Resources\LanguageEntryResource\Pages\EditLanguageEntry;
 use App\Models\Administrator;
 use App\Models\ContentLanguage;
 use App\Models\ContentSource;
 use App\Services\ContentCatalog;
-use App\Services\FrontendCopy;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Textarea;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Validation\ValidationException;
 
 class LanguageEntryResource extends Resource
 {
@@ -68,35 +66,14 @@ class LanguageEntryResource extends Resource
                         default => $query,
                     }),
             ])->recordActions([
-                EditAction::make()->schema(fn (ListLanguageEntries $livewire): array => [
-                    Textarea::make('source_text')->label('简体中文')->required()->rows(4)->maxLength(12000),
-                    Textarea::make('translation')->label('译文')->rows(4)->maxLength(12000)
-                        ->visible($livewire->languageCode() !== ContentCatalog::DEFAULT_LANGUAGE),
-                ])->fillForm(fn (ContentSource $record, ListLanguageEntries $livewire): array => [
-                    'source_text' => $record->source_text,
-                    'translation' => $livewire->translation($record->key),
-                ])->using(function (ContentSource $record, array $data, ListLanguageEntries $livewire): ContentSource {
-                    $language = $livewire->languageCode();
-                    $translation = $data['translation'] ?? '';
-                    if (filled($translation) && ! FrontendCopy::preservesPlaceholders($data['source_text'], $translation)) {
-                        $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
-                        throw ValidationException::withMessages(["{$path}.translation" => '译文必须保留简体中文中的占位符。']);
-                    }
-                    if (! FrontendCopy::preservesPlaceholders($record->source_text, $data['source_text'])) {
-                        $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
-                        throw ValidationException::withMessages(["{$path}.source_text" => '请保留简体中文文案中的占位符。']);
-                    }
-                    $saved = app(FrontendCopy::class)->save($record, $data['source_text'],
-                        $language === ContentCatalog::DEFAULT_LANGUAGE ? [] : [$language => $translation]);
-                    $livewire->clearPack();
-
-                    return $saved;
-                }),
+                EditAction::make()->url(fn (ContentSource $record, ListLanguageEntries $livewire) => static::getUrl('edit', [
+                    'record' => $record, 'language' => $livewire->languageCode(),
+                ])),
             ]);
     }
 
     public static function getPages(): array
     {
-        return ['index' => ListLanguageEntries::route('/')];
+        return ['index' => ListLanguageEntries::route('/'), 'edit' => EditLanguageEntry::route('/{record}/edit')];
     }
 }

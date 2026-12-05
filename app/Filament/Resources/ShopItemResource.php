@@ -3,15 +3,9 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
-use App\Models\Administrator;
+use App\Filament\Resources\ShopItemResource\Pages\DeliverShopItem;
 use App\Models\ShopItem;
-use App\Services\BusinessRule;
-use App\Services\ShopWorkflow;
 use Filament\Actions\Action;
-use Filament\Facades\Filament;
-use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
-use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -57,30 +51,13 @@ class ShopItemResource extends Resource
         ])->recordActions([
             Action::make('deliver')->label('分配账号并交付')
                 ->visible(fn (ShopItem $record) => $record->state === 'awaiting_delivery')
-                ->authorize(fn () => Filament::auth()->user() instanceof Administrator && Filament::auth()->user()->allows('rentals.manage'))
-                ->schema([
-                    TextInput::make('account')->label('账号')->required()->maxLength(255),
-                    TextInput::make('password')->label('密码')->password()->revealable()->required()->maxLength(255),
-                    Textarea::make('notes')->label('补充说明')->maxLength(3000),
-                ])
-                ->action(function (ShopItem $record, Action $action, array $data): void {
-                    try {
-                        $details = implode("\n", array_filter([
-                            '账号：'.$data['account'], '密码：'.$data['password'],
-                            blank($data['notes'] ?? null) ? null : '补充说明：'.$data['notes'],
-                        ]));
-                        app(ShopWorkflow::class)->deliver($record->id, (int) Filament::auth()->id(), $details);
-                        Notification::make()->title('账号已交付')->success()->send();
-                    } catch (BusinessRule $error) {
-                        Notification::make()->title($error->getMessage())->danger()->send();
-                        $action->halt();
-                    }
-                }),
+                ->authorize(fn () => DeliverShopItem::canAccess())
+                ->url(fn (ShopItem $record): string => self::getUrl('deliver', ['record' => $record])),
         ]);
     }
 
     public static function getPages(): array
     {
-        return ['index' => ListShopItems::route('/')];
+        return ['index' => ListShopItems::route('/'), 'deliver' => DeliverShopItem::route('/{record}/deliver')];
     }
 }

@@ -3,23 +3,15 @@
 namespace App\Filament\Resources\RentalProjectResource\Pages;
 
 use App\Filament\Resources\RentalProjectResource;
-use App\Models\RentalProject;
 use Filament\Actions\CreateAction;
-use Filament\Resources\Pages\ManageRecords;
+use Filament\Resources\Pages\ListRecords;
 
-class ManageRentalProjects extends ManageRecords
+class ManageRentalProjects extends ListRecords
 {
     protected static string $resource = RentalProjectResource::class;
 
     protected function getHeaderActions(): array
     {
-        return [
-            CreateAction::make()->authorize(fn (): bool => RentalProjectResource::canManage())->using(function (array $data): RentalProject {
-                $record = RentalProject::query()->create(RentalProjectResource::normalize($data));
-                RentalProjectResource::publish($record);
-
-                return $record;
-            })->databaseTransaction(),
-        ];
+        return [CreateAction::make()->authorize(fn (): bool => RentalProjectResource::canManage())];
     }
 }

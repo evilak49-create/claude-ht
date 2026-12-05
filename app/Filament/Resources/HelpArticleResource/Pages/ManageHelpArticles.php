@@ -12,6 +12,6 @@ class ManageHelpArticles extends ManageRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()->using(fn (array $data) => HelpArticleResource::save($data, $this))];
+        return [CreateAction::make()];
     }
 }

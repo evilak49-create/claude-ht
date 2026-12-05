@@ -49,9 +49,23 @@ class HelpArticle extends Model
 
         $sanitizer = new HtmlSanitizer((new HtmlSanitizerConfig)->allowSafeElements()
             ->allowRelativeLinks()->allowRelativeMedias()
+            ->withMaxInputLength(262144)
             ->allowAttribute('width', 'img')->allowAttribute('height', 'img'));
 
         return $sanitizer->sanitize($body);
+    }
+
+    public static function displayBody(string $body): array
+    {
+        $html = blank($body) ? '' : self::bodyHtml($body);
+        if (strip_tags($body) === $body) {
+            return ['text' => $body, 'html' => $html];
+        }
+
+        $paragraphs = preg_replace('~<br\s*/?>|</(?:p|div|li|blockquote|h[1-6])>~i', "\n", $html);
+        $text = trim(html_entity_decode(strip_tags($paragraphs), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+
+        return ['text' => $text, 'html' => $html];
     }
 
     public function contentKey(string $attribute): string

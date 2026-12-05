@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Announcement;
+use App\Models\HelpArticle;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +18,10 @@ class AnnouncementController extends Controller
                 ->where('user_id', $user->id)->select('announcement_id')))
             ->latest('published_at')->latest('id')->get(['id', 'title', 'body', 'published_at']);
 
-        return response()->json(['data' => $announcements])->header('Cache-Control', 'no-store');
+        return response()->json(['data' => $announcements->map(fn (Announcement $announcement): array => [
+            ...$announcement->toArray(),
+            'body_html' => HelpArticle::bodyHtml($announcement->body),
+        ])])->header('Cache-Control', 'no-store');
     }
 
     public function dismiss(Request $request, int $announcement): JsonResponse

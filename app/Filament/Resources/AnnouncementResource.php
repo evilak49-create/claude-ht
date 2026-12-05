@@ -2,13 +2,16 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Resources\AnnouncementResource\Pages\CreateAnnouncement;
+use App\Filament\Resources\AnnouncementResource\Pages\EditAnnouncement;
 use App\Filament\Resources\AnnouncementResource\Pages\ManageAnnouncements;
 use App\Models\Administrator;
 use App\Models\Announcement;
+use App\Models\HelpArticle;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -39,7 +42,10 @@ class AnnouncementResource extends Resource
     {
         return $schema->components([
             TextInput::make('title')->label('标题')->required()->maxLength(255)->columnSpanFull(),
-            Textarea::make('body')->label('正文')->required()->maxLength(12000)->rows(8)->columnSpanFull(),
+            RichEditor::make('body')->label('正文')->required()->maxLength(12000)->columnSpanFull()
+                ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
+                ->dehydrateStateUsing(fn (string $state): string => HelpArticle::bodyHtml($state))
+                ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]),
         ]);
     }
 
@@ -58,7 +64,7 @@ class AnnouncementResource extends Resource
                 ->trueLabel('已发布')->falseLabel('已下架')])
             ->recordActions([
                 Action::make('preview')->label('预览')->modal()->modalHeading(fn (Announcement $record): string => $record->title)
-                    ->modalContent(fn (Announcement $record) => new HtmlString('<p>'.nl2br(e($record->body)).'</p>'))
+                    ->modalContent(fn (Announcement $record) => new HtmlString('<div class="prose max-w-none">'.HelpArticle::bodyHtml($record->body).'</div>'))
                     ->modalSubmitAction(false)->modalCancelActionLabel('关闭'),
                 EditAction::make(),
                 Action::make('unpublish')->label('下架')->color('danger')->requiresConfirmation()
@@ -72,6 +78,10 @@ class AnnouncementResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => ManageAnnouncements::route('/')];
+        return [
+            'index' => ManageAnnouncements::route('/'),
+            'create' => CreateAnnouncement::route('/create'),
+            'edit' => EditAnnouncement::route('/{record}/edit'),
+        ];
     }
 }

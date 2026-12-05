@@ -3,6 +3,8 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Forms\PublicImageUpload;
+use App\Filament\Resources\RentalProjectResource\Pages\CreateRentalProject;
+use App\Filament\Resources\RentalProjectResource\Pages\EditRentalProject;
 use App\Filament\Resources\RentalProjectResource\Pages\ManageRentalProjects;
 use App\Models\HelpArticle;
 use App\Models\Administrator;
@@ -12,17 +14,17 @@ use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
-use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -43,7 +45,9 @@ class RentalProjectResource extends Resource
         return $schema->components([
             TextInput::make('name')->label('项目名称（简体中文）')->required()->maxLength(255),
             PublicImageUpload::make('icon_url')->label('项目图标')->directory('images/rental-projects'),
-            Textarea::make('description')->label('商品描述')->maxLength(4000)->columnSpanFull(),
+            RichEditor::make('description')->label('商品描述')->maxLength(4000)->columnSpanFull()
+                ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
+                ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]),
             Select::make('registration_tutorial_id')->label('账号注册教程')
                 ->relationship('registrationTutorial', 'title', fn (Builder $query) => $query
                     ->where('published', true)->where('type', HelpArticle::REGISTRATION_TUTORIAL))
@@ -80,7 +84,6 @@ class RentalProjectResource extends Resource
             'shopOrders as purchase_member_count' => fn (Builder $orders) => $orders->select(DB::raw('count(distinct user_id)')),
         ]))->columns([
             TextColumn::make('id')->label('ID')->sortable(),
-            ImageColumn::make('icon_url')->label('图标')->size(36),
             TextColumn::make('name')->label('项目名称')->searchable(),
             TextColumn::make('daily_cents')->label('每日佣金')->money('USD', divideBy: 100),
             TextColumn::make('total_cents')->label('预计总佣金')
@@ -91,12 +94,7 @@ class RentalProjectResource extends Resource
             IconColumn::make('is_open')->label('开放')->boolean(),
             IconColumn::make('show_on_home')->label('首页展示')->boolean(),
         ])->defaultSort('sort_order')->recordActions([
-            EditAction::make()->authorize(fn (): bool => self::canManage())->using(function (RentalProject $record, array $data): RentalProject {
-                $record->update(self::normalize($data));
-                self::publish($record);
-
-                return $record;
-            })->databaseTransaction(),
+            EditAction::make()->authorize(fn (): bool => self::canManage()),
             Action::make('disable')->label('停用')->color('warning')->requiresConfirmation()
                 ->authorize(fn (): bool => self::canManage())
                 ->visible(fn (RentalProject $record): bool => $record->is_open)
@@ -123,9 +121,20 @@ class RentalProjectResource extends Resource
         return $administrator instanceof Administrator && $administrator->allows('projects.manage');
     }
 
+    public static function canCreate(): bool
+    {
+        return self::canManage();
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return self::canManage();
+    }
+
     public static function normalize(array $data): array
     {
         $data['cost_cents'] ??= 0;
+        $data['description'] = filled($data['description'] ?? null) ? HelpArticle::bodyHtml($data['description']) : null;
         if (isset($data['sale_price_cents']) && ! isset($data['pickup_fee_cents'])) {
             throw ValidationException::withMessages(['data.pickup_fee_cents' => '设置商城售价后，请填写每个账号的提货费。']);
         }
@@ -158,6 +167,10 @@ class RentalProjectResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => ManageRentalProjects::route('/')];
+        return [
+            'index' => ManageRentalProjects::route('/'),
+            'create' => CreateRentalProject::route('/create'),
+            'edit' => EditRentalProject::route('/{record}/edit'),
+        ];
     }
 }

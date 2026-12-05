@@ -2,8 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\RentalProjectResource\Pages\CreateRentalProject;
+use App\Filament\Resources\RentalProjectResource\Pages\EditRentalProject;
 use App\Filament\Resources\RentalProjectResource\Pages\ManageRentalProjects;
-use App\Filament\Resources\SiteContentResource\Pages\ManageSiteContent;
+use App\Filament\Resources\SiteContentResource\Pages\EditSiteContent;
 use App\Models\Administrator;
 use App\Models\ContentSource;
 use App\Models\RentalProject;
@@ -30,21 +32,24 @@ class AdminImageUploadTest extends TestCase
 
     public function test_administrator_can_upload_project_icons_and_a_support_avatar(): void
     {
-        Livewire::test(ManageRentalProjects::class)
-            ->callAction('create', [
+        Livewire::test(CreateRentalProject::class)
+            ->fillForm([
                 'name' => 'Rental project', 'icon_url' => [UploadedFile::fake()->image('rental.png')],
                 'cost_cents' => 10000, 'daily_cents' => 600, 'days' => 30, 'sort_order' => 0,
                 'is_open' => false, 'show_on_home' => true,
-            ])->assertHasNoActionErrors();
+                'description' => '<p><strong>Project description</strong><script>alert(1)</script></p>',
+            ])->call('create')->assertHasNoFormErrors();
         $rentalIcon = RentalProject::query()->sole()->icon_url;
         $this->assertStoredImage($rentalIcon, 'rental-projects');
-        $this->getJson('/api/v1/rentals/showcase')->assertJsonPath('data.0.icon_url', $rentalIcon);
+        $this->getJson('/api/v1/rentals/showcase')->assertJsonPath('data.0.icon_url', $rentalIcon)
+            ->assertJsonPath('data.0.description.text', 'Project description')
+            ->assertJsonPath('data.0.description.html', '<p><strong>Project description</strong></p>');
 
         $avatar = ContentSource::findOrFail('support.avatar_url');
-        Livewire::test(ManageSiteContent::class)
-            ->callAction(TestAction::make('edit')->table($avatar), [
+        Livewire::test(EditSiteContent::class, ['record' => $avatar->getRouteKey()])
+            ->fillForm([
                 'source_text' => [UploadedFile::fake()->image('avatar.png')],
-            ])->assertHasNoActionErrors();
+            ])->call('save')->assertHasNoFormErrors();
         $this->assertStoredImage($avatar->refresh()->source_text, 'support');
         $this->getJson('/api/v1/content')->assertJsonPath('data.support.avatar_url.text', $avatar->source_text);
     }
@@ -57,15 +62,17 @@ class AdminImageUploadTest extends TestCase
             'cost_cents' => 10000, 'daily_cents' => 600, 'days' => 30, 'application_fields' => [],
         ]);
 
-        Livewire::test(ManageRentalProjects::class)
-            ->callAction(TestAction::make('edit')->table($project), ['name' => 'Updated rental project'])
-            ->assertHasNoActionErrors();
+        Livewire::test(ManageRentalProjects::class)->assertTableColumnDoesNotExist('icon_url');
+
+        Livewire::test(EditRentalProject::class, ['record' => $project->id])
+            ->fillForm(['name' => 'Updated rental project'])
+            ->call('save')->assertHasNoFormErrors();
         $this->assertSame($oldIcon, $project->refresh()->icon_url);
 
-        Livewire::test(ManageRentalProjects::class)
-            ->callAction(TestAction::make('edit')->table($project), [
+        Livewire::test(EditRentalProject::class, ['record' => $project->id])
+            ->fillForm([
                 'icon_url' => [UploadedFile::fake()->create('document.pdf', 5, 'application/pdf')],
-            ])->assertHasActionErrors(['icon_url']);
+            ])->call('save')->assertHasFormErrors(['icon_url']);
         $this->assertSame($oldIcon, $project->refresh()->icon_url);
     }
 

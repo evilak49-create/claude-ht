@@ -123,10 +123,12 @@ class MemberProjectsController extends Controller
 
     private function projectSummary(RentalProject $project, array $texts): array
     {
+        $description = $texts[$project->getTable().'.'.$project->id.'.description'];
+
         return [
             'id' => $project->id,
             'name' => $texts[$project->getTable().'.'.$project->id.'.name'],
-            'description' => $texts[$project->getTable().'.'.$project->id.'.description'],
+            'description' => array_replace($description, HelpArticle::displayBody($description['text'])),
             'icon_url' => $project->icon_url,
             'is_open' => $project->is_open,
             ...$project->quote(),

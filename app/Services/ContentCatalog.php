@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Jobs\TranslateContent;
 use App\Models\ContentLanguage;
 use App\Models\ContentSource;
+use App\Models\HelpArticle;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -16,6 +17,8 @@ class ContentCatalog
     public const DEFAULT_TAGLINE = '按月签约，按天结算租金';
 
     public const SITE_KEYS = ['home.tagline', 'rental.terms', 'about.body', 'support.name', 'support.greeting'];
+
+    public const RICH_SITE_KEYS = ['rental.terms', 'about.body'];
 
     public const SUPPORT_COPY = ['support.handoff_message', 'support.handoff_label'];
 
@@ -66,12 +69,21 @@ class ContentCatalog
                 $source !== null => 'pending',
                 default => 'missing',
             };
+            $text = $status === 'translated' ? $translation->translation : $sourceText;
             $result[$key] = [
-                'text' => $status === 'translated' ? $translation->translation : $sourceText,
+                'text' => $text,
                 'source_text' => $sourceText,
                 'version' => $version,
                 'translation_status' => $status,
             ];
+            if (in_array($key, self::RICH_SITE_KEYS, true)) {
+                $body = $text === null ? ['text' => null, 'html' => null] : HelpArticle::displayBody($text);
+                $result[$key]['html'] = $body['html'];
+                $result[$key]['text'] = $body['text'];
+                if ($sourceText !== null) {
+                    $result[$key]['source_text'] = $text === $sourceText ? $body['text'] : HelpArticle::displayBody($sourceText)['text'];
+                }
+            }
         }
 
         return $result;

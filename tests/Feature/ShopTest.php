@@ -4,7 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Administrator;
 use App\Models\InvitationTier;
-use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
+use App\Filament\Resources\ShopItemResource\Pages\DeliverShopItem;
 use App\Models\ShopItem;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
@@ -12,7 +12,6 @@ use App\Models\User;
 use App\Services\BusinessCalendar;
 use App\Services\ShopWorkflow;
 use App\Services\Wallet;
-use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
@@ -101,12 +100,13 @@ class ShopTest extends TestCase
 
         $administrator = Administrator::query()->create(['name' => 'Test', 'email' => 'shop-admin@example.test', 'password' => 'fixture-password']);
         $this->actingAs($administrator, 'admin');
-        Livewire::test(ListShopItems::class)->callAction(TestAction::make('deliver')->table(ShopItem::findOrFail($ids[1])), [
+        Livewire::test(DeliverShopItem::class, ['record' => $ids[1]])->fillForm([
             'account' => 'Test delivery account', 'password' => 'sample-password',
-        ])->assertHasNoActionErrors();
+            'notes' => '<p><strong>First note</strong></p><p>Second note</p>',
+        ])->call('save')->assertHasNoErrors();
         $this->assertStringNotContainsString('Test delivery account', DB::table('shop_items')->where('id', $ids[1])->value('delivery_details'));
         $this->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertOk()
-            ->assertJsonPath('data.details', "账号：Test delivery account\n密码：sample-password");
+            ->assertJsonPath('data.details', "账号：Test delivery account\n密码：sample-password\n补充说明：First note\nSecond note");
         $this->withHeader('Idempotency-Key', 'delivered-item-rent')->postJson('/api/v1/shop/items/'.$ids[1].'/rent', $start)->assertConflict();
         $this->withToken(User::factory()->create()->issueApiToken())->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertNotFound();
     }

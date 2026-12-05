@@ -32,11 +32,6 @@ class ListLanguageEntries extends ListRecords
         return array_map(fn (string $key): string => 'pack.'.$key, array_keys($pack));
     }
 
-    public function clearPack(): void
-    {
-        $this->packs = [];
-    }
-
     private function pack(): array
     {
         $code = $this->languageCode();

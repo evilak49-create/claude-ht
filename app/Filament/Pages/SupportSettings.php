@@ -3,13 +3,13 @@
 namespace App\Filament\Pages;
 
 use App\Filament\Forms\PublicImageUpload;
+use App\Filament\Forms\ProseEditor;
 use App\Models\Administrator;
 use App\Models\ContentLanguage;
 use App\Models\ContentSource;
 use App\Services\ContentCatalog;
 use App\Services\FrontendCopy;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
@@ -74,7 +74,7 @@ class SupportSettings extends Page
             ])->columns(2),
             Section::make('AI 设置')->schema([
                 Toggle::make('ai_enabled')->label('启用 AI 接待')->default(true),
-                Textarea::make('ai_rules')->label('AI 回复要求')->maxLength(6000)->rows(4),
+                ProseEditor::plain('ai_rules', 6000)->label('AI 回复要求')->columnSpanFull(),
             ]),
             ...$languageFields,
         ])->statePath('data');
@@ -87,7 +87,7 @@ class SupportSettings extends Page
             $field = $language === null ? $key : 'translations.'.$key.'.'.$language;
             $component = in_array($key, ['name', 'handoff_label'], true)
                 ? TextInput::make($field)->maxLength(255)
-                : Textarea::make($field)->maxLength(3000)->rows(3);
+                : ProseEditor::plain($field, 3000)->columnSpanFull();
             $fields[] = $component->label($label)->required($language === null);
         }
 

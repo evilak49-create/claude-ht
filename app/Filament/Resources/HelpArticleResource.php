@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Resources\HelpArticleResource\Pages\CreateHelpArticle;
+use App\Filament\Resources\HelpArticleResource\Pages\EditHelpArticle;
 use App\Filament\Resources\HelpArticleResource\Pages\ManageHelpArticles;
 use App\Models\ContentSource;
 use App\Models\HelpArticle;
@@ -44,6 +46,7 @@ class HelpArticleResource extends Resource
             TextInput::make('sort_order')->label('排序')->required()->integer()->minValue(0)->default(0),
             TextInput::make('title')->label('简体中文标题')->required()->maxLength(255)->columnSpanFull(),
             RichEditor::make('body')->label('简体中文正文')->required()->maxLength(12000)->columnSpanFull()
+                ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
                 ->fileAttachmentsDisk('public')->fileAttachmentsDirectory('images/articles')
                 ->fileAttachmentsVisibility('public')->fileAttachmentsMaxSize(2048)
                 ->saveUploadedFileAttachmentUsing(fn (TemporaryUploadedFile $file): string =>
@@ -77,25 +80,25 @@ class HelpArticleResource extends Resource
                 Action::make('preview')->label('预览')->modal()->modalHeading(fn (HelpArticle $record): string => $record->title)
                     ->modalContent(fn (HelpArticle $record) => new HtmlString('<div class="prose max-w-none">'.HelpArticle::bodyHtml($record->body).'</div>'))
                     ->modalSubmitAction(false)->modalCancelActionLabel('关闭'),
-                EditAction::make()->using(fn (HelpArticle $record, array $data, ManageHelpArticles $livewire) => self::save($data, $livewire, $record)),
+                EditAction::make(),
                 Action::make('unpublish')->label('下架')->color('danger')->requiresConfirmation()
                     ->visible(fn (HelpArticle $record): bool => $record->published)
                     ->action(fn (HelpArticle $record, Action $action) => self::unpublish($record, $action)),
             ]);
     }
 
-    public static function save(array $data, ManageHelpArticles $livewire, ?HelpArticle $record = null): HelpArticle
+    public static function save(array $data, ?HelpArticle $record = null): HelpArticle
     {
-        return DB::transaction(function () use ($data, $livewire, $record) {
+        return DB::transaction(function () use ($data, $record) {
             $payoutArticle = ContentSource::query()->lockForUpdate()->findOrFail('help.payout_slug');
             $article = $record === null ? new HelpArticle : HelpArticle::query()->lockForUpdate()->findOrFail($record->id);
             unset($data['slug']);
+            $data['body'] = HelpArticle::bodyHtml($data['body']);
             $article->fill($record === null ? ['published' => true] + $data : $data);
             $reference = self::reference($article, $payoutArticle->source_text);
             if ($reference !== null) {
-                $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
                 $field = $article->published ? 'type' : 'published';
-                throw ValidationException::withMessages(["{$path}.{$field}" => $reference]);
+                throw ValidationException::withMessages(["data.{$field}" => $reference]);
             }
             $article->save();
 
@@ -138,6 +141,10 @@ class HelpArticleResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => ManageHelpArticles::route('/')];
+        return [
+            'index' => ManageHelpArticles::route('/'),
+            'create' => CreateHelpArticle::route('/create'),
+            'edit' => EditHelpArticle::route('/{record}/edit'),
+        ];
     }
 }

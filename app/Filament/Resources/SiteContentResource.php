@@ -2,16 +2,18 @@
 
 namespace App\Filament\Resources;
 
+use App\Filament\Forms\ProseEditor;
 use App\Filament\Forms\PublicImageUpload;
+use App\Filament\Resources\SiteContentResource\Pages\EditSiteContent;
 use App\Filament\Resources\SiteContentResource\Pages\ManageSiteContent;
 use App\Models\ContentLanguage;
 use App\Models\ContentSource;
 use App\Models\HelpArticle;
 use App\Services\ContentCatalog;
-use App\Services\FrontendCopy;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Field;
+use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -19,8 +21,6 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 class SiteContentResource extends Resource
@@ -78,22 +78,40 @@ class SiteContentResource extends Resource
             $limit = match (true) {
                 str_contains($key, '.fields.') && str_starts_with($key, 'rental_projects.') => 100,
                 str_ends_with($key, '.name'), str_ends_with($key, '.title'), $key === 'home.tagline' => 255,
-                str_starts_with($key, 'help.') => 6000,
+                str_starts_with($key, 'rental_projects.') && str_ends_with($key, '.description') => 4000,
                 default => 12000,
             };
             $label = self::LABELS[$key] ?? '简体中文';
-            $source = in_array($key, ['home.tagline', 'support.name'], true)
-                ? TextInput::make('source_text')->helperText($key === 'home.tagline' ? '留空时显示「按月签约，按天结算租金」。' : null)
-                : Textarea::make('source_text')->rows(3);
-            $source->label($label)->required($key !== 'home.tagline')->maxLength($limit);
+            $source = self::editor('source_text', $key, $limit)->label($label)->required($key !== 'home.tagline');
+            if ($key === 'home.tagline') {
+                $source->helperText('留空时显示「按月签约，按天结算租金」。');
+            }
 
             $translations = app(ContentCatalog::class)->languages()
                 ->reject(fn (ContentLanguage $language) => $language->code === ContentCatalog::DEFAULT_LANGUAGE)
-                ->map(fn (ContentLanguage $language) => Textarea::make('translations.'.$language->code)
-                    ->label($language->label)->rows(3)->maxLength(12000));
+                ->map(fn (ContentLanguage $language) => self::editor('translations.'.$language->code, $key, 12000)
+                    ->label($language->label));
 
             return [$source, ...$translations];
         });
+    }
+
+    private static function editor(string $name, string $key, int $limit): Field
+    {
+        if (in_array($key, ContentCatalog::RICH_SITE_KEYS, true)
+            || preg_match('/^(?:help\.[a-z0-9-]+\.body|rental_projects\.\d+\.description)$/D', $key)) {
+            return RichEditor::make($name)->maxLength($limit)->columnSpanFull()
+                ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
+                ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
+                ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]);
+        }
+
+        if ($key === 'home.tagline' || str_ends_with($key, '.name') || str_ends_with($key, '.title')
+            || (str_starts_with($key, 'rental_projects.') && str_contains($key, '.fields.'))) {
+            return TextInput::make($name)->maxLength($limit);
+        }
+
+        return ProseEditor::plain($name, $limit)->columnSpanFull();
     }
 
     public static function table(Table $table): Table
@@ -119,44 +137,12 @@ class SiteContentResource extends Resource
             ])
             ->defaultSort('key')
             ->recordActions([
-                EditAction::make()
-                    ->mutateRecordDataUsing(fn (array $data, ContentSource $record) => $data + [
-                        'translations' => in_array($record->key, ContentCatalog::SETTINGS, true) ? [] : app(FrontendCopy::class)->values($record),
-                    ])
-                    ->using(fn (ContentSource $record, array $data, ManageSiteContent $livewire) => self::save($record, $data, $livewire)),
+                EditAction::make()->url(fn (ContentSource $record) => static::getUrl('edit', ['record' => $record])),
             ]);
-    }
-
-    private static function save(ContentSource $record, array $data, ManageSiteContent $livewire): ContentSource
-    {
-        $text = $data['source_text'] ?? null;
-        $translations = $data['translations'] ?? [];
-
-        return DB::transaction(function () use ($record, $text, $translations, $livewire) {
-            if ($record->key === 'help.payout_slug') {
-                ContentSource::query()->lockForUpdate()->findOrFail($record->key);
-                if (! HelpArticle::query()->where('slug', $text)->where('published', true)->where('type', HelpArticle::HELP_CENTER)->exists()) {
-                    $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
-                    throw ValidationException::withMessages(["{$path}.source_text" => '请选择已发布的帮助文章。']);
-                }
-            }
-
-            try {
-                return app(FrontendCopy::class)->save($record, $text, $translations);
-            } catch (ValidationException $exception) {
-                $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
-                $errors = [];
-                foreach ($exception->errors() as $field => $messages) {
-                    $errors["{$path}.{$field}"] = $messages;
-                }
-
-                throw ValidationException::withMessages($errors);
-            }
-        }, 3);
     }
 
     public static function getPages(): array
     {
-        return ['index' => ManageSiteContent::route('/')];
+        return ['index' => ManageSiteContent::route('/'), 'edit' => EditSiteContent::route('/{record}/edit')];
     }
 }

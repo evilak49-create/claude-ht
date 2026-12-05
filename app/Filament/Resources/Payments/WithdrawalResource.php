@@ -7,7 +7,7 @@ use App\Models\Withdrawal;
 use App\Services\Payments;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Forms\Components\Textarea;
+use App\Filament\Resources\Payments\Pages\ReviewWithdrawal;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Select;
 use App\Models\PayoutAccount;
@@ -94,19 +94,17 @@ class WithdrawalResource extends Resource
             Action::make('cancel')->label('取消并全额退回')
                 ->authorize(fn () => auth('admin')->user()?->allows('funds.payout') ?? false)
                 ->visible(fn (Withdrawal $record) => $record->status === 'review')
-                ->schema([Textarea::make('reason')->label('取消原因')->required()->maxLength(255)])
-                ->action(fn (Withdrawal $record, array $data) => app(Payments::class)->cancel($record->id, $data['reason'], auth('admin')->id())),
+                ->url(fn (Withdrawal $record): string => self::getUrl('review', ['record' => $record, 'decision' => 'cancel'])),
             Action::make('reject')->label('拒绝并保留原扣款')->color('danger')
                 ->authorize(fn () => auth('admin')->user()?->allows('funds.payout') ?? false)
                 ->visible(fn (Withdrawal $record) => $record->status === 'review')
-                ->schema([Textarea::make('reason')->label('拒绝原因')->required()->maxLength(255)])
-                ->action(fn (Withdrawal $record, array $data) => app(Payments::class)->reject($record->id, $data['reason'], auth('admin')->id())),
+                ->url(fn (Withdrawal $record): string => self::getUrl('review', ['record' => $record, 'decision' => 'reject'])),
             ])->label('审核操作')->tooltip('审核操作'),
         ]);
     }
 
     public static function getPages(): array
     {
-        return ['index' => ManageWithdrawals::route('/')];
+        return ['index' => ManageWithdrawals::route('/'), 'review' => ReviewWithdrawal::route('/{record}/review/{decision}')];
     }
 }

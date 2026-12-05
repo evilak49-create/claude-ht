@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
-use App\Filament\Resources\MemberResource\Pages\ViewMember;
+use App\Filament\Resources\MemberResource\Pages\AdjustMemberBalance;
 use App\Models\Administrator;
 use App\Models\User;
 use App\Models\WalletEntry;
@@ -77,25 +77,24 @@ class AdminMemberManagementTest extends TestCase
         $administrator = $this->signInAdministrator();
         $member = User::factory()->create(['phone' => '+6581234567']);
         app(Wallet::class)->credit($member->id, 500, 'deposit', 'opening');
-        $form = ['operation_id' => (string) Str::uuid(), 'direction' => 'credit', 'amount' => '12.35', 'reason' => '人工补款'];
-        $action = TestAction::make('adjustBalance');
+        $form = ['operation_id' => (string) Str::uuid(), 'direction' => 'credit', 'amount' => '12.35', 'reason' => '<p><strong>人工补款</strong></p>'];
 
-        Livewire::test(ViewMember::class, ['record' => $member->id])->callAction($action, $form)->assertHasNoActionErrors();
-        Livewire::test(ViewMember::class, ['record' => $member->id])->callAction($action, $form)->assertHasNoActionErrors();
+        Livewire::test(AdjustMemberBalance::class, ['record' => $member->id])->fillForm($form)->call('save')->assertHasNoErrors();
+        Livewire::test(AdjustMemberBalance::class, ['record' => $member->id])->fillForm($form)->call('save')->assertHasNoErrors();
         $entry = WalletEntry::query()->where('type', 'manual_adjustment')->sole();
         $this->assertSame(1235, $entry->amount_cents);
         $this->assertSame(1735, $entry->balance_after_cents);
         $this->assertSame($administrator->id, $entry->metadata['administrator_id']);
         $this->assertSame('人工补款', $entry->metadata['reason']);
 
-        Livewire::test(ViewMember::class, ['record' => $member->id])->callAction($action, [
+        Livewire::test(AdjustMemberBalance::class, ['record' => $member->id])->fillForm([
             'operation_id' => (string) Str::uuid(), 'direction' => 'debit', 'amount' => '17.36', 'reason' => '超额扣款',
-        ])->assertHasActionErrors(['amount']);
+        ])->call('save')->assertHasFormErrors(['amount']);
         $this->assertSame(1735, $member->fresh()->balance_cents);
 
-        Livewire::test(ViewMember::class, ['record' => $member->id])->callAction($action, [
+        Livewire::test(AdjustMemberBalance::class, ['record' => $member->id])->fillForm([
             'operation_id' => (string) Str::uuid(), 'direction' => 'debit', 'amount' => '2.35', 'reason' => '人工扣款',
-        ])->assertHasNoActionErrors();
+        ])->call('save')->assertHasNoErrors();
         $this->assertSame(1500, $member->fresh()->balance_cents);
         $this->assertDatabaseHas('wallet_entries', ['user_id' => $member->id, 'type' => 'manual_adjustment', 'amount_cents' => -235]);
     }

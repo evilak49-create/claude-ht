@@ -136,10 +136,10 @@ class FrontendCopy
     {
         if (preg_match('/^help\.([a-z0-9-]+)\.(title|body)$/D', $key, $matches)) {
             HelpArticle::query()->where('slug', $matches[1])->lockForUpdate()->firstOrFail()->update([$matches[2] => $text]);
-        } elseif (preg_match('/^rental_projects\.(\d+)\.(name|fields\.([a-z0-9_]+))$/D', $key, $matches)) {
+        } elseif (preg_match('/^rental_projects\.(\d+)\.(name|description|fields\.([a-z0-9_]+))$/D', $key, $matches)) {
             $project = RentalProject::query()->lockForUpdate()->findOrFail($matches[1]);
-            if ($matches[2] === 'name') {
-                $project->update(['name' => $text]);
+            if (in_array($matches[2], ['name', 'description'], true)) {
+                $project->update([$matches[2] => $text]);
 
                 return;
             }

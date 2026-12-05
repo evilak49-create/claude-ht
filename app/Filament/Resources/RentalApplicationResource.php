@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\Resources\RentalApplicationResource\Pages\ListRentalApplications;
+use App\Filament\Resources\RentalApplicationResource\Pages\RejectRentalApplication;
 use App\Models\Administrator;
 use App\Models\RentalApplication;
 use App\Services\BusinessRule;
@@ -10,7 +11,6 @@ use App\Services\BusinessCalendar;
 use App\Services\RentalWorkflow;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\DatePicker;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
@@ -92,9 +92,7 @@ class RentalApplicationResource extends Resource
                     Action::make('reject')->label('拒绝')->color('danger')
                         ->visible(fn (RentalApplication $record) => $record->status === 'pending')
                         ->authorize(fn (): bool => self::canOperate())
-                        ->schema([Textarea::make('reason')->label('拒绝原因')->required()->maxLength(1000)])
-                        ->cancelParentActions()
-                        ->action(fn (RentalApplication $record, Action $action, array $data) => self::review($record, $action, false, $data['reason'])),
+                        ->url(fn (RentalApplication $record): string => self::getUrl('reject', ['record' => $record])),
                     Action::make('cancel')->label('提前取消')->color('danger')->requiresConfirmation()
                         ->visible(fn (RentalApplication $record): bool => $record->status === 'active')
                         ->authorize(fn (): bool => self::canOperate())->cancelParentActions()
@@ -143,6 +141,6 @@ class RentalApplicationResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => ListRentalApplications::route('/')];
+        return ['index' => ListRentalApplications::route('/'), 'reject' => RejectRentalApplication::route('/{record}/reject')];
     }
 }

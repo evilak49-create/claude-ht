@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\Payments\Pages\ReviewWithdrawal;
+
 use App\Filament\Pages\SweepFunds;
 use App\Filament\Resources\Payments\Pages\ManageDepositMethods;
 use App\Jobs\CheckDepositChain;
@@ -104,14 +106,21 @@ class PaymentsTest extends TestCase
         $this->assertSame(11000, $user->fresh()->balance_cents);
         $this->assertSame(3800, $withdrawal->amount_cents);
 
-        $payments->reject($withdrawal->id, 'Test rejection');
+        $administrator = Administrator::query()->create([
+            'name' => 'Finance reviewer', 'email' => 'finance-reviewer@example.test', 'password' => 'test-password',
+        ]);
+        $this->actingAs($administrator, 'admin');
+        Livewire::test(ReviewWithdrawal::class, ['record' => $withdrawal->id, 'decision' => 'reject'])
+            ->fillForm(['reason' => '<p><strong>Test rejection</strong></p>'])->call('save')->assertHasNoErrors();
         $payments->reject($withdrawal->id, 'Test rejection');
 
         $this->assertSame(11000, $user->fresh()->balance_cents);
         $this->assertSame('rejected', $withdrawal->fresh()->publicStatus());
+        $this->assertSame('Test rejection', $withdrawal->fresh()->failure_reason);
         $this->assertDatabaseCount('wallet_entries', 1);
         $cancelled = $payments->requestWithdrawal($user->id, 4000, $secondAddress, 200, 'attempt-2')['withdrawal'];
-        $payments->cancel($cancelled->id, 'Cancellation');
+        Livewire::test(ReviewWithdrawal::class, ['record' => $cancelled->id, 'decision' => 'cancel'])
+            ->fillForm(['reason' => '<p>Cancellation</p>'])->call('save')->assertHasNoErrors();
         $payments->cancel($cancelled->id, 'Cancellation');
         $this->assertSame(11000, $user->fresh()->balance_cents);
         $this->assertSame('cancelled', $cancelled->fresh()->publicStatus());
