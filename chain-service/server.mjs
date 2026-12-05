@@ -37,8 +37,9 @@ export function readSettings() {
     for (const network of networks) {
         const conf = raw.networks[network];
         const url = new URL(conf.rpc);
+        const tronHosts = mainnet ? ['api.trongrid.io', 'tron-rpc.publicnode.com'] : ['nile.trongrid.io'];
         if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash
-            || (network === 'TRC20' && url.hostname !== (mainnet ? 'api.trongrid.io' : 'nile.trongrid.io'))) {
+            || (network === 'TRC20' && !tronHosts.includes(url.hostname))) {
             throw new Error('invalid_rpc');
         }
         conf.rpc = url.origin;
@@ -166,7 +167,7 @@ export function makeHandler(vault, worker, settings) {
 
 async function main() {
     const settings = readSettings();
-    if (process.env.CHAIN_TRON_API_KEY_FILE) {
+    if (process.env.CHAIN_TRON_API_KEY_FILE && new URL(settings.networks.TRC20.rpc).hostname.endsWith('.trongrid.io')) {
         settings.networks.TRC20.apiKey = secretFile(process.env.CHAIN_TRON_API_KEY_FILE);
     }
     settings.token = secretFile(process.env.CHAIN_TOKEN_FILE);

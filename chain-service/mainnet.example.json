@@ -3,7 +3,7 @@
     "callback": "https://rental.example/api/v1/payments/callback",
     "networks": {
         "TRC20": {
-            "rpc": "https://api.trongrid.io",
+            "rpc": "https://tron-rpc.publicnode.com",
             "confirmations": 2,
             "feeLimit": 40000000,
             "bandwidthReserve": 3000000,
