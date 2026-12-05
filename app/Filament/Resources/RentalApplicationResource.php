@@ -17,6 +17,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 
 class RentalApplicationResource extends AdminResource
 {
@@ -40,9 +41,7 @@ class RentalApplicationResource extends AdminResource
             TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
             TextColumn::make('user.phone')->label('会员手机')->searchable(),
             TextColumn::make('project_name')->label('项目')->searchable(),
-            TextColumn::make('contacts')->label('联系方式')->state(fn (RentalApplication $record): array => [
-                $record->user?->email, $record->user?->telegram, $record->user?->whatsapp,
-            ])->formatStateUsing(fn ($state) => $state ?: '—')->listWithLineBreaks(),
+            TextColumn::make('contacts')->label('联系方式')->state(self::contacts(...)),
             TextColumn::make('source')->label('来源')->state(fn (RentalApplication $record): string => $record->shopItem ? '商城托管' : '自带账号'),
             TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => RentalApplication::STATUSES[$state]),
             TextColumn::make('daily_cents')->label('每日租金')->money('USD', divideBy: 100),
@@ -62,6 +61,7 @@ class RentalApplicationResource extends AdminResource
                 ->schema([
                     TextEntry::make('order_no')->label('订单编号')->copyable(),
                     TextEntry::make('project_name')->label('项目'),
+                    TextEntry::make('contacts')->label('联系方式')->state(self::contacts(...)),
                     TextEntry::make('created_at')->label('提交时间')->dateTime(timezone: 'Asia/Singapore'),
                     TextEntry::make('approved_at')->label('首次出租时间')->dateTime(timezone: 'Asia/Singapore'),
                     TextEntry::make('review_reason')->label('拒绝原因')->placeholder('—'),
@@ -70,15 +70,10 @@ class RentalApplicationResource extends AdminResource
                     TextEntry::make('account_details')->label('账号资料')
                         ->visible(fn (): bool => self::canOperate())
                         ->state(fn (RentalApplication $record): array => self::accountFields($record))
-                        ->listWithLineBreaks()->placeholder('无申请字段'),
+                        ->listWithLineBreaks()->placeholder('无申请字段')
+                        ->extraAttributes(['style' => 'white-space: pre-wrap; overflow-wrap: anywhere']),
                     TextEntry::make('terms_version')->label('条款版本'),
                 ])->modal()->modalSubmitAction(false)->extraModalFooterActions([
-                    Action::make('revealPassword')->label('显示密码')->color('gray')
-                        ->authorize(fn (): bool => self::canOperate())
-                        ->visible(fn (RentalApplication $record): bool => collect($record->application_fields)->contains('type', 'password'))
-                        ->schema([TextEntry::make('password_details')->label('密码')
-                            ->state(fn (RentalApplication $record): array => self::accountFields($record, true))->listWithLineBreaks()])
-                        ->modal()->modalSubmitAction(false),
                     Action::make('approve')->label('通过')->color('success')->requiresConfirmation()
                         ->visible(fn (RentalApplication $record) => $record->status === 'pending')
                         ->authorize(fn (): bool => self::canOperate())
@@ -111,16 +106,28 @@ class RentalApplicationResource extends AdminResource
         return $administrator instanceof Administrator && $administrator->allows('rentals.manage');
     }
 
-    private static function accountFields(RentalApplication $record, bool $passwordsOnly = false): array
+    private static function contacts(RentalApplication $record): HtmlString
+    {
+        $user = $record->user;
+        $telegram = trim($user?->telegram ?? '');
+        $whatsapp = trim($user?->whatsapp ?? '');
+
+        return new HtmlString(view('filament.rental-contact-links', [
+            'email' => $user?->email,
+            'telegram' => preg_match('/\A@?[A-Za-z0-9_]{1,32}\z/', $telegram) ? ltrim($telegram, '@') : null,
+            'whatsapp' => preg_match('/\A\+?[1-9][0-9]{6,14}\z/', $whatsapp) ? $whatsapp : null,
+        ])->render());
+    }
+
+    private static function accountFields(RentalApplication $record): array
     {
         if (! self::canOperate()) {
             return [];
         }
         $data = $record->account_data;
 
-        return collect($record->application_fields)->filter(fn (array $field): bool => ! $passwordsOnly || $field['type'] === 'password')
-            ->map(fn (array $field): string => $field['label'].'：'.(! $passwordsOnly && $field['type'] === 'password'
-                ? '••••••••' : ($data[$field['key']] ?? '—')))->all();
+        return collect($record->application_fields)
+            ->map(fn (array $field): string => $field['label'].'：'.($data[$field['key']] ?? '—'))->all();
     }
 
     private static function review(RentalApplication $record, Action $action, bool $approved, ?string $reason = null): void

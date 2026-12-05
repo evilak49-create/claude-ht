@@ -8,9 +8,8 @@ use App\Models\HelpArticle;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
 use App\Models\User;
-use App\Models\WalletEntry;
 use App\Services\ContentCatalog;
-use App\Services\Wallet;
+use App\Support\AdminAccess;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -89,7 +88,7 @@ class ProjectWorkflowTest extends TestCase
     {
         $this->travelTo(now()->parse('2026-12-02T01:00:00Z'));
         $staff = Administrator::query()->create(['name' => 'Ops', 'email' => 'ops@example.com', 'password' => 'test-password']);
-        $member = User::factory()->create();
+        $member = User::factory()->create(['telegram' => '@RentalMember', 'whatsapp' => '+6581234567']);
         $project = RentalProject::query()->create([
             'name' => '演示出租', 'cost_cents' => 0, 'daily_cents' => 500, 'days' => 2, 'application_fields' => [
                 ['key' => 'account', 'label' => '帐号', 'type' => 'text', 'required' => true],
@@ -128,6 +127,30 @@ class ProjectWorkflowTest extends TestCase
         $originalIcon = $project->icon_url;
         $project->update(['daily_cents' => 777, 'days' => 3, 'icon_url' => '/storage/images/rental-projects/replacement.webp']);
         $this->getJson("/api/v1/rentals/applications/{$id}")->assertOk()->assertJsonPath('data.icon_url', $originalIcon);
+        $this->actingAs($staff, 'admin');
+        $details = Livewire::test(ListRentalApplications::class)
+            ->call('loadTable')
+            ->assertSeeHtml('href="https://t.me/RentalMember"')
+            ->assertSeeHtml('href="https://wa.me/6581234567"')
+            ->assertSeeHtml('target="_blank" rel="noopener noreferrer"')
+            ->assertDontSee('secret value')
+            ->mountAction(TestAction::make('details')->table($id))
+            ->assertActionMounted(TestAction::make('details')->table($id));
+        $schema = $details->invade()->getMountedActionSchema();
+        $contacts = $schema->getComponent('contacts')->getState()->toHtml();
+        $this->assertStringContainsString('href="https://t.me/RentalMember"', $contacts);
+        $this->assertStringContainsString('href="https://wa.me/6581234567"', $contacts);
+        $this->assertContains('密码： secret value ', $schema->getComponent('account_details')->getState());
+
+        $finance = Administrator::query()->create([
+            'name' => 'Finance', 'email' => 'finance@example.com', 'password' => 'test-password', 'role' => AdminAccess::FINANCE,
+        ]);
+        $this->actingAs($finance, 'admin');
+        $restricted = Livewire::test(ListRentalApplications::class)
+            ->mountAction(TestAction::make('details')->table($id))
+            ->assertActionMounted(TestAction::make('details')->table($id));
+        $this->assertNull($restricted->invade()->getMountedActionSchema()->getComponent('account_details'));
+
         $this->actingAs($staff, 'admin');
         Livewire::test(ListRentalApplications::class)
             ->callAction([TestAction::make('details')->table($id), 'approve'])
