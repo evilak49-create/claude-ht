@@ -14,6 +14,8 @@ use Filament\Actions\ViewAction;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Schema;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Grid;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use App\Services\Wallet;
 use Filament\Actions\Action;
@@ -46,13 +48,14 @@ class MemberResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([
-            TextColumn::make('id')->label('会员编号')->searchable(),
-            TextColumn::make('name')->label('会员名')->searchable(),
+        return $table->searchPlaceholder('搜索会员编号、会员名或手机号')->columns([
+            TextColumn::make('id')->label('编号')->searchable()->formatStateUsing(fn ($state) => '#'.$state),
+            TextColumn::make('name')->label('会员')->searchable()->weight('semibold')->url(fn (User $record) => static::getUrl('view', ['record' => $record])),
             TextColumn::make('phone')->label('手机号')->searchable()->url(fn (User $record) => static::getUrl('view', ['record' => $record])),
-            TextColumn::make('registration_country')->label('注册国家')->placeholder('—'),
+            TextColumn::make('registration_country')->label('注册国家')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('member_types')->label('会员类型')->badge()->state(fn (User $record) => self::types($record)),
-            TextColumn::make('disabled_at')->label('账号状态')->badge()->formatStateUsing(fn () => '禁用')->placeholder('正常'),
+            TextColumn::make('account_status')->label('账号状态')->badge()->state(fn (User $record) => $record->disabled_at ? '禁用' : '正常')
+                ->color(fn (string $state) => $state === '禁用' ? 'danger' : 'success'),
             TextColumn::make('telegram')->label('Telegram')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('whatsapp')->label('WhatsApp')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('promotionChannel.name')->label('渠道')->placeholder('—'),
@@ -60,15 +63,16 @@ class MemberResource extends Resource
             TextColumn::make('invitees_count')->label('邀请人数')->counts('invitees'),
             TextColumn::make('effective_invitees')->label('有效人数')->state(fn (User $record) => $record->invitees()->whereNotNull('first_rental_at')->count()),
             TextColumn::make('balance_cents')->label('当前余额')->money('USD', divideBy: 100)->visible(fn () => Filament::auth()->user()?->allows('funds.view') ?? false),
-            TextColumn::make('invite_code')->label('邀请码'),
-            TextColumn::make('created_at')->label('注册时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
+            TextColumn::make('invite_code')->label('邀请码')->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('created_at')->label('注册时间')->dateTime('m-d H:i', timezone: 'Asia/Singapore')->sortable()
+                ->tooltip(fn (User $record) => $record->created_at?->timezone('Asia/Singapore')->format('Y-m-d H:i:s').' UTC+8'),
         ])->defaultSort('id', 'desc')->filters([
             SelectFilter::make('channel')->label('渠道')->relationship('promotionChannel', 'name'),
             SelectFilter::make('account_state')->label('账号状态')->options(['active' => '正常', 'disabled' => '禁用'])
                 ->query(fn ($query, array $data) => match ($data['value'] ?? null) {
                     'active' => $query->whereNull('disabled_at'), 'disabled' => $query->whereNotNull('disabled_at'), default => $query,
                 }),
-        ])->recordActions([
+        ], layout: FiltersLayout::AboveContent)->recordActions([
             ViewAction::make()->label('查看详情'),
             Action::make('edit')->label('编辑')
                 ->authorize(fn () => Filament::auth()->user()?->allows('members.edit') ?? false)
@@ -142,7 +146,8 @@ class MemberResource extends Resource
     public static function infolist(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('账号信息')->schema([
+            Grid::make(['default' => 1, 'xl' => 2])->schema([
+            Section::make('账号信息')->icon('heroicon-o-identification')->schema([
                 TextEntry::make('id')->label('会员 ID'), TextEntry::make('phone')->label('手机号'),
                 TextEntry::make('name')->label('会员名'), TextEntry::make('email')->label('邮箱'),
                 TextEntry::make('telegram')->label('Telegram'), TextEntry::make('whatsapp')->label('WhatsApp'),
@@ -150,17 +155,18 @@ class MemberResource extends Resource
                 TextEntry::make('created_at')->label('注册时间')->dateTime(timezone: 'Asia/Singapore'),
                 TextEntry::make('last_login_at')->label('最后登录')->dateTime(timezone: 'Asia/Singapore'),
             ])->columns(2),
-            Section::make('资金和收款信息')->visible(fn () => Filament::auth()->user()?->allows('funds.view') ?? false)->schema([
-                TextEntry::make('balance_cents')->label('可用余额')->money('USD', divideBy: 100),
+            Section::make('资金和收款信息')->icon('heroicon-o-wallet')->visible(fn () => Filament::auth()->user()?->allows('funds.view') ?? false)->schema([
+                TextEntry::make('balance_cents')->label('可用余额')->money('USD', divideBy: 100)->size('lg')->weight('semibold')->columnSpanFull(),
                 TextEntry::make('payout_token')->label('币种'), TextEntry::make('payout_network')->label('网络'),
-                TextEntry::make('payout_address')->label('地址')->copyable(),
-            ]),
-            Section::make('来源与邀请')->schema([
+                TextEntry::make('payout_address')->label('收款地址')->copyable()->columnSpanFull(),
+            ])->columns(2),
+            Section::make('来源与邀请')->icon('heroicon-o-user-group')->schema([
                 TextEntry::make('promotionChannel.name')->label('来源渠道'),
                 TextEntry::make('inviter.phone')->label('上级手机号')->url(fn (User $record) => $record->inviter_id ? static::getUrl('view', ['record' => $record->inviter_id]) : null),
                 TextEntry::make('invitees_count')->label('邀请人数')->state(fn (User $record) => $record->invitees()->count()),
                 TextEntry::make('effective_invitees')->label('有效人数')->state(fn (User $record) => $record->invitees()->whereNotNull('first_rental_at')->count()),
-            ]),
+            ])->columns(['default' => 2, 'lg' => 4])->columnSpanFull(),
+            ])->columnSpanFull(),
         ]);
     }
 

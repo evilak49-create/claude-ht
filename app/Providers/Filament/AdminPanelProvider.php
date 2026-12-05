@@ -14,6 +14,7 @@ use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Colors\Color;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -39,8 +40,13 @@ class AdminPanelProvider extends PanelProvider
                 '会员管理', '出租管理', '推广管理', '活动管理', '资金管理', '内容管理', '客服管理', '系统管理',
             ])
             ->colors([
-                'primary' => Color::Amber,
+                'primary' => Color::Blue,
             ])
+            ->renderHook(PanelsRenderHook::STYLES_AFTER, fn () => view('filament.operations-styles'))
+            ->renderHook(PanelsRenderHook::SIDEBAR_START, fn () => view('filament.workspace.sidebar'))
+            ->renderHook(PanelsRenderHook::TOPBAR_LOGO_AFTER, fn () => view('filament.workspace.topbar'))
+            ->renderHook(PanelsRenderHook::TOPBAR_END, fn () => view('filament.workspace.search'))
+            ->renderHook(PanelsRenderHook::CONTENT_BEFORE, fn () => view('filament.workspace.tabs'))
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([

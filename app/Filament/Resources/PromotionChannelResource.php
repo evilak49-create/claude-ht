@@ -6,6 +6,7 @@ use App\Filament\Resources\PromotionChannelResource\Pages\ManagePromotionChannel
 use App\Models\PromotionChannel;
 use App\Services\ChannelAttribution;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -115,7 +116,8 @@ class PromotionChannelResource extends Resource
         return $table->columns([
             TextColumn::make('id')->label('ID'),
             TextColumn::make('name')->label('渠道名称')->searchable(),
-            TextColumn::make('link')->label('投放链接')->state(fn (PromotionChannel $record) => $record->publicLink())->copyable(),
+            TextColumn::make('link')->label('投放链接')->state(fn (PromotionChannel $record) => $record->publicLink())->limit(31)
+                ->tooltip(fn (PromotionChannel $record) => $record->publicLink())->copyable(),
             TextColumn::make('tracking_type')->label('埋点')->formatStateUsing(fn ($state) => self::TYPES[$state] ?? $state),
             $metric('visits', '访客'), $metric('cost_visits', '访客成本'),
             $metric('registrations', '注册'), $metric('cost_registrations', '注册成本'),
@@ -129,6 +131,7 @@ class PromotionChannelResource extends Resource
             ])->query(fn ($query) => $query),
         ])->recordActions([
             EditAction::make()->mutateDataUsing(static::prepareTrackingData(...)),
+            ActionGroup::make([
             Action::make('trackingEvents')->label('回传记录')
                 ->authorize(fn (): bool => static::canAccess())
                 ->modalHeading('最近 20 条回传记录')->modalSubmitAction(false)->modalCancelActionLabel('关闭')->modalWidth('5xl')
@@ -147,6 +150,7 @@ class PromotionChannelResource extends Resource
                     'created_at' => now(), 'updated_at' => now(),
                 ]], ['promotion_channel_id', 'day'], ['amount_cents', 'updated_at']);
             }),
+            ])->label('更多操作')->tooltip('更多操作'),
         ]);
     }
 

@@ -1,0 +1,123 @@
+(() => {
+    function readTabs(key) {
+        try {
+            const tabs = JSON.parse(sessionStorage.getItem(key) || '[]');
+            return Array.isArray(tabs) ? tabs.filter(tab => tab && typeof tab.url === 'string' && typeof tab.label === 'string') : [];
+        } catch {
+            return [];
+        }
+    }
+
+    function samePage(url) {
+        try {
+            const parsed = new URL(url, location.origin);
+            return parsed.origin === location.origin && (parsed.pathname === '/admin' || parsed.pathname.startsWith('/admin/'))
+                ? parsed : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function initializeTabs(nav) {
+        if (nav.dataset.ready) return;
+        nav.dataset.ready = 'true';
+        const list = nav.querySelector('[data-ops-tab-list]');
+        const home = samePage(nav.dataset.home);
+        const key = 'rental-admin-workspace:' + nav.dataset.account;
+        const current = location.pathname;
+        const label = document.querySelector('.fi-header-heading')?.textContent.trim() || nav.dataset.page;
+        let tabs = readTabs(key).filter(tab => samePage(tab.url));
+
+        function save() {
+            try { sessionStorage.setItem(key, JSON.stringify(tabs)); } catch { /* tab history is optional */ }
+        }
+
+        function render() {
+            list.replaceChildren();
+            for (const tab of tabs) {
+                const target = samePage(tab.url);
+                const entry = document.createElement('div');
+                entry.className = 'ops-tab';
+                const active = target.pathname === current;
+                if (active) entry.classList.add('is-current');
+
+                const link = document.createElement('a');
+                link.href = target.href;
+                link.textContent = tab.label;
+                link.title = tab.label;
+                if (active) link.setAttribute('aria-current', 'page');
+
+                const close = document.createElement('button');
+                close.type = 'button';
+                close.textContent = '×';
+                close.setAttribute('aria-label', '关闭' + tab.label);
+                close.addEventListener('click', () => {
+                    const index = tabs.indexOf(tab);
+                    tabs = tabs.filter(item => item !== tab);
+                    save();
+                    if (active) {
+                        location.assign(samePage(tabs[Math.max(0, index - 1)]?.url)?.href || home?.href || '/admin');
+                    } else {
+                        render();
+                        list.children[Math.min(index, tabs.length - 1)]?.querySelector('button')?.focus();
+                    }
+                });
+                entry.append(link, close);
+                list.append(entry);
+                if (active) requestAnimationFrame(() => entry.scrollIntoView({block:'nearest', inline:'nearest'}));
+            }
+        }
+
+        if (!home || current !== home.pathname) {
+            const url = location.pathname + location.search;
+            const existing = tabs.find(tab => samePage(tab.url)?.pathname === current);
+            if (existing) Object.assign(existing, {url, label});
+            else tabs = [...tabs, {url, label}].slice(-8);
+        } else {
+            nav.querySelector('.ops-home-tab')?.setAttribute('aria-current', 'page');
+        }
+        save();
+        render();
+    }
+
+    function initializeSearch(root) {
+        if (root.dataset.ready) return;
+        root.dataset.ready = 'true';
+        const button = root.querySelector('[data-ops-search-open]');
+        const dialog = root.querySelector('dialog');
+        const query = root.querySelector('[data-ops-search-query]');
+        const results = [...root.querySelectorAll('[data-ops-search-result]')];
+        const open = () => {
+            if (!dialog.open) dialog.showModal();
+            query.focus();
+        };
+        button.addEventListener('click', open);
+        root.querySelector('[data-ops-search-close]').addEventListener('click', () => dialog.close());
+        dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+        query.addEventListener('input', () => {
+            const text = query.value.trim().toLocaleLowerCase();
+            for (const result of results) result.hidden = !result.textContent.toLocaleLowerCase().includes(text);
+            root.querySelector('[data-ops-search-empty]').hidden = results.some(result => !result.hidden);
+        });
+        query.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                results.find(result => !result.hidden)?.querySelector('a')?.click();
+            }
+        });
+        document.addEventListener('keydown', event => {
+            if (!root.isConnected || event.key.toLowerCase() !== 'k' || !(event.ctrlKey || event.metaKey)) return;
+            event.preventDefault();
+            open();
+        });
+    }
+
+    function initialize() {
+        document.querySelectorAll('[data-ops-tabs]').forEach(initializeTabs);
+        document.querySelectorAll('[data-ops-search]').forEach(initializeSearch);
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize);
+    else initialize();
+    document.addEventListener('livewire:navigated', initialize);
+})();

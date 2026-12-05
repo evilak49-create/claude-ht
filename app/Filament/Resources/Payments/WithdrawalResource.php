@@ -6,6 +6,7 @@ use App\Filament\Resources\Payments\Pages\ManageWithdrawals;
 use App\Models\Withdrawal;
 use App\Services\Payments;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Select;
@@ -14,6 +15,7 @@ use App\Models\Administrator;
 use Illuminate\Validation\ValidationException;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 
@@ -29,29 +31,37 @@ class WithdrawalResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('created_at')->columns([
-            TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
-            TextColumn::make('user.name')->label('会员')->searchable(),
-            TextColumn::make('user.phone')->label('手机号')->searchable(),
-            TextColumn::make('token')->label('币种'),
-            TextColumn::make('network')->label('网络'),
-            TextColumn::make('address')->label('订单收款地址')->searchable()->copyable(),
-            TextColumn::make('amount_cents')->label('预计到账')->formatStateUsing(fn (int $state) => number_format($state / 100, 2)),
+        return $table->defaultSort('created_at')->searchPlaceholder('搜索订单号、会员、地址或哈希')->columns([
+            TextColumn::make('order_no')->label('订单号')->searchable()->copyable()->weight('semibold')->color('primary')->action('summary'),
+            TextColumn::make('user.name')->label('会员')->searchable()->description(fn (Withdrawal $record) => $record->user?->phone),
+            TextColumn::make('user.phone')->label('手机号')->searchable()->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('token')->label('币种／网络')->badge()->color('gray')->formatStateUsing(fn (string $state, Withdrawal $record) => $state.' · '.$record->network),
+            TextColumn::make('address')->label('收款地址')->searchable()->copyable()->formatStateUsing(fn (string $state) => strlen($state) > 16 ? substr($state, 0, 7).'…'.substr($state, -6) : $state),
+            TextColumn::make('amount_cents')->label('预计到账')->weight('semibold')->formatStateUsing(fn (int $state, Withdrawal $record) => number_format($state / 100, 2).' '.$record->token),
             TextColumn::make('fee_cents')->label('手续费')->money('USD', divideBy: 100),
             TextColumn::make('total_debit_cents')->label('申请金额')->money('USD', divideBy: 100),
-            TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => self::STATUSES[$state]),
-            TextColumn::make('transaction_hash')->label('交易哈希')->limit(16)->copyable()->searchable(),
-            TextColumn::make('reviewer.name')->label('审核人')->toggleable(),
-            TextColumn::make('reviewed_at')->label('审核时间')->dateTime()->toggleable(),
-            TextColumn::make('failure_reason')->label('失败原因')->wrap()->toggleable(),
-            TextColumn::make('created_at')->label('申请时间')->dateTime(),
+            TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => self::STATUSES[$state])
+                ->color(fn (string $state) => match ($state) {
+                    'review', 'verify' => 'warning', 'transfer' => 'info', 'completed' => 'success', 'failed', 'rejected' => 'danger', default => 'gray',
+                }),
+            TextColumn::make('transaction_hash')->label('交易哈希')->limit(16)->copyable()->searchable()->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('reviewer.name')->label('审核人')->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('reviewed_at')->label('审核时间')->dateTime()->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('failure_reason')->label('失败原因')->wrap()->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('created_at')->label('申请时间')->dateTime('m-d H:i', timezone: 'Asia/Singapore')
+                ->tooltip(fn (Withdrawal $record) => $record->created_at?->timezone('Asia/Singapore')->format('Y-m-d H:i:s').' UTC+8'),
         ])->filters([
             SelectFilter::make('status')->label('状态')->options(self::STATUSES)->default('review'),
             SelectFilter::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC']),
             SelectFilter::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20']),
-        ])->recordActions([
+        ], layout: FiltersLayout::AboveContent)->recordActions([
+            Action::make('summary')->label('查看')->button()->color('gray')
+                ->modalHeading(fn (Withdrawal $record) => '出款详情 · '.$record->order_no)
+                ->modalContent(fn (Withdrawal $record) => view('filament.payments.withdrawal-summary', ['record' => $record]))
+                ->modalSubmitAction(false)->modalCancelActionLabel('关闭'),
+            ActionGroup::make([
             Action::make('approve')->label('通过并安排转账')
-                ->modalDescription(fn (Withdrawal $record) => $record->network.' '.$record->address.' · '.number_format($record->amount_cents / 100, 2).' '.$record->token)
+                ->modalContent(fn (Withdrawal $record) => view('filament.payments.withdrawal-summary', ['record' => $record]))
                 ->schema([
                     Select::make('payout_account_id')->label('付款地址')->required()
                         ->options(fn (Withdrawal $record) => PayoutAccount::query()->where('token', $record->token)->where('network', $record->network)->where('enabled', true)->pluck('address', 'id'))
@@ -78,6 +88,7 @@ class WithdrawalResource extends Resource
                 ->visible(fn (Withdrawal $record) => $record->status === 'review')
                 ->schema([Textarea::make('reason')->label('拒绝原因')->required()->maxLength(255)])
                 ->action(fn (Withdrawal $record, array $data) => app(Payments::class)->reject($record->id, $data['reason'], auth('admin')->id())),
+            ])->label('审核操作')->tooltip('审核操作'),
         ]);
     }
 

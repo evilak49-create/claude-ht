@@ -11,6 +11,23 @@ class ViewMember extends ViewRecord
 {
     protected static string $resource = MemberResource::class;
 
+    public function getExtraBodyAttributes(): array
+    {
+        return ['class' => 'ops-page ops-member-detail'];
+    }
+
+    public function getTitle(): string
+    {
+        return $this->getRecord()->name ?: '会员详情';
+    }
+
+    public function getSubheading(): ?string
+    {
+        $member = $this->getRecord();
+
+        return '会员 #'.$member->id.' · '.($member->disabled_at ? '禁用' : '正常');
+    }
+
     protected function getHeaderActions(): array
     {
         $member = $this->getRecord();

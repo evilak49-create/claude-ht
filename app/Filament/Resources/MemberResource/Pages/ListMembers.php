@@ -8,4 +8,9 @@ use Filament\Resources\Pages\ListRecords;
 class ListMembers extends ListRecords
 {
     protected static string $resource = MemberResource::class;
+
+    public function getExtraBodyAttributes(): array
+    {
+        return ['class' => 'ops-page ops-members'];
+    }
 }

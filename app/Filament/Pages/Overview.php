@@ -11,6 +11,11 @@ class Overview extends Dashboard
 
     protected string $view = 'filament.pages.overview';
 
+    public function getExtraBodyAttributes(): array
+    {
+        return ['class' => 'ops-page ops-overview'];
+    }
+
     public function mount(): void
     {
         if (! auth('admin')->user()?->allows('dashboard.view')) {
