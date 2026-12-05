@@ -64,20 +64,46 @@
                 });
                 entry.append(link, close);
                 list.append(entry);
-                if (active) requestAnimationFrame(() => entry.scrollIntoView({block:'nearest', inline:'nearest'}));
+                if (active) requestAnimationFrame(() => {
+                    const bounds = list.getBoundingClientRect();
+                    const tabBounds = entry.getBoundingClientRect();
+                    if (tabBounds.left < bounds.left) list.scrollLeft -= bounds.left - tabBounds.left;
+                    else if (tabBounds.right > bounds.right) list.scrollLeft += tabBounds.right - bounds.right;
+                });
             }
         }
 
-        if (!home || current !== home.pathname) {
+        function rememberCurrentPage() {
+            if (home && current === home.pathname) {
+                nav.querySelector('.ops-home-tab')?.setAttribute('aria-current', 'page');
+                return;
+            }
             const url = location.pathname + location.search;
             const existing = tabs.find(tab => samePage(tab.url)?.pathname === current);
             if (existing) Object.assign(existing, {url, label});
-            else tabs = [...tabs, {url, label}].slice(-8);
-        } else {
-            nav.querySelector('.ops-home-tab')?.setAttribute('aria-current', 'page');
+            else tabs.push({url, label});
         }
+        rememberCurrentPage();
         save();
         render();
+
+        window.addEventListener('pagehide', () => {
+            if (!nav.isConnected) return;
+            const latest = readTabs(key);
+            const active = latest.find(tab => samePage(tab.url)?.pathname === current);
+            if (!active) return;
+            active.url = location.pathname + location.search;
+            tabs = latest;
+            save();
+        });
+
+        window.addEventListener('pageshow', event => {
+            if (!event.persisted || !nav.isConnected) return;
+            tabs = readTabs(key).filter(tab => samePage(tab.url));
+            rememberCurrentPage();
+            save();
+            render();
+        });
     }
 
     function initializeSearch(root) {

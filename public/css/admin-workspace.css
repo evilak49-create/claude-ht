@@ -101,7 +101,7 @@
 }
 .ops-workspace-tabs {
     position: sticky;
-    top: var(--topbar-height);
+    top: var(--topbar-height, 4rem);
     z-index: 10;
     background: var(--ops-surface);
     border-bottom: 1px solid var(--ops-border);
@@ -111,6 +111,7 @@
     align-items: center;
     gap: .6rem;
 }
+.admin-pro-active .ops-workspace-tabs { top: 56px; }
 .ops-home-tab {
     flex: none;
     display: grid;
@@ -132,11 +133,13 @@
 }
 .ops-tab-list {
     min-width: 0;
+    flex: 1;
     display: flex;
     align-items: center;
     gap: .4rem;
     overflow-x: auto;
     scrollbar-width: thin;
+    padding-block: .2rem;
 }
 .ops-tab {
     display: inline-flex;
@@ -177,6 +180,11 @@
 }
 .ops-tab button:hover {
     background: var(--ops-surface);
+}
+@media (max-width: 767px) {
+    .ops-workspace-tabs { padding-inline: .45rem; gap: .25rem; }
+    .ops-home-tab, .ops-tab button { width: 2.15rem; height: 2.15rem; }
+    .ops-tab a { padding-block: .65rem; max-width: 9rem; }
 }
 .ops-menu-search {
     order: 2;

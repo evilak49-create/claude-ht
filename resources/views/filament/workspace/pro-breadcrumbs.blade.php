@@ -8,3 +8,5 @@
         <span aria-hidden="true">/</span><span aria-current="page">{{ $workspace['page']['label'] }}</span>
     @endif
 </nav>
+
+@include('filament.workspace.tabs', ['workspace' => $workspace])

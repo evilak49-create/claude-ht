@@ -30,7 +30,10 @@ class AdminProLayoutTest extends TestCase
             'name' => $role, 'email' => $role.'@example.test', 'password' => 'local-password', 'role' => $role,
         ]);
         $this->actingAs($admin, 'admin');
-        $response = $this->get($path)->assertOk();
+        $response = $this->get($path)->assertOk()
+            ->assertSee('data-ops-tabs data-account="'.$admin->id.'"', false)
+            ->assertSee('data-ops-tab-list', false)
+            ->assertSee('/js/admin-workspace.js', false);
         preg_match('/id="admin-pro-layout" data-layout="([^"]+)"/', $response->getContent(), $matches);
         $navigation = json_decode(html_entity_decode($matches[1] ?? '', ENT_QUOTES), true, flags: JSON_THROW_ON_ERROR);
         $labels = array_column($navigation['groups'], 'label');
