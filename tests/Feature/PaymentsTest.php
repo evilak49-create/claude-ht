@@ -235,6 +235,18 @@ class PaymentsTest extends TestCase
             ->assertUnprocessable()->assertJsonValidationErrors('date_to');
     }
 
+    public function test_manual_sweep_formats_the_exact_total_using_the_locked_decimal_library(): void
+    {
+        $sweep = app(\App\Services\ManualSweep::class);
+        $deposits = collect([
+            new \App\Models\Deposit(['amount' => '0.00000100']),
+            new \App\Models\Deposit(['amount' => '2.00000100']),
+        ]);
+
+        $this->assertSame('2.000002', $sweep->total($deposits));
+        $this->assertSame('0', $sweep->total(collect()));
+    }
+
     public function test_gateway_dispatches_only_approved_payouts_and_completes_a_sweep_without_another_credit(): void
     {
         $this->configureGateway();

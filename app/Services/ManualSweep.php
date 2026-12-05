@@ -31,7 +31,7 @@ class ManualSweep
 
     public function total(Collection $deposits): string
     {
-        return (string) $deposits->reduce(fn (BigDecimal $total, Deposit $deposit) => $total->plus($deposit->amount), BigDecimal::zero())->stripTrailingZeros();
+        return (string) $deposits->reduce(fn (BigDecimal $total, Deposit $deposit) => $total->plus($deposit->amount), BigDecimal::zero())->strippedOfTrailingZeros();
     }
 
     public function submit(Administrator $actor, string $network, string $token, string $fingerprint, string $totp): int
