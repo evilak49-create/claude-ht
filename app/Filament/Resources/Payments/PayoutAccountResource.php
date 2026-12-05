@@ -8,6 +8,7 @@ use App\Models\PayoutAccount;
 use App\Models\Withdrawal;
 use App\Services\ChainAddress;
 use App\Services\PaymentCustody;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -17,6 +18,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -85,7 +87,7 @@ class PayoutAccountResource extends AdminResource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([
+        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->withExists('withdrawals'))->columns([
             TextColumn::make('id')->label('ID'),
             TextColumn::make('token')->label('币种'),
             TextColumn::make('network')->label('网络'),
@@ -97,7 +99,17 @@ class PayoutAccountResource extends AdminResource
         ])->filters([
             SelectFilter::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC']),
             SelectFilter::make('network')->label('网络')->options(['BEP20' => 'BEP20', 'TRC20' => 'TRC20']),
-        ])->recordActions([EditAction::make()->using(fn (PayoutAccount $record, array $data) => static::save($data, $record))]);
+        ])->recordActions([
+            EditAction::make()->using(fn (PayoutAccount $record, array $data) => static::save($data, $record)),
+            DeleteAction::make()->label('删除')->modalHeading('删除付款账户')->modalSubmitActionLabel('删除')
+                ->modalDescription(fn (PayoutAccount $record): string => "{$record->token} · {$record->network} · {$record->address}")
+                ->visible(fn (PayoutAccount $record): bool => ! $record->withdrawals_exists)
+                ->successNotificationTitle('付款账户已删除')
+                ->failureNotificationTitle('无法删除付款账户')
+                ->failureNotificationBody('此付款账户已有出款记录，请通过编辑停用。')
+                ->using(fn (PayoutAccount $record): bool => PayoutAccount::query()->whereKey($record->id)
+                    ->whereDoesntHave('withdrawals')->delete() === 1),
+        ]);
     }
 
     public static function getPages(): array

@@ -6,6 +6,7 @@ use App\Filament\AdminResource;
 use App\Filament\Resources\Payments\Pages\ManageWithdrawalSettings;
 use App\Models\WithdrawalSetting;
 use App\Services\Payments;
+use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Select;
@@ -52,7 +53,13 @@ class WithdrawalSettingResource extends AdminResource
             IconColumn::make('enabled')->label('开放会员提现')->boolean(),
             TextColumn::make('minimum_cents')->label('最低提现金额')->money('USD', divideBy: 100),
             TextColumn::make('fee')->label('手续费')->state(fn (WithdrawalSetting $record) => $record->fee_type === 'percent' ? number_format($record->fee_bps / 100, 2).'%' : number_format($record->fee_cents / 100, 2).' USD'),
-        ])->recordActions([EditAction::make()]);
+        ])->recordActions([
+            EditAction::make(),
+            DeleteAction::make()->label('删除')->modalHeading(fn (WithdrawalSetting $record): string => "删除 {$record->token} · {$record->network} 手续费规则")
+                ->modalDescription('删除后，此币种和网络将暂停接受新的提现申请，直到重新添加并启用规则。')
+                ->modalSubmitActionLabel('删除')
+                ->successNotificationTitle('手续费规则已删除'),
+        ]);
     }
 
     public static function getPages(): array

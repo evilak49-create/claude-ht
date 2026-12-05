@@ -8,12 +8,16 @@ use App\Filament\Pages\SweepFunds;
 use App\Filament\Resources\Payments\Pages\ManageDepositAddresses;
 use App\Filament\Resources\Payments\Pages\ManageDepositMethods;
 use App\Filament\Resources\Payments\Pages\ManagePaymentNetworks;
+use App\Filament\Resources\Payments\Pages\ManagePayoutAccounts;
+use App\Filament\Resources\Payments\Pages\ManageWithdrawals;
+use App\Filament\Resources\Payments\Pages\ManageWithdrawalSettings;
 use App\Jobs\CheckDepositChain;
 use App\Models\Administrator;
 use App\Models\Deposit;
 use App\Models\DepositAddress;
 use App\Models\DepositMethod;
 use App\Models\PaymentNetwork;
+use App\Models\PayoutAccount;
 use App\Models\User;
 use App\Models\Withdrawal;
 use App\Models\WithdrawalSetting;
@@ -71,14 +75,56 @@ class PaymentsTest extends TestCase
         } catch (\Illuminate\Validation\ValidationException) {
             $this->assertDatabaseHas('withdrawals', ['id' => $order, 'status' => 'review', 'payout_account_id' => null]);
         }
-        app(Payments::class)->approve($order, null, $account->id, $suffix);
+        $admin = Administrator::query()->create(['name' => 'Payout Operator', 'email' => 'payout@example.test', 'password' => 'local-password']);
+        $this->actingAs($admin, 'admin');
+        Livewire::test(ManageWithdrawals::class)
+            ->callAction(TestAction::make('approve')->table(Withdrawal::query()->findOrFail($order)), data: [
+                'payout_account_id' => $account->id, 'key_suffix' => $suffix,
+            ])->assertHasNoActionErrors();
         $this->artisan('payments:dispatch')->assertSuccessful();
         Http::assertSentCount(2);
         Http::assertSent(fn (Request $request) => $request['key_suffix'] === $suffix
             && $request['reference'] === "withdrawal:{$order}" && $request['source_address'] === $source
             && ! isset($request['key_prefix']) && ! isset($request['private_key']));
-        $this->assertDatabaseHas('withdrawals', ['id' => $order, 'status' => 'transfer', 'payout_account_id' => $account->id]);
+        $this->assertDatabaseHas('withdrawals', [
+            'id' => $order, 'status' => 'transfer', 'payout_account_id' => $account->id, 'reviewed_by' => $admin->id,
+        ]);
         $this->assertSame(11000, $member->fresh()->balance_cents);
+    }
+
+    public function test_deleting_payout_configuration_preserves_accounts_linked_to_withdrawals_and_order_fees(): void
+    {
+        $this->configureGateway();
+        $admin = Administrator::query()->create(['name' => 'Payout Config Operator', 'email' => 'payout-config@example.test', 'password' => 'local-password']);
+        $this->actingAs($admin, 'admin');
+        $this->createPayoutAccount('BEP20', '0x'.str_repeat('2', 40));
+        $this->createPayoutAccount('BEP20', '0x'.str_repeat('3', 40));
+        [$unused, $used] = PayoutAccount::query()->orderBy('id')->get()->all();
+        $member = User::factory()->create();
+        $order = Withdrawal::query()->create([
+            'user_id' => $member->id, 'payout_account_id' => $used->id, 'idempotency_key' => 'payout-config-history',
+            'address' => '0x'.str_repeat('4', 40), 'amount_cents' => 950, 'fee_cents' => 50,
+            'total_debit_cents' => 1000, 'token' => 'USDT', 'network' => 'BEP20', 'status' => 'completed',
+        ]);
+
+        Livewire::test(ManagePayoutAccounts::class)
+            ->assertActionHidden(TestAction::make('delete')->table($used))
+            ->callAction(TestAction::make('edit')->table($used), data: ['enabled' => false])
+            ->assertHasNoActionErrors();
+        $this->assertFalse($used->fresh()->enabled);
+        $this->assertSame($used->id, $order->fresh()->payout_account_id);
+
+        Livewire::test(ManagePayoutAccounts::class)->callAction(TestAction::make('delete')->table($unused))
+            ->assertNotified('付款账户已删除');
+        $this->assertModelMissing($unused);
+
+        $setting = WithdrawalSetting::query()->where(['network' => 'BEP20', 'token' => 'USDT'])->sole();
+        $this->assertTrue(app(Payments::class)->quote($member)['enabled']);
+        Livewire::test(ManageWithdrawalSettings::class)->callAction(TestAction::make('delete')->table($setting))
+            ->assertNotified('手续费规则已删除');
+        $this->assertModelMissing($setting);
+        $this->assertFalse(app(Payments::class)->quote($member)['enabled']);
+        $this->assertSame(50, $order->fresh()->fee_cents);
     }
 
     public function test_deposit_address_list_distinguishes_remaining_and_received_amounts_by_token(): void

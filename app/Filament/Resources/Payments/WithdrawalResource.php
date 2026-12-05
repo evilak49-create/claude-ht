@@ -13,7 +13,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Select;
 use App\Models\PayoutAccount;
 use App\Models\Administrator;
-use Illuminate\Validation\ValidationException;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -78,17 +77,13 @@ class WithdrawalResource extends AdminResource
                     Select::make('payout_account_id')->label('付款地址')->required()
                         ->options(fn (Withdrawal $record) => PayoutAccount::query()->where('token', $record->token)->where('network', $record->network)->where('enabled', true)->pluck('address', 'id'))
                         ->default(fn (Withdrawal $record) => PayoutAccount::query()->where('token', $record->token)->where('network', $record->network)->where('enabled', true)->where('is_default', true)->value('id')),
-                    TextInput::make('totp')->label('验证器验证码')->required()->rule('digits:6'),
                     TextInput::make('key_suffix')->label('密钥密码')->password()->required(),
                 ])
                 ->authorize(fn () => auth('admin')->user()?->allows('funds.payout') ?? false)
                 ->visible(fn (Withdrawal $record) => $record->status === 'review')
-                ->action(function (Withdrawal $record, array $data): void {
+                ->action(function (Withdrawal $record, #[\SensitiveParameter] array $data): void {
                     $user = auth('admin')->user();
                     abort_unless($user instanceof Administrator && $user->allows('funds.payout'), 403);
-                    if (! $user->consumeTotp((string) $data['totp'])) {
-                        throw ValidationException::withMessages(['mountedActions.0.data.totp' => '验证码无效或已使用。']);
-                    }
                     app(Payments::class)->approve($record->id, $user->id, (int) $data['payout_account_id'], $data['key_suffix']);
                 }),
             Action::make('cancel')->label('取消并全额退回')

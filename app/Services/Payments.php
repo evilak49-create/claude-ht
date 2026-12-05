@@ -245,13 +245,7 @@ class Payments
         if (! $this->gateway->available()) {
             throw ValidationException::withMessages(['status' => '请先配置支付网关。']);
         }
-        $updated = Withdrawal::query()->whereKey($id)->where('status', 'review')->update([
-            'status' => 'transfer',
-            'payout_account_id' => $account->id,
-            'reviewed_by' => $administrator,
-            'reviewed_at' => now(),
-        ]);
-        abort_unless($updated === 1, 409, '提现状态已经更新。');
+        $this->reservePayout($order, $account, $administrator);
     }
 
     private function approveSplitPayout(Withdrawal $order, \App\Models\PayoutAccount $account, ?int $administrator, #[\SensitiveParameter] ?string $keySuffix): void
@@ -259,11 +253,7 @@ class Payments
         if (! $this->custody->available() || $keySuffix === null || $keySuffix === '' || $order->token !== 'USDT') {
             throw ValidationException::withMessages(['mountedActions.0.data.key_suffix' => '请核对签名服务配置并输入密钥密码。']);
         }
-        $reserved = Withdrawal::query()->whereKey($order->id)->where('status', 'review')->update([
-            'status' => 'transfer', 'payout_account_id' => $account->id,
-            'reviewed_by' => $administrator, 'reviewed_at' => now(), 'next_attempt_at' => now()->addMinutes(5),
-        ]);
-        abort_unless($reserved === 1, 409, '提现状态已经更新。');
+        $this->reservePayout($order, $account, $administrator);
 
         try {
             $this->custody->authorizePayout("withdrawal:{$order->id}", [
@@ -281,6 +271,19 @@ class Payments
             Withdrawal::query()->whereKey($order->id)->where('status', 'transfer')->update(['status' => 'verify']);
             throw ValidationException::withMessages(['mountedActions.0.data.key_suffix' => '签名服务响应未确认，订单已标记为出款待核对。']);
         }
+    }
+
+    private function reservePayout(Withdrawal $order, \App\Models\PayoutAccount $account, ?int $administrator): void
+    {
+        $updated = Withdrawal::query()->whereKey($order->id)->where('status', 'review')
+            ->whereExists(fn ($query) => $query->selectRaw('1')->from('payout_accounts')->where('id', $account->id)->where('enabled', true))
+            ->update([
+                'status' => 'transfer', 'payout_account_id' => $account->id,
+                'reviewed_by' => $administrator, 'reviewed_at' => now(),
+                'next_attempt_at' => $account->uses_split_key ? now()->addMinutes(5) : null,
+            ]);
+
+        abort_unless($updated === 1, 409, '提现状态或付款账户已经更新。');
     }
 
     public function reject(int $id, string $reason, ?int $administrator = null): void
