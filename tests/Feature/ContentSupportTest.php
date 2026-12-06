@@ -116,6 +116,30 @@ class ContentSupportTest extends TestCase
             ->assertJson(['data' => ['versions' => ['home.tagline' => ['version' => $second->version]]]]);
     }
 
+    public function test_language_pack_updates_after_translation_and_keeps_manual_corrections(): void
+    {
+        Queue::fake();
+        config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
+        Http::fake(['example.test/*' => Http::response(['choices' => [['message' => ['content' => 'AI about our company']]]])]);
+
+        $copy = app(FrontendCopy::class);
+        $source = ContentSource::findOrFail('pack.account.aboutUs');
+        $oldVersion = ContentLanguage::findOrFail('en')->pack_version;
+        $edited = $copy->save($source, '了解我们', []);
+        Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $edited->key && $job->language === 'en');
+        app()->call([new TranslateContent($edited->key, 'en', $edited->version), 'handle']);
+        $this->assertGreaterThan($oldVersion, ContentLanguage::findOrFail('en')->pack_version);
+        $this->getJson('/api/v1/languages/en/pack')->assertOk()
+            ->assertJsonFragment(['account.aboutUs' => 'AI about our company']);
+
+        $copy->save($edited, $edited->source_text, ['en' => 'Editor about us']);
+        $latest = $copy->save($edited, '认识我们', []);
+        app()->call([new TranslateContent($latest->key, 'en', $latest->version), 'handle']);
+        Http::assertSentCount(1);
+        $this->getJson('/api/v1/languages/en/pack')->assertOk()
+            ->assertJsonFragment(['account.aboutUs' => 'Editor about us']);
+    }
+
     public function test_support_settings_accept_chinese_and_queue_missing_public_translations(): void
     {
         $this->actingAs(Administrator::create([

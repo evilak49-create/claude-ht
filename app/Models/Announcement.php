@@ -18,4 +18,9 @@ class Announcement extends Model
     {
         return $query->whereNotNull('published_at')->where('published_at', '<=', now());
     }
+
+    public function contentKey(string $field): string
+    {
+        return "announcements.{$this->id}.{$field}";
+    }
 }

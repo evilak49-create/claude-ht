@@ -10,6 +10,7 @@ use App\Filament\Resources\AnnouncementResource\Pages\ManageAnnouncements;
 use App\Models\Administrator;
 use App\Models\Announcement;
 use App\Models\HelpArticle;
+use App\Services\ContentCatalog;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
@@ -42,8 +43,9 @@ class AnnouncementResource extends AdminResource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('title')->label('标题')->required()->maxLength(255)->columnSpanFull(),
-            RichEditor::make('body')->label('正文')->required()->maxLength(12000)->columnSpanFull()
+            TextInput::make('title')->label('中文标题')->required()->maxLength(255)->columnSpanFull(),
+            RichEditor::make('body')->label('中文正文')->required()->maxLength(12000)->columnSpanFull()
+                ->helperText('保存后，系统会为已启用的语言安排自动翻译。')
                 ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
                 ->dehydrateStateUsing(fn (string $state): string => HelpArticle::bodyHtml($state))
                 ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]),
@@ -74,8 +76,19 @@ class AnnouncementResource extends AdminResource
                     ->action(fn (Announcement $record) => $record->update(['published_at' => null])),
                 Action::make('publish')->label('发布')->requiresConfirmation()
                     ->visible(fn (Announcement $record): bool => $record->published_at === null)
-                    ->action(fn (Announcement $record) => $record->update(['published_at' => now()])),
+                    ->action(function (Announcement $record): void {
+                        $record->update(['published_at' => now()]);
+                        self::publishCopy($record);
+                    }),
             ]);
+    }
+
+    public static function publishCopy(Announcement $record): void
+    {
+        $catalog = app(ContentCatalog::class);
+        foreach (['title', 'body'] as $field) {
+            $catalog->publish($record->contentKey($field), $record->{$field}, retryMissingTranslations: true);
+        }
     }
 
     public static function getPages(): array

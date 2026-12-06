@@ -14,6 +14,7 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -42,7 +43,11 @@ class ContentLanguageResource extends AdminResource
             TextInput::make('sort_order')->label('排序')->required()->integer()->minValue(0)->default(0),
             Toggle::make('enabled')->label('启用')->default(true)
                 ->disabled(fn (?ContentLanguage $record) => $record?->code === ContentCatalog::DEFAULT_LANGUAGE),
-            KeyValue::make('pack')->label('界面翻译')->keyLabel('语言键')->valueLabel('界面文案')->required()->columnSpanFull(),
+            Section::make('界面文案')->schema([
+                KeyValue::make('pack')->hiddenLabel()->keyLabel('语言键')->valueLabel('界面文案')->columnSpanFull(),
+            ])->description('启用语言后，系统会根据中文补译缺少的文案。')
+                ->collapsible()->collapsed(fn (?ContentLanguage $record) => $record?->code !== ContentCatalog::DEFAULT_LANGUAGE)
+                ->columnSpanFull(),
         ]);
     }
 
@@ -74,9 +79,9 @@ class ContentLanguageResource extends AdminResource
     {
         return DB::transaction(function () use ($data, $livewire, $record) {
             $language = $record === null ? new ContentLanguage : ContentLanguage::query()->lockForUpdate()->findOrFail($record->code);
-            $wasEnabled = $language->enabled;
             $version = $language->pack_version;
-            $data['pack'] = Arr::dot($data['pack'] ?? []);
+            $previousPack = $language->pack ?? [];
+            $data['pack'] = Arr::dot($data['pack'] ?? $previousPack);
             $source = $language->code === ContentCatalog::DEFAULT_LANGUAGE
                 ? ($language->pack ?? [])
                 : (ContentLanguage::find(ContentCatalog::DEFAULT_LANGUAGE)?->pack ?? []);
@@ -98,8 +103,8 @@ class ContentLanguageResource extends AdminResource
             if ($sourceChanged) {
                 ContentLanguage::whereKeyNot($language->code)->increment('pack_version');
             }
-            app(FrontendCopy::class)->syncPackIndex($language);
-            if (! $wasEnabled && $language->enabled && $language->code !== ContentCatalog::DEFAULT_LANGUAGE && app(ContentAi::class)->configured()) {
+            app(FrontendCopy::class)->syncPackIndex($language, $previousPack);
+            if ($language->enabled && $language->code !== ContentCatalog::DEFAULT_LANGUAGE && app(ContentAi::class)->configured()) {
                 QueueLanguageTranslations::dispatch($language->code)->afterCommit();
             }
 

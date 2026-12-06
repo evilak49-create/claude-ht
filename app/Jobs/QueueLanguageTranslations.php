@@ -16,10 +16,13 @@ class QueueLanguageTranslations implements ShouldQueue
 
     public function handle(ContentCatalog $catalog): void
     {
-        if (! ContentLanguage::query()->where('enabled', true)->whereKey($this->language)->exists()) {
+        $language = ContentLanguage::query()->where('enabled', true)->find($this->language);
+        if ($language === null) {
             return;
         }
 
-        ContentSource::query()->lazyById(100, 'key')->each(fn (ContentSource $source) => $catalog->queueTranslation($source, $this->language));
+        ContentSource::query()->lazyById(100, 'key')->each(function (ContentSource $source) use ($catalog, $language): void {
+            $catalog->queueTranslation($source, $this->language, pack: $language->pack);
+        });
     }
 }

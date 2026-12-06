@@ -26,7 +26,8 @@ class FrontendCopy
         }
 
         return DB::table('content_translations')->where('content_key', $record->key)
-            ->where('source_version', $record->version)->where('status', 'translated')
+            ->where(fn ($query) => $query->where('status', 'manual')->orWhere(fn ($query) =>
+                $query->where('source_version', $record->version)->where('status', 'translated')))
             ->pluck('translation', 'language_code')->all();
     }
 
@@ -48,7 +49,7 @@ class FrontendCopy
             $record = ContentSource::query()->lockForUpdate()->findOrFail($record->key);
             $previous = $this->values($record);
             $this->syncEntity($record->key, trim($text ?? ''));
-            $saved = $this->catalog->publish($record->key, $text);
+            $saved = $this->catalog->publish($record->key, $text, retryMissingTranslations: true);
             foreach ($this->catalog->languages() as $language) {
                 $code = $language->code;
                 $value = trim($translations[$code] ?? '');
@@ -58,9 +59,12 @@ class FrontendCopy
                 }
                 $key = ['content_key' => $saved->key, 'language_code' => $code];
                 DB::table('content_translations')->upsert([$key + [
-                    'source_version' => $saved->version, 'status' => $value === '' ? 'source' : 'translated',
+                    'source_version' => $saved->version, 'status' => $value === '' ? 'pending' : 'manual',
                     'translation' => $value === '' ? null : $value, 'created_at' => now(), 'updated_at' => now(),
                 ]], ['content_key', 'language_code'], ['source_version', 'status', 'translation', 'updated_at']);
+                if ($value === '') {
+                    $this->catalog->queueTranslation($saved, $code);
+                }
             }
 
             return $saved;
@@ -78,17 +82,31 @@ class FrontendCopy
         return $sourceMatches[0] === $translationMatches[0];
     }
 
-    public function syncPackIndex(ContentLanguage $language): void
+    public static function seededTranslation(string $language, string $key): ?string
     {
-        if ($language->code !== ContentCatalog::DEFAULT_LANGUAGE) {
-            return;
+        static $packs = [];
+        if (! isset($packs[$language])) {
+            $path = $language === 'en' ? database_path('data/frontend-copy.json') : database_path("data/frontend-locales/{$language}.json");
+            $packs[$language] = is_file($path) ? json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR) : [];
         }
 
-        foreach (ContentSource::query()->where('key', 'like', self::PACK_PREFIX.'%')->cursor() as $record) {
-            $key = substr($record->key, strlen(self::PACK_PREFIX));
-            $value = $language->pack[$key] ?? null;
-            if ($value !== null && $value !== $record->source_text) {
-                $record->update(['source_text' => $value, 'version' => $record->version + 1]);
+        return $language === 'en' ? ($packs[$language][$key][1] ?? null) : ($packs[$language][$key] ?? null);
+    }
+
+    public function syncPackIndex(ContentLanguage $language, array $previousPack): void
+    {
+        $pack = $language->pack;
+        $changed = array_diff_assoc($pack, $previousPack);
+        foreach (array_keys($changed + array_diff_key($previousPack, $pack)) as $key) {
+            $contentKey = self::PACK_PREFIX.$key;
+            if ($language->code === ContentCatalog::DEFAULT_LANGUAGE) {
+                $this->catalog->publish($contentKey, $pack[$key] ?? '');
+                continue;
+            }
+
+            $source = ContentSource::query()->lockForUpdate()->find($contentKey);
+            if ($source !== null) {
+                $this->savePackOverride($source, $language->code, $pack[$key] ?? null);
             }
         }
     }
@@ -102,6 +120,7 @@ class FrontendCopy
     {
         $key = substr($record->key, strlen(self::PACK_PREFIX));
         $languages = ContentLanguage::query()->orderBy('code')->lockForUpdate()->get();
+        $record = ContentSource::query()->lockForUpdate()->findOrFail($record->key);
         $texts = [ContentCatalog::DEFAULT_LANGUAGE => $text] + $translations;
         $sourceChanged = $record->source_text !== trim($text);
 
@@ -120,16 +139,29 @@ class FrontendCopy
                 $pack[$key] = $value;
             }
             if ($pack !== $language->pack || ($sourceChanged && $language->code !== ContentCatalog::DEFAULT_LANGUAGE)) {
+                if ($pack !== $language->pack && $language->code !== ContentCatalog::DEFAULT_LANGUAGE) {
+                    $this->savePackOverride($record, $language->code, $pack[$key] ?? null);
+                }
                 $language->update(['pack' => $pack, 'pack_version' => $language->pack_version + 1]);
             }
         }
 
-        $record = ContentSource::query()->lockForUpdate()->findOrFail($record->key);
-        if ($record->source_text !== trim($text)) {
-            $record->update(['source_text' => trim($text), 'version' => $record->version + 1]);
+        return $this->catalog->publish($record->key, $text, retryMissingTranslations: true);
+    }
+
+    private function savePackOverride(ContentSource $source, string $language, ?string $translation): void
+    {
+        $key = ['content_key' => $source->key, 'language_code' => $language];
+        if ($translation === null) {
+            DB::table('content_translations')->where($key)->delete();
+
+            return;
         }
 
-        return $record;
+        DB::table('content_translations')->upsert([$key + [
+            'source_version' => $source->version, 'status' => 'manual', 'translation' => $translation,
+            'created_at' => now(), 'updated_at' => now(),
+        ]], ['content_key', 'language_code'], ['source_version', 'status', 'translation', 'updated_at']);
     }
 
     private function syncEntity(string $key, string $text): void

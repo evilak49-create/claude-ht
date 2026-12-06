@@ -2,7 +2,7 @@
 
 namespace App\Filament\Pages;
 
-use App\Models\ContentSource;
+use App\Jobs\QueueLanguageTranslations;
 use App\Models\SystemConfiguration;
 use App\Services\ContentAi;
 use App\Services\ContentCatalog;
@@ -66,11 +66,9 @@ class DefaultAiSettings extends SystemSettingsPage
 
         SystemConfiguration::write(ContentAi::CONFIGURATION_KEY, $settings);
         $this->data['key'] = null;
-        $catalog = app(ContentCatalog::class);
-        $languages = $catalog->languages()->pluck('code');
-        foreach (ContentSource::query()->whereKey(['support.name', 'support.greeting', ...ContentCatalog::SUPPORT_COPY])->get() as $source) {
-            foreach ($languages as $language) {
-                $catalog->queueTranslation($source, $language);
+        foreach (app(ContentCatalog::class)->languages()->pluck('code') as $language) {
+            if ($language !== ContentCatalog::DEFAULT_LANGUAGE) {
+                QueueLanguageTranslations::dispatch($language)->afterCommit();
             }
         }
         Notification::make()->success()->title('连接测试通过，默认 AI 已启用')->send();

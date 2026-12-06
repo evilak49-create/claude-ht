@@ -16,6 +16,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -92,7 +93,9 @@ class SiteContentResource extends AdminResource
                 ->map(fn (ContentLanguage $language) => self::editor('translations.'.$language->code, $key, 12000)
                     ->label($language->label));
 
-            return [$source, ...$translations];
+            return [$source, Section::make('人工校对（可选）')
+                ->description('保存中文后，系统会为已启用的语言安排自动翻译。')
+                ->schema($translations->all())->collapsible()->collapsed()->columnSpanFull()];
         });
     }
 

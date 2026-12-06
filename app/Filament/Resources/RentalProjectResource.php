@@ -158,10 +158,10 @@ class RentalProjectResource extends AdminResource
     public static function publish(RentalProject $record): void
     {
         $content = app(ContentCatalog::class);
-        $content->publish("rental_projects.{$record->id}.name", $record->name);
-        $content->publish("rental_projects.{$record->id}.description", $record->description ?? '');
+        $content->publish("rental_projects.{$record->id}.name", $record->name, retryMissingTranslations: true);
+        $content->publish("rental_projects.{$record->id}.description", $record->description ?? '', retryMissingTranslations: true);
         foreach ($record->application_fields as $field) {
-            $content->publish("rental_projects.{$record->id}.fields.{$field['key']}", $field['label']);
+            $content->publish("rental_projects.{$record->id}.fields.{$field['key']}", $field['label'], retryMissingTranslations: true);
         }
     }
 

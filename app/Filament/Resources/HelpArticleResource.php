@@ -104,8 +104,8 @@ class HelpArticleResource extends AdminResource
             $article->save();
 
             $catalog = app(ContentCatalog::class);
-            $catalog->publish($article->contentKey('title'), $article->title);
-            $catalog->publish($article->contentKey('body'), $article->body);
+            $catalog->publish($article->contentKey('title'), $article->title, retryMissingTranslations: true);
+            $catalog->publish($article->contentKey('body'), $article->body, retryMissingTranslations: true);
 
             return $article;
         }, 3);

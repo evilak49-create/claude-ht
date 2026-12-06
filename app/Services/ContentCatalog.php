@@ -65,6 +65,7 @@ class ContentCatalog
             $status = match (true) {
                 $sourceText === null => 'missing',
                 $language === self::DEFAULT_LANGUAGE, in_array($key, self::SETTINGS, true) => 'source',
+                $translation?->status === 'manual' => 'translated',
                 $translation !== null && (int) $translation->source_version === $version => $translation->status,
                 $source !== null => 'pending',
                 default => 'missing',
@@ -120,23 +121,37 @@ class ContentCatalog
                     ->update(['status' => 'pending', 'updated_at' => now()]);
             }
             foreach ($this->languages() as $language) {
-                $this->queueTranslation($source, $language->code);
+                $this->queueTranslation($source, $language->code, refreshSeededPack: $changed);
             }
 
             return $source;
         }, 3);
     }
 
-    public function queueTranslation(ContentSource $source, string $language): bool
+    public function queueTranslation(ContentSource $source, string $language, bool $refreshSeededPack = false, ?array $pack = null): bool
     {
-        if ($language === self::DEFAULT_LANGUAGE || $source->source_text === '' || in_array($source->key, self::SETTINGS, true) || str_starts_with($source->key, FrontendCopy::PACK_PREFIX)) {
+        if ($language === self::DEFAULT_LANGUAGE || $source->source_text === '' || in_array($source->key, self::SETTINGS, true)) {
             return false;
         }
 
         $current = DB::table('content_translations')->where('content_key', $source->key)->where('language_code', $language)->first();
-        if ($current && ((int) $current->source_version > $source->version ||
+        if ($current && ($current->status === 'manual' || (int) $current->source_version > $source->version ||
                 ((int) $current->source_version === $source->version && in_array($current->status, ['translated', 'source'], true)))) {
             return false;
+        }
+
+        if ($current === null && str_starts_with($source->key, FrontendCopy::PACK_PREFIX)) {
+            $key = substr($source->key, strlen(FrontendCopy::PACK_PREFIX));
+            $pack ??= ContentLanguage::find($language)?->pack ?? [];
+            if (isset($pack[$key]) && (! $refreshSeededPack || $pack[$key] !== FrontendCopy::seededTranslation($language, $key))) {
+                return false;
+            }
+            if (isset($pack[$key])) {
+                DB::table('content_translations')->insertOrIgnore([
+                    'content_key' => $source->key, 'language_code' => $language, 'source_version' => $source->version,
+                    'status' => 'pending', 'translation' => null, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
         }
 
         if (! app(ContentAi::class)->configured()) {

@@ -25,10 +25,15 @@
 | GET | `/me` | 是 | 200 返回会员对象。 |
 | PUT | `/me/password` | 是 | `current_password`、`password`、`password_confirmation`。200 返回 `logged_out: true`。 |
 | GET | `/home` | 是 | 可传 `language`。200 返回 `balance_cents`、`currency`、`active_rental_count`、`today_income_cents`、`total_income_cents`、`tagline` 内容对象和 `business_date`。 |
+| GET | `/announcements` | 否 | 已发布的公告，按发布时间降序。可传 `language`，返回 `id`、`title`、`body`、`body_html` 和 `published_at`。 |
+| GET | `/member/announcements` | 是 | 同上，排除当前会员已隐藏的公告。 |
+| POST | `/announcements/{announcement}/dismiss` | 是 | 在当前会员账号下隐藏该公告。空请求体，返回 `dismissed: true`。 |
 
 注册和登录以带国家码的手机号识别会员，例如 `+6581234567`。手机号按 E.164 样式归一化。邀请链接参数为 `invite`，注册时将该值传入 `invite_code`。登录响应的 `data` 包含 `access_token`、`token_type: "Bearer"`、`expires_in` 和 `member`。会员对象包含 `id`、`name`、`phone`、`avatar_url`（当前可为 null）、`invite_code`、`invite_url`、`balance_cents`、`currency`、`created_at`。
 
 首页收益只统计钱包已入账的出租、投资发放、团队返佣及活动奖励。投资以单次实际入账全额计算。充值和提现退款计入余额及流水。清理缓存由前端清理设备上的站点缓存。
+
+公告优先显示当前版本的译文。标题或正文的译文尚未入库时，该字段显示中文原文。前端展示富文本时使用已清理的 `body_html`。
 
 ## 出租
 

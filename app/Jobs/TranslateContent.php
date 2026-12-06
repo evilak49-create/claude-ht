@@ -42,8 +42,8 @@ class TranslateContent implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
         $translated = DB::table('content_translations')->where([
             'content_key' => $this->key, 'language_code' => $this->language,
-            'source_version' => $this->version,
-        ])->whereIn('status', ['translated', 'source'])->exists();
+        ])->where(fn ($query) => $query->where('status', 'manual')->orWhere(fn ($query) =>
+            $query->where('source_version', $this->version)->whereIn('status', ['translated', 'source'])))->exists();
         if ($translated) {
             return;
         }
@@ -72,6 +72,11 @@ class TranslateContent implements ShouldBeUniqueUntilProcessing, ShouldQueue
     private function storeResult(string $status, ?string $translation = null): void
     {
         DB::transaction(function () use ($status, $translation) {
+            $isPack = str_starts_with($this->key, FrontendCopy::PACK_PREFIX);
+            $language = $isPack ? ContentLanguage::query()->lockForUpdate()->find($this->language) : null;
+            if ($isPack && ! $language?->enabled) {
+                return;
+            }
             $source = ContentSource::query()->lockForUpdate()->find($this->key);
             if ($source?->version !== $this->version) {
                 return;
@@ -79,8 +84,20 @@ class TranslateContent implements ShouldBeUniqueUntilProcessing, ShouldQueue
 
             $match = ['content_key' => $this->key, 'language_code' => $this->language];
             $existing = DB::table('content_translations')->where($match)->first();
-            if ((int) ($existing?->source_version ?? 0) === $this->version && in_array($existing?->status, ['translated', 'source'], true)) {
+            if ($existing?->status === 'manual' || ((int) ($existing?->source_version ?? 0) === $this->version && in_array($existing?->status, ['translated', 'source'], true))) {
                 return;
+            }
+
+            if ($isPack && $status === 'translated') {
+                $key = substr($this->key, strlen(FrontendCopy::PACK_PREFIX));
+                $pack = $language->pack;
+                if ($existing === null && isset($pack[$key])) {
+                    return;
+                }
+                if (($pack[$key] ?? null) !== $translation) {
+                    $pack[$key] = $translation;
+                    $language->update(['pack' => $pack, 'pack_version' => $language->pack_version + 1]);
+                }
             }
 
             DB::table('content_translations')->updateOrInsert($match, [

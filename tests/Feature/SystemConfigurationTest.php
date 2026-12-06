@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Pages\DefaultAiSettings;
 use App\Filament\Pages\ObjectStorageSettings;
 use App\Filament\Pages\TeamRateSettings;
+use App\Jobs\QueueLanguageTranslations;
 use App\Jobs\TranslateContent;
 use App\Models\Administrator;
 use App\Models\CloudAsset;
@@ -49,7 +50,10 @@ class SystemConfigurationTest extends TestCase
         $this->assertNull(SystemConfiguration::read(ContentAi::CONFIGURATION_KEY));
         Queue::assertNothingPushed();
         $form->set('data.key', 'testing-key')->call('save')->assertHasNoErrors()->assertSet('data.key', null);
+        Queue::assertPushed(QueueLanguageTranslations::class, fn (QueueLanguageTranslations $job) => $job->language === 'es');
+        app()->call([new QueueLanguageTranslations('es'), 'handle']);
         Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === 'support.greeting' && $job->language === 'es');
+        Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => str_starts_with($job->key, 'help.') && $job->language === 'es');
 
         $settings = SystemConfiguration::read(ContentAi::CONFIGURATION_KEY);
         $this->assertSame('testing-key', $settings['key']);

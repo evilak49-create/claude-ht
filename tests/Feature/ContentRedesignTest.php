@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\AnnouncementResource\Pages\CreateAnnouncement;
 use App\Filament\Resources\LanguageEntryResource\Pages\EditLanguageEntry;
 use App\Filament\Resources\SupportConversationResource\Pages\ListSupportConversations;
+use App\Jobs\TranslateContent;
 use App\Models\Administrator;
 use App\Models\Announcement;
 use App\Models\ContentSource;
@@ -14,6 +15,8 @@ use App\Models\User;
 use App\Services\ContentCatalog;
 use App\Services\FrontendCopy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -53,6 +56,33 @@ class ContentRedesignTest extends TestCase
         $copy->save($record, '{count} 笔可领取', ['en' => '']);
         $this->getJson('/api/v1/languages/en/pack')
             ->assertJson(['data' => ['messages' => ['engagement.countReadyToClaim' => '{count} 笔可领取']]]);
+    }
+
+    public function test_chinese_announcement_queues_translations_for_guest_and_member_endpoints(): void
+    {
+        $this->actingAs(Administrator::create([
+            'name' => 'Editor', 'email' => 'translate@example.test', 'password' => 'content-test-password',
+        ]), 'admin');
+        Queue::fake();
+        config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
+        Http::fake(['example.test/*' => Http::sequence()
+            ->push(['choices' => [['message' => ['content' => 'Maintenance notice']]]])
+            ->push(['choices' => [['message' => ['content' => '<p onclick="alert(1)">Back tomorrow.</p>']]]])]);
+
+        Livewire::test(CreateAnnouncement::class)->fillForm(['title' => '维护通知', 'body' => '<p>明天恢复。</p>'])
+            ->call('create')->assertHasNoFormErrors();
+        $announcement = Announcement::where('title', '维护通知')->firstOrFail();
+        $this->getJson('/api/v1/announcements?language=en')->assertOk()->assertJsonPath('data.0.title', '维护通知');
+        foreach (['title', 'body'] as $field) {
+            $key = $announcement->contentKey($field);
+            Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $key && $job->language === 'en');
+            app()->call([new TranslateContent($key, 'en', ContentSource::findOrFail($key)->version), 'handle']);
+        }
+
+        $this->getJson('/api/v1/announcements?language=en')->assertOk()
+            ->assertJsonPath('data.0.title', 'Maintenance notice')->assertJsonPath('data.0.body_html', '<p>Back tomorrow.</p>');
+        $this->withToken(User::factory()->create()->issueApiToken())->getJson('/api/v1/member/announcements?language=en')
+            ->assertOk()->assertJsonPath('data.0.title', 'Maintenance notice');
     }
 
     public function test_guest_support_records_anonymous_handoff_and_link_click(): void
