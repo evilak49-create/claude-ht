@@ -26,6 +26,11 @@ class MemberAccountController extends Controller
 
     private const AVATAR_FILE_RULES = ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=2048,max_height=2048'];
 
+    private const AVATAR_PRESET_COUNTRIES = [
+        'AE', 'AU', 'BD', 'BR', 'CA', 'CN', 'DE', 'ES', 'FR', 'GB', 'HK', 'ID', 'IN',
+        'JP', 'KR', 'MO', 'MY', 'PH', 'PK', 'PT', 'SG', 'TH', 'TW', 'US', 'VN',
+    ];
+
     public function registrationRegion(Request $request): JsonResponse
     {
         $ip = $request->ip();
@@ -59,7 +64,8 @@ class MemberAccountController extends Controller
             'invite_code' => ['nullable', 'string', 'max:24', Rule::exists('users', 'invite_code')],
             'phone_country' => ['nullable', 'string', 'regex:/^[A-Z]{2}$/D'],
             'avatar_country' => ['nullable', 'string', 'regex:/^[A-Z]{2}$/D'],
-            'avatar_preset' => ['nullable', 'integer', 'between:1,16', 'prohibits:avatar'],
+            'avatar_preset' => ['nullable', 'required_with:avatar_preset_country', 'integer', $this->avatarPresetRange($request), 'prohibits:avatar'],
+            'avatar_preset_country' => ['nullable', 'string', Rule::in(self::AVATAR_PRESET_COUNTRIES)],
             'avatar' => ['nullable', ...self::AVATAR_FILE_RULES],
             'telegram' => ['nullable', 'string', 'regex:/^@?[A-Za-z0-9_]{1,32}$/D'],
             'whatsapp' => ['nullable', 'string', self::PHONE_RULE],
@@ -89,6 +95,7 @@ class MemberAccountController extends Controller
                 $attribution = app(\App\Services\ChannelAttribution::class)->attribution($data['promotion_visitor'] ?? null);
                 $member->forceFill(['registration_ip' => $request->ip(), 'registration_country' => $data['phone_country'] ?? null,
                     'avatar_path' => $avatar, 'avatar_preset' => $data['avatar_preset'] ?? null, 'avatar_country' => $data['avatar_country'] ?? null,
+                    'avatar_preset_country' => $data['avatar_preset_country'] ?? null,
                     'promotion_channel_id' => $attribution['channel'],
                     'promotion_tracking_context' => $attribution['context'],
                 ])->save();
@@ -138,11 +145,17 @@ class MemberAccountController extends Controller
     {
         $data = $request->validate([
             'avatar' => ['required_without:avatar_preset', ...self::AVATAR_FILE_RULES],
-            'avatar_preset' => ['required_without:avatar', 'integer', 'between:1,16', 'prohibits:avatar'],
+            'avatar_preset' => ['required_without:avatar', 'required_with:avatar_preset_country', 'integer', $this->avatarPresetRange($request), 'prohibits:avatar'],
+            'avatar_preset_country' => ['nullable', 'string', Rule::in(self::AVATAR_PRESET_COUNTRIES)],
         ]);
 
         return $this->replaceAvatar($request->user(), isset($data['avatar']) ? $this->storeAvatar($data['avatar']) : null,
-            isset($data['avatar_preset']) ? (int) $data['avatar_preset'] : null);
+            isset($data['avatar_preset']) ? (int) $data['avatar_preset'] : null, $data['avatar_preset_country'] ?? null);
+    }
+
+    private function avatarPresetRange(Request $request): string
+    {
+        return $request->filled('avatar_preset_country') ? 'between:1,2' : 'between:1,16';
     }
 
     private function storeAvatar(UploadedFile $file): string
@@ -157,14 +170,15 @@ class MemberAccountController extends Controller
         return $this->replaceAvatar($request->user(), null);
     }
 
-    private function replaceAvatar(User $user, ?string $path, ?int $preset = null): JsonResponse
+    private function replaceAvatar(User $user, ?string $path, ?int $preset = null, ?string $presetCountry = null): JsonResponse
     {
         try {
-            $previous = DB::transaction(function () use ($user, $path, $preset): ?string {
+            $previous = DB::transaction(function () use ($user, $path, $preset, $presetCountry): ?string {
                 $member = User::query()->lockForUpdate()->findOrFail($user->getKey());
                 $previous = $member->avatar_path;
                 $member->avatar_path = $path;
                 $member->avatar_preset = $preset;
+                $member->avatar_preset_country = $presetCountry;
                 $member->save();
 
                 return $previous;
@@ -181,7 +195,7 @@ class MemberAccountController extends Controller
             $this->deleteAvatar($previous);
         }
 
-        return response()->json(['data' => ['avatar_url' => $this->avatarUrl($path), 'avatar_preset' => $preset]]);
+        return response()->json(['data' => ['avatar_url' => $this->avatarUrl($path), 'avatar_preset' => $preset, 'avatar_preset_country' => $presetCountry]]);
     }
 
     private function deleteAvatar(string $path): void
@@ -274,6 +288,7 @@ class MemberAccountController extends Controller
             'phone' => $member->phone,
             'avatar_url' => $this->avatarUrl($member->avatar_path),
             'avatar_preset' => $member->avatar_preset === null ? null : (int) $member->avatar_preset,
+            'avatar_preset_country' => $member->avatar_preset_country,
             'avatar_country' => $member->avatar_country ?: ($member->phone_country ?: $member->registration_country),
             'invite_code' => $member->invite_code,
             'invite_url' => $member->inviteUrl(),

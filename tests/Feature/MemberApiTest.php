@@ -181,7 +181,15 @@ class MemberApiTest extends TestCase
             ->assertJsonPath('data.avatar_url', null)->assertJsonPath('data.avatar_preset', 4);
         $disk->assertMissing($replacement);
         $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.avatar_url', null)->assertJsonPath('data.avatar_preset', 4);
-        $this->deleteJson('/api/v1/me/avatar')->assertOk()->assertJsonPath('data.avatar_preset', null);
+        $this->postJson('/api/v1/me/avatar', ['avatar_preset' => 2, 'avatar_preset_country' => 'NP'])
+            ->assertUnprocessable()->assertJsonValidationErrors('avatar_preset_country');
+        $this->postJson('/api/v1/me/avatar', ['avatar_preset' => 3, 'avatar_preset_country' => 'JP'])
+            ->assertUnprocessable()->assertJsonValidationErrors('avatar_preset');
+        $this->postJson('/api/v1/me/avatar', ['avatar_preset' => 2, 'avatar_preset_country' => 'JP'])->assertOk()
+            ->assertJsonPath('data.avatar_preset_country', 'JP');
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.avatar_preset_country', 'JP');
+        $this->deleteJson('/api/v1/me/avatar')->assertOk()->assertJsonPath('data.avatar_preset', null)
+            ->assertJsonPath('data.avatar_preset_country', null);
     }
 
     public function test_registration_accepts_an_avatar_preset_or_an_uploaded_photo(): void
@@ -189,8 +197,9 @@ class MemberApiTest extends TestCase
         $disk = Storage::fake('public');
         $credentials = ['password' => 'avatar-password', 'password_confirmation' => 'avatar-password'];
         $this->postJson('/api/v1/auth/register', $credentials + $this->captcha() + [
-            'phone' => '+819012345678', 'phone_country' => 'JP', 'avatar_country' => 'SG', 'avatar_preset' => 2,
-        ])->assertCreated()->assertJsonPath('data.member.avatar_country', 'SG')->assertJsonPath('data.member.avatar_preset', 2);
+            'phone' => '+819012345678', 'phone_country' => 'JP', 'avatar_country' => 'SG', 'avatar_preset' => 2, 'avatar_preset_country' => 'BR',
+        ])->assertCreated()->assertJsonPath('data.member.avatar_country', 'SG')->assertJsonPath('data.member.avatar_preset', 2)
+            ->assertJsonPath('data.member.avatar_preset_country', 'BR');
 
         $this->post('/api/v1/auth/register', $credentials + $this->captcha() + [
             'phone' => '+6582224444', 'phone_country' => 'SG', 'avatar' => UploadedFile::fake()->image('avatar.png'),
