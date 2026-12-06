@@ -85,7 +85,7 @@ class AgentContestResource extends AdminResource
                 default => '已结束 · 待定榜',
             })
                 ->color(AdminStatus::color(...)),
-        ])->defaultSort('starts_at', 'desc')->recordActions([
+        ])->recordActions([
             ViewAction::make(),
             EditAction::make(),
             Action::make('settle')->label('确认最终排名')

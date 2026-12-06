@@ -59,7 +59,7 @@ class WalletEntryResource extends AdminResource
             TextColumn::make('metadata.reason')->label('调账原因')->limit(40)
                 ->tooltip(fn (?string $state): ?string => $state)->placeholder('—')->toggleable(),
             TextColumn::make('created_at')->label('入账时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
-        ])->defaultSort('id', 'desc')->filters([
+        ])->filters([
             SelectFilter::make('type')->label('类型')->options(self::TYPES),
             SelectFilter::make('member')->label('会员')->relationship('user', 'phone')->searchable(),
             SelectFilter::make('direction')->label('收支')->options(['in' => '收入', 'out' => '支出'])

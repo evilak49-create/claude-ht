@@ -107,9 +107,8 @@ class PromotionChannelResource extends AdminResource
     {
         $metric = static function (string $key, string $label): TextColumn {
             return TextColumn::make($key)->label($label)->state(function (PromotionChannel $record, $livewire) use ($key) {
-                $today = now('Asia/Singapore')->toDateString();
                 $period = $livewire->getTableFilterState('period') ?? [];
-                $report = app(ChannelAttribution::class)->report($record->id, ($period['from'] ?? null) ?: $today, ($period['until'] ?? null) ?: $today);
+                $report = app(ChannelAttribution::class)->report($record->id, $period['from'] ?? null, $period['until'] ?? null);
 
                 return $key === 'spend' ? number_format($report[$key] / 100, 2).' USD' : $report[$key];
             });
@@ -128,8 +127,8 @@ class PromotionChannelResource extends AdminResource
         ])->filters([
             SelectFilter::make('domain')->label('投放域名')->relationship('domain', 'host'),
             Filter::make('period')->label('报表日期（UTC+8）')->schema([
-                DatePicker::make('from')->label('开始')->default(fn () => now('Asia/Singapore')->toDateString()),
-                DatePicker::make('until')->label('结束')->default(fn () => now('Asia/Singapore')->toDateString())->afterOrEqual('from'),
+                DatePicker::make('from')->label('开始'),
+                DatePicker::make('until')->label('结束')->afterOrEqual('from'),
             ])->query(fn ($query) => $query),
         ])->recordActions([
             EditAction::make()->mutateDataUsing(static::prepareTrackingData(...)),

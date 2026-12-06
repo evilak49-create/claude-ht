@@ -32,7 +32,7 @@ class ShopItemResource extends AdminResource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('id', 'desc')->columns([
+        return $table->columns([
             TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
             TextColumn::make('shopOrder.order_no')->label('购买单号')->searchable()->copyable()->toggleable(),
             TextColumn::make('shopOrder.user.phone')->label('会员手机')->searchable(),
@@ -48,8 +48,7 @@ class ShopItemResource extends AdminResource
             SelectFilter::make('state')->label('处理进度')->options([
                 'awaiting_delivery' => '待交付', 'delivered' => '已交付', 'owned' => '已购买', 'rented' => '已托管', 'cancelled' => '已取消',
             ])->query(fn (Builder $query, array $data): Builder => $query
-                ->when($data['value'] ?? null, fn (Builder $items, string $state) => $items->where('state', $state))
-                ->when(($data['value'] ?? null) === 'awaiting_delivery', fn (Builder $items) => $items->orderBy('pickup_requested_at'))),
+                ->when($data['value'] ?? null, fn (Builder $items, string $state) => $items->where('state', $state))),
         ])->recordActions([
             Action::make('deliver')->label('分配账号并交付')
                 ->visible(fn (ShopItem $record) => $record->state === 'awaiting_delivery')

@@ -67,7 +67,7 @@ class InvitationTierResource extends AdminResource
             TextColumn::make('completed_members')->label('完成人数')->numeric()
                 ->state(fn (InvitationTier $record): int => app(Promotions::class)->completedInvitationTier($record)->count()),
             TextColumn::make('created_at')->label('创建时间')->dateTime(timezone: 'Asia/Singapore'),
-        ])->defaultSort('position')->recordActions([
+        ])->recordActions([
             Action::make('progress')->label('查看达标及领取')->modal()->modalSubmitAction(false)->schema([
                 TextEntry::make('members')->label('会员、达标、领取')->listWithLineBreaks()->placeholder('暂无达标会员')
                     ->state(fn (InvitationTier $record): array => app(Promotions::class)->completedInvitationTier($record)

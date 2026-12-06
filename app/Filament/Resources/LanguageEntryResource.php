@@ -52,7 +52,7 @@ class LanguageEntryResource extends AdminResource
                 ->state(fn (ContentSource $record, ListLanguageEntries $livewire): string => $livewire->languageCode() === ContentCatalog::DEFAULT_LANGUAGE
                     ? '源文案' : ($livewire->translation($record->key) === null ? '回退中文' : '已翻译'))
                 ->color(AdminStatus::color(...)),
-        ])->defaultSort('key')
+        ])
             ->filters([
                 SelectFilter::make('language')->label('语言')->options(fn () => ContentLanguage::orderBy('sort_order')->pluck('label', 'code'))
                     ->default('en')->query(fn (Builder $query): Builder => $query),

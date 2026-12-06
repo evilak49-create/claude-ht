@@ -47,6 +47,8 @@ class SupportConversationResource extends AdminResource
 
     protected static ?string $recordDateColumn = null;
 
+    protected static string $recordSortColumn = 'last_message_at';
+
     public static function table(Table $table): Table
     {
         return $table->columns([
@@ -71,7 +73,7 @@ class SupportConversationResource extends AdminResource
             TextColumn::make('latestExchange.state')->label('AI 状态')->badge()
                 ->formatStateUsing(fn (string $state): string => SupportExchange::STATES[$state] ?? $state)
                 ->color(fn (string $state) => AdminStatus::color(SupportExchange::STATES[$state] ?? $state)),
-        ])->defaultSort('last_message_at', 'desc')
+        ])
             ->filters([
                 SelectFilter::make('visitor')->label('访客身份')->options(['member' => '会员', 'guest' => '游客'])
                     ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {

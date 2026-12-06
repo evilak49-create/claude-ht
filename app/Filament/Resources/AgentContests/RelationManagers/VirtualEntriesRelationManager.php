@@ -43,6 +43,7 @@ class VirtualEntriesRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return AdminDateFilter::configure($table)
+            ->defaultSort('created_at', 'desc')
             ->filters([AdminDateFilter::make(label: '更新日期', column: 'last_updated_at')])->columns([
             TextColumn::make('phone')->label('显示号码')->searchable(),
             TextColumn::make('contest.number')->label('期号'),

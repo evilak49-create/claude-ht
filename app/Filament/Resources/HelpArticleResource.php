@@ -73,7 +73,6 @@ class HelpArticleResource extends AdminResource
                 TextColumn::make('created_at')->label('创建时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
                 TextColumn::make('updated_at')->label('更新时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             ])
-            ->defaultSort('sort_order')
             ->filters([
                 SelectFilter::make('type')->label('文章类型')->options(HelpArticle::TYPES),
                 TernaryFilter::make('published')->label('发布状态')->trueLabel('已发布')->falseLabel('已下架'),

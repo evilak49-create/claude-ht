@@ -84,7 +84,7 @@ class MemberResource extends AdminResource
             TextColumn::make('invite_code')->label('邀请码')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('created_at')->label('注册时间')->dateTime('m-d H:i', timezone: 'Asia/Singapore')->sortable()
                 ->tooltip(fn (User $record) => $record->created_at?->timezone('Asia/Singapore')->format('Y-m-d H:i:s').' UTC+8'),
-        ])->defaultSort('id', 'desc')->filters([
+        ])->filters([
             SelectFilter::make('channel')->label('渠道')->relationship('promotionChannel', 'name'),
             SelectFilter::make('account_state')->label('账号状态')->options(['active' => '正常', 'disabled' => '禁用'])
                 ->query(fn ($query, array $data) => match ($data['value'] ?? null) {

@@ -50,7 +50,7 @@ class WithdrawalResource extends AdminResource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('created_at', 'desc')->searchPlaceholder('搜索订单号、会员、地址或哈希')->columns([
+        return $table->searchPlaceholder('搜索订单号、会员、地址或哈希')->columns([
             TextColumn::make('order_no')->label('订单号')->searchable()->copyable()->weight('semibold')->color('primary'),
             TextColumn::make('user.name')->label('会员')->searchable()->description(fn (Withdrawal $record) => $record->user?->phone),
             TextColumn::make('user.phone')->label('手机号')->searchable()->toggleable(isToggledHiddenByDefault: true),

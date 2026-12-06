@@ -26,7 +26,7 @@ class DepositAddressResource extends AdminResource
         return $table->modifyQueryUsing(fn (Builder $query) => $query->with([
             'deposits' => fn ($deposits) => $deposits->select(['id', 'deposit_address_id', 'deposit_method_id', 'amount', 'sweep_status'])
                 ->whereIn('status', ['credited', 'below_precision'])->with('method:id,token'),
-        ]))->defaultSort('id', 'desc')->columns([
+        ]))->columns([
             TextColumn::make('user.name')->label('会员')->searchable(),
             TextColumn::make('user_id')->label('会员编号')->searchable(),
             TextColumn::make('network')->label('网络'),

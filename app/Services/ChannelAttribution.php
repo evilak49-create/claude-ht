@@ -56,16 +56,21 @@ class ChannelAttribution
         ];
     }
 
-    public function report(int $id, string $from, string $until): array
+    public function report(int $id, ?string $from = null, ?string $until = null): array
     {
-        $start = BusinessCalendar::dayStart($from);
-        $end = CarbonImmutable::parse($until, BusinessCalendar::TIMEZONE)->addDay()->startOfDay()->utc();
-        $members = DB::table('users')->where('promotion_channel_id', $id);
-        $visits = DB::table('promotion_visits')->where('promotion_channel_id', $id)->whereBetween('day', [$from, $until])
-            ->distinct()->count('visitor');
-        $registered = (clone $members)->where('created_at', '>=', $start)->where('created_at', '<', $end)->count();
-        $activated = (clone $members)->where('first_rental_at', '>=', $start)->where('first_rental_at', '<', $end)->count();
-        $spend = (int) DB::table('promotion_costs')->where('promotion_channel_id', $id)->whereBetween('day', [$from, $until])->sum('amount_cents');
+        $start = filled($from) ? BusinessCalendar::dayStart($from) : null;
+        $end = filled($until) ? BusinessCalendar::dayStart($until)->addDay() : null;
+        $channelRows = fn (string $table) => DB::table($table)->where('promotion_channel_id', $id);
+        $countMembers = fn (string $column) => $channelRows('users')->whereNotNull($column)
+            ->when($start, fn ($query) => $query->where($column, '>=', $start))
+            ->when($end, fn ($query) => $query->where($column, '<', $end))->count();
+        $byDay = fn (string $table) => $channelRows($table)
+            ->when(filled($from), fn ($query) => $query->where('day', '>=', $from))
+            ->when(filled($until), fn ($query) => $query->where('day', '<=', $until));
+        $visits = $byDay('promotion_visits')->distinct()->count('visitor');
+        $registered = $countMembers('created_at');
+        $activated = $countMembers('first_rental_at');
+        $spend = (int) $byDay('promotion_costs')->sum('amount_cents');
         $average = fn (int $count): string => $count === 0 ? '—' : number_format($spend / $count / 100, 2).' USD';
 
         return ['visits' => $visits, 'registrations' => $registered, 'rentals' => $activated, 'spend' => $spend,

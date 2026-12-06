@@ -21,6 +21,29 @@ class ProjectWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_admin_rental_applications_start_unfiltered_with_latest_submissions_first(): void
+    {
+        $admin = Administrator::query()->create(['name' => 'Admin', 'email' => 'admin@example.test', 'password' => 'test-password']);
+        $this->actingAs($admin, 'admin');
+
+        $member = User::factory()->create();
+        $project = RentalProject::query()->create(['name' => 'Project', 'daily_cents' => 100, 'days' => 30, 'application_fields' => []]);
+        $attributes = [
+            'user_id' => $member->id, 'rental_project_id' => $project->id, 'project_name' => $project->name,
+            'cost_cents' => 0, 'daily_cents' => 100, 'days' => 30, 'account_data' => [],
+            'application_fields' => [], 'terms_version' => 1,
+        ];
+        $latestPending = RentalApplication::query()->create($attributes + ['status' => 'pending', 'created_at' => '2026-12-06 00:00:00']);
+        $older = RentalApplication::query()->create($attributes + ['status' => 'rejected', 'created_at' => '2026-12-05 00:00:00']);
+        $latestCancelled = RentalApplication::query()->create($attributes + ['status' => 'cancelled', 'created_at' => $latestPending->created_at]);
+
+        Livewire::test(ListRentalApplications::class)
+            ->assertCanSeeTableRecords([$latestCancelled, $latestPending, $older], inOrder: true)
+            ->filterTable('status', 'rejected')
+            ->assertCanSeeTableRecords([$older])
+            ->assertCanNotSeeTableRecords([$latestPending, $latestCancelled]);
+    }
+
     public function test_home_visibility_is_independent_of_application_status_without_member_credentials(): void
     {
         $attributes = ['cost_cents' => 1000, 'daily_cents' => 100, 'days' => 5, 'application_fields' => [

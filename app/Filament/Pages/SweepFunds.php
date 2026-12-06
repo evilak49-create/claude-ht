@@ -19,9 +19,12 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
+use Livewire\WithPagination;
 
 class SweepFunds extends Page
 {
+    use WithPagination;
+
     protected static ?string $title = '资金归集';
     protected static string|\UnitEnum|null $navigationGroup = '资金管理';
     protected static ?int $navigationSort = 40;
@@ -99,12 +102,14 @@ class SweepFunds extends Page
         ], attributes: ['batchFrom' => '开始日期', 'batchUntil' => '结束日期']);
 
         $this->batchDates = ['from' => $dates['batchFrom'], 'until' => $dates['batchUntil']];
+        $this->resetPage('batches');
     }
 
     public function resetBatchFilters(): void
     {
         $this->reset('batchFrom', 'batchUntil', 'batchDates');
         $this->resetValidation(['batchFrom', 'batchUntil']);
+        $this->resetPage('batches');
     }
 
     protected function getViewData(): array
@@ -124,7 +129,7 @@ class SweepFunds extends Page
         });
 
         $batches = AdminDateFilter::apply(DB::table('sweep_batches'), 'created_at', $this->batchDates)
-            ->latest('id')->limit(30)->get();
+            ->latest('created_at')->latest('id')->paginate(30, pageName: 'batches');
 
         return ['overview' => $overview, 'batches' => $batches];
     }

@@ -61,7 +61,7 @@ class AnnouncementResource extends AdminResource
             TextColumn::make('created_at')->label('创建时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             TextColumn::make('published_at')->label('发布时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             TextColumn::make('updated_at')->label('更新时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
-        ])->defaultSort(fn ($query) => $query->latest('published_at')->latest('id'))
+        ])
             ->filters([TernaryFilter::make('published_at')->label('发布状态')->nullable()
                 ->trueLabel('已发布')->falseLabel('已下架')])
             ->recordActions([

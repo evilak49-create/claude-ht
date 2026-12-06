@@ -7,6 +7,8 @@ use Filament\Tables\Table;
 
 abstract class AdminResource extends Resource
 {
+    protected static string $recordSortColumn = 'created_at';
+
     protected static ?string $recordDateColumn = 'created_at';
 
     protected static string $recordDateFilter = 'record_date';
@@ -17,6 +19,7 @@ abstract class AdminResource extends Resource
     {
         parent::configureTable($table);
 
+        $table->defaultSort(static::$recordSortColumn, 'desc');
         AdminDateFilter::configure($table);
 
         if (static::$recordDateColumn !== null) {

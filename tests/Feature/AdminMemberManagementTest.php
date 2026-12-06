@@ -120,8 +120,7 @@ class AdminMemberManagementTest extends TestCase
         ]);
 
         Livewire::test(SweepFunds::class)
-            ->assertSee('查看批次 #'.$matchingId.' 明细')
-            ->assertSee('查看批次 #'.$outsideId.' 明细')
+            ->assertSeeInOrder(['查看批次 #'.$outsideId.' 明细', '查看批次 #'.$matchingId.' 明细'])
             ->set('batchFrom', '2026-12-05')
             ->set('batchUntil', '2026-12-05')
             ->call('filterBatches')
@@ -130,6 +129,24 @@ class AdminMemberManagementTest extends TestCase
             ->assertDontSee('查看批次 #'.$outsideId.' 明细')
             ->call('resetBatchFilters')
             ->assertSee('查看批次 #'.$outsideId.' 明细');
+    }
+
+    public function test_sweep_batch_history_includes_older_pages(): void
+    {
+        $administrator = $this->signInAdministrator();
+        $batch = [
+            'token' => 'USDT', 'network' => 'TRC20', 'destination' => 'test',
+            'administrator_id' => $administrator->id, 'created_at' => '2026-12-05 16:00:00',
+        ];
+        $oldest = DB::table('sweep_batches')->insertGetId($batch);
+        DB::table('sweep_batches')->insert(array_fill(0, 30, $batch));
+
+        Livewire::test(SweepFunds::class)
+            ->assertDontSee('查看批次 #'.$oldest.' 明细')
+            ->call('nextPage', 'batches')
+            ->assertSee('查看批次 #'.$oldest.' 明细')
+            ->call('resetBatchFilters')
+            ->assertDontSee('查看批次 #'.$oldest.' 明细');
     }
 
     public function test_admin_edits_member_contact_details_and_revokes_sessions_when_login_phone_changes(): void

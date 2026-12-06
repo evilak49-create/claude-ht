@@ -49,7 +49,7 @@ class GoldenEggRoundResource extends AdminResource
                 ->state(fn (GoldenEggRound $record): string => $record->completed_at ? '已入账' : '进行中')
                 ->color(AdminStatus::color(...)),
             TextColumn::make('completed_at')->label('入账时间')->dateTime(timezone: BusinessCalendar::TIMEZONE),
-        ])->defaultSort('id', 'desc')->recordActions([
+        ])->recordActions([
             Action::make('invitees')->label('好友名单')->modal()->modalSubmitAction(false)->schema([
                 TextEntry::make('invited_members')->label('好友及注册时间')->listWithLineBreaks()->placeholder('暂无记录')
                     ->state(fn (GoldenEggRound $record): array => $record->invitees()->orderByPivot('created_at')->get()

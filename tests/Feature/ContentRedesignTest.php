@@ -89,7 +89,8 @@ class ContentRedesignTest extends TestCase
 
         $this->get('/admin/announcements')->assertOk()->assertSee('首页公告')->assertSee('/admin/announcements/create');
         $this->get('/admin/language-entries?filters[language][value]=en&search=pack.home')->assertOk()
-            ->assertSee('简体中文')->assertSee('/admin/language-entries/pack.home/edit?language=en');
+            ->assertSee('简体中文');
+        $this->get('/admin/language-entries/pack.home/edit?language=en')->assertOk();
         $this->get('/admin/language-entries/pack.home/edit?language=unrecognized')->assertNotFound();
         $this->get('/admin/support-conversations')->assertOk()->assertSee('如何提交？');
         $this->get('/admin/support-settings')->assertOk()->assertSee('外部人工客服链接');

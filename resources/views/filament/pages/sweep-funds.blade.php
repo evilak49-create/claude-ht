@@ -129,6 +129,9 @@
                             </tbody>
                         </table>
                     </div>
+                    @if ($batches->hasPages())
+                        <x-filament::pagination :paginator="$batches" />
+                    @endif
                 @else
                     <p class="ops-sweep-empty">{{ array_filter($batchDates) ? '所选日期内暂无归集批次' : '暂无归集批次' }}</p>
                 @endif

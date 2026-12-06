@@ -39,6 +39,9 @@ class PromotionChannelTest extends TestCase
         $this->assertSame(1, $service->report($second->id, '2026-12-05', '2026-12-05')['registrations']);
         $this->assertSame(0, $service->report($second->id, '2026-12-05', '2026-12-05')['rentals']);
         $this->assertSame('120.00 USD', $service->report($second->id, '2026-12-05', '2026-12-06')['cost_rentals']);
+        $this->assertSame('120.00 USD', $service->report($second->id)['cost_rentals']);
+        $this->assertSame(0, $service->report($second->id, until: '2026-12-05')['rentals']);
+        $this->assertSame(0, $service->report($second->id, from: '2026-12-06')['registrations']);
 
         $admin = Administrator::query()->create(['name' => 'Operator', 'email' => 'admin@example.test', 'password' => 'test-password']);
         $this->actingAs($admin, 'admin');

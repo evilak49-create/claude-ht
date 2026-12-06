@@ -84,7 +84,7 @@ class AdministratorResource extends AdminResource
                     app(AdministratorAccounts::class)->setEnabled(static::actor(), $record, ! $record->enabled);
                     Notification::make()->success()->title('后台账号状态已更新')->send();
                 }),
-        ])->defaultSort('id', 'desc');
+        ]);
     }
 
     public static function getPages(): array

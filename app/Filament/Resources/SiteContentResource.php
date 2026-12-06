@@ -135,7 +135,6 @@ class SiteContentResource extends AdminResource
                         };
                     }),
             ])
-            ->defaultSort('key')
             ->recordActions([
                 EditAction::make()->url(fn (ContentSource $record) => static::getUrl('edit', ['record' => $record])),
             ]);

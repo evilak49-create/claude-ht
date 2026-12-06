@@ -51,8 +51,8 @@ class RentalApplicationResource extends AdminResource
             TextColumn::make('paid_days')->label('发放进度')->formatStateUsing(fn (int $state, RentalApplication $record) => "$state / $record->days"),
             TextColumn::make('review_reason')->label('拒绝原因')->limit(35)->toggleable(),
             TextColumn::make('created_at')->label('提交时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
-        ])->defaultSort('created_at', 'asc')->filters([
-            SelectFilter::make('status')->label('状态')->options(RentalApplication::STATUSES)->default('pending'),
+        ])->filters([
+            SelectFilter::make('status')->label('状态')->options(RentalApplication::STATUSES),
             SelectFilter::make('source')->label('来源')->options(['self' => '自带账号', 'shop' => '商城托管'])
                 ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
                     'self' => $query->doesntHave('shopItem'),

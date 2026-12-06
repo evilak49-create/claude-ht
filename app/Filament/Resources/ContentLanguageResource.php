@@ -63,7 +63,6 @@ class ContentLanguageResource extends AdminResource
                 TextColumn::make('sort_order')->label('排序')->sortable(),
                 TextColumn::make('updated_at')->label('更新时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             ])
-            ->defaultSort('sort_order')
             ->recordActions([
                 Action::make('entries')->label('管理文案')->url(fn (ContentLanguage $record): string =>
                     LanguageEntryResource::getUrl('index', ['tableFilters' => ['language' => ['value' => $record->code]]])),

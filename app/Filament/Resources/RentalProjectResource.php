@@ -93,7 +93,7 @@ class RentalProjectResource extends AdminResource
             TextColumn::make('sort_order')->label('排序')->sortable(),
             IconColumn::make('is_open')->label('开放')->boolean(),
             IconColumn::make('show_on_home')->label('首页展示')->boolean(),
-        ])->defaultSort('sort_order')->recordActions([
+        ])->recordActions([
             EditAction::make()->authorize(fn (): bool => self::canManage()),
             Action::make('disable')->label('停用')->color('warning')->requiresConfirmation()
                 ->authorize(fn (): bool => self::canManage())
