@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Pages\SupportSettings;
 use App\Filament\Resources\ContentLanguageResource\Pages\ManageContentLanguages;
 use App\Filament\Resources\HelpArticleResource\Pages\CreateHelpArticle;
 use App\Filament\Resources\HelpArticleResource\Pages\EditHelpArticle;
@@ -16,8 +17,10 @@ use App\Services\ContentCatalog;
 use App\Services\FrontendCopy;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -111,6 +114,46 @@ class ContentSupportTest extends TestCase
             ->assertJsonPath('data.home.tagline.translation_status', 'translated');
         $this->getJson('/api/v1/content/versions?language=en&keys[]=home.tagline')->assertOk()
             ->assertJson(['data' => ['versions' => ['home.tagline' => ['version' => $second->version]]]]);
+    }
+
+    public function test_support_settings_accept_chinese_and_queue_missing_public_translations(): void
+    {
+        $this->actingAs(Administrator::create([
+            'name' => 'Support Editor', 'email' => 'editor@example.test', 'password' => 'test-password',
+        ]), 'admin');
+        Queue::fake();
+        config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
+        Http::fake(['example.test/*' => Http::response(['choices' => [['message' => ['content' => 'Welcome to customer support.']]]])]);
+        $label = ContentSource::findOrFail('support.handoff_label');
+        foreach (['en' => 'Contact our team', 'es' => null] as $language => $translation) {
+            DB::table('content_translations')->updateOrInsert(['content_key' => $label->key, 'language_code' => $language], [
+                'source_version' => $label->version, 'translation' => $translation, 'status' => $translation ? 'translated' : 'source',
+            ]);
+        }
+        $settings = Livewire::test(SupportSettings::class)->assertSee('客服文案只需填写简体中文')
+            ->fillForm([
+                'name' => '会员服务中心', 'greeting' => '<p>欢迎联系会员客服。</p>', 'handoff_message' => '<p>请稍候，人工客服将协助您。</p>',
+                'ai_rules' => '<p>内部回复规则。</p>', 'handoff_url' => 'https://example.test/support',
+            ])->call('save')->assertHasNoFormErrors();
+        $this->assertArrayNotHasKey('translations', $settings->get('data'));
+        $greeting = ContentSource::findOrFail('support.greeting');
+        $this->assertSame('欢迎联系会员客服。', $greeting->source_text);
+        $this->assertSame($label->version, $label->fresh()->version);
+
+        foreach (ContentLanguage::query()->where('enabled', true)->where('code', '!=', ContentCatalog::DEFAULT_LANGUAGE)->pluck('code') as $language) {
+            foreach (['support.name', 'support.greeting', 'support.handoff_message'] as $key) {
+                Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $key && $job->language === $language);
+            }
+        }
+        Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $label->key && $job->language === 'es');
+        Queue::assertNotPushed(TranslateContent::class, fn (TranslateContent $job) => $job->language === 'zh-CN'
+            || in_array($job->key, ContentCatalog::SETTINGS, true) || ($job->key === $label->key && $job->language === 'en'));
+        $this->assertDatabaseHas('content_translations', ['content_key' => $label->key, 'language_code' => 'en', 'translation' => 'Contact our team']);
+
+        app()->call([new TranslateContent($greeting->key, 'en', $greeting->version), 'handle']);
+        $this->assertDatabaseHas('content_translations', ['content_key' => $greeting->key, 'language_code' => 'en', 'translation' => 'Welcome to customer support.']);
+        $this->getJson('/api/v1/support/guest/conversation?language=en&session_id='.(string) Str::uuid())->assertOk()
+            ->assertJsonPath('data.greeting.text', 'Welcome to customer support.');
     }
 
     public function test_support_history_is_resumable_and_scoped_to_its_member(): void

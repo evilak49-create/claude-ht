@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Pages\DefaultAiSettings;
 use App\Filament\Pages\ObjectStorageSettings;
 use App\Filament\Pages\TeamRateSettings;
+use App\Jobs\TranslateContent;
 use App\Models\Administrator;
 use App\Models\CloudAsset;
 use App\Models\PromotionSetting;
@@ -19,6 +20,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use Mockery;
@@ -32,6 +34,7 @@ class SystemConfigurationTest extends TestCase
     public function test_only_successful_ai_configuration_activates_and_the_key_is_secret(): void
     {
         $this->authenticateAdmin();
+        Queue::fake();
         $endpoint = 'https://ai.example.test/v1/chat/completions';
         $this->mock(PublicServiceEndpoint::class)->shouldReceive('requestOptions')->with($endpoint)->andReturn([]);
         Http::fake([$endpoint => Http::sequence()->pushStatus(401)
@@ -44,7 +47,9 @@ class SystemConfigurationTest extends TestCase
         ]);
         $form->call('save')->assertHasErrors('data.endpoint');
         $this->assertNull(SystemConfiguration::read(ContentAi::CONFIGURATION_KEY));
+        Queue::assertNothingPushed();
         $form->set('data.key', 'testing-key')->call('save')->assertHasNoErrors()->assertSet('data.key', null);
+        Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === 'support.greeting' && $job->language === 'es');
 
         $settings = SystemConfiguration::read(ContentAi::CONFIGURATION_KEY);
         $this->assertSame('testing-key', $settings['key']);

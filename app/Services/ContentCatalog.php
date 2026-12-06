@@ -89,14 +89,14 @@ class ContentCatalog
         return $result;
     }
 
-    public function publish(string $key, ?string $text): ContentSource
+    public function publish(string $key, ?string $text, bool $retryMissingTranslations = false): ContentSource
     {
         $text = trim($text ?? '');
         if ($key === 'home.tagline' && $text === '') {
             $text = self::DEFAULT_TAGLINE;
         }
 
-        return DB::transaction(function () use ($key, $text): ContentSource {
+        return DB::transaction(function () use ($key, $text, $retryMissingTranslations): ContentSource {
             DB::table('content_sources')->insertOrIgnore([
                 'key' => $key,
                 'source_text' => '',
@@ -105,11 +105,20 @@ class ContentCatalog
                 'updated_at' => now(),
             ]);
             $source = ContentSource::query()->lockForUpdate()->findOrFail($key);
-            if ($source->version > 0 && $source->source_text === $text) {
+            $changed = $source->version === 0 || $source->source_text !== $text;
+            if (! $changed && ! $retryMissingTranslations) {
                 return $source;
             }
 
-            $source->update(['source_text' => $text, 'version' => $source->version + 1]);
+            if ($changed) {
+                $source->update(['source_text' => $text, 'version' => $source->version + 1]);
+            }
+            if ($retryMissingTranslations) {
+                DB::table('content_translations')->where('content_key', $source->key)
+                    ->where('source_version', $source->version)->where('status', 'source')
+                    ->where('language_code', '!=', self::DEFAULT_LANGUAGE)
+                    ->update(['status' => 'pending', 'updated_at' => now()]);
+            }
             foreach ($this->languages() as $language) {
                 $this->queueTranslation($source, $language->code);
             }
