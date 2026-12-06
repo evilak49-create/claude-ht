@@ -189,8 +189,8 @@ class MemberApiTest extends TestCase
         $disk = Storage::fake('public');
         $credentials = ['password' => 'avatar-password', 'password_confirmation' => 'avatar-password'];
         $this->postJson('/api/v1/auth/register', $credentials + $this->captcha() + [
-            'phone' => '+819012345678', 'phone_country' => 'JP', 'avatar_preset' => 12,
-        ])->assertCreated()->assertJsonPath('data.member.avatar_country', 'JP')->assertJsonPath('data.member.avatar_preset', 12);
+            'phone' => '+819012345678', 'phone_country' => 'JP', 'avatar_country' => 'SG', 'avatar_preset' => 2,
+        ])->assertCreated()->assertJsonPath('data.member.avatar_country', 'SG')->assertJsonPath('data.member.avatar_preset', 2);
 
         $this->post('/api/v1/auth/register', $credentials + $this->captcha() + [
             'phone' => '+6582224444', 'phone_country' => 'SG', 'avatar' => UploadedFile::fake()->image('avatar.png'),

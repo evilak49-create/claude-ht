@@ -58,6 +58,7 @@ class MemberAccountController extends Controller
             'password' => ['required', 'string', 'min:8', 'confirmed', $this->validatePasswordBytes(...)],
             'invite_code' => ['nullable', 'string', 'max:24', Rule::exists('users', 'invite_code')],
             'phone_country' => ['nullable', 'string', 'regex:/^[A-Z]{2}$/D'],
+            'avatar_country' => ['nullable', 'string', 'regex:/^[A-Z]{2}$/D'],
             'avatar_preset' => ['nullable', 'integer', 'between:1,16', 'prohibits:avatar'],
             'avatar' => ['nullable', ...self::AVATAR_FILE_RULES],
             'telegram' => ['nullable', 'string', 'regex:/^@?[A-Za-z0-9_]{1,32}$/D'],
@@ -87,7 +88,7 @@ class MemberAccountController extends Controller
 
                 $attribution = app(\App\Services\ChannelAttribution::class)->attribution($data['promotion_visitor'] ?? null);
                 $member->forceFill(['registration_ip' => $request->ip(), 'registration_country' => $data['phone_country'] ?? null,
-                    'avatar_path' => $avatar, 'avatar_preset' => $data['avatar_preset'] ?? null,
+                    'avatar_path' => $avatar, 'avatar_preset' => $data['avatar_preset'] ?? null, 'avatar_country' => $data['avatar_country'] ?? null,
                     'promotion_channel_id' => $attribution['channel'],
                     'promotion_tracking_context' => $attribution['context'],
                 ])->save();
@@ -273,7 +274,7 @@ class MemberAccountController extends Controller
             'phone' => $member->phone,
             'avatar_url' => $this->avatarUrl($member->avatar_path),
             'avatar_preset' => $member->avatar_preset === null ? null : (int) $member->avatar_preset,
-            'avatar_country' => $member->phone_country ?: $member->registration_country,
+            'avatar_country' => $member->avatar_country ?: ($member->phone_country ?: $member->registration_country),
             'invite_code' => $member->invite_code,
             'invite_url' => $member->inviteUrl(),
             'balance_cents' => $member->balance_cents,
