@@ -60,7 +60,7 @@ class MemberProjectsController extends Controller
             'account_data' => ['present', 'array', 'max:50'],
         ]);
         $language = $this->language($request);
-        $record = $workflow->apply($request->user(), $data, $language)->load('rentalProject:id,icon_url');
+        $record = $workflow->apply($request->user(), $data, $language, $request->ip())->load('rentalProject:id,icon_url');
 
         return response()->json(['data' => $this->rentalRecord($record, $language)], 201);
     }

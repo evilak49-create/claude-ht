@@ -9,6 +9,7 @@ use App\Filament\Resources\RentalApplicationResource\Pages\RejectRentalApplicati
 use App\Models\Administrator;
 use App\Models\RentalApplication;
 use App\Services\BusinessRule;
+use App\Services\IpCountry;
 use App\Services\RentalWorkflow;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
@@ -83,6 +84,20 @@ class RentalApplicationResource extends AdminResource
                         TextEntry::make('review_reason')->label('拒绝原因')->columnSpanFull()
                             ->visible(fn (RentalApplication $record): bool => filled($record->review_reason)),
                     ]),
+                    Section::make('会员与来源')->columns(['sm' => 2])->schema([
+                        TextEntry::make('applicant')->label('提交会员')->columnSpanFull()
+                            ->state(fn (RentalApplication $record): ?string => $record->user?->phone ?: $record->user?->name)
+                            ->url(fn (RentalApplication $record): ?string => $record->user && MemberResource::canView($record->user)
+                                ? MemberResource::getUrl('view', ['record' => $record->user]) : null)
+                            ->placeholder('—'),
+                        TextEntry::make('registration_origin')->label('注册 IP / 国家')
+                            ->state(fn (RentalApplication $record): ?string => self::ipOrigin(
+                                $record->user?->registration_ip, IpCountry::resolve($record->user?->registration_ip),
+                            ))->placeholder('—'),
+                        TextEntry::make('submission_origin')->label('提交 IP / 国家')
+                            ->state(fn (RentalApplication $record): ?string => self::ipOrigin($record->submission_ip, $record->submission_country))
+                            ->placeholder('未记录'),
+                    ]),
                     Section::make('账号资料')->visible(fn (): bool => self::canOperate())->schema([
                         TextEntry::make('account_details')->hiddenLabel()->state(self::accountFields(...))
                             ->placeholder('无申请字段'),
@@ -111,6 +126,11 @@ class RentalApplicationResource extends AdminResource
                         }),
                 ]),
         ]);
+    }
+
+    private static function ipOrigin(?string $ip, ?string $country): ?string
+    {
+        return $ip || $country ? ($ip ?: '—').' / '.IpCountry::name($country) : null;
     }
 
     private static function canOperate(): bool

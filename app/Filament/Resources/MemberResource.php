@@ -10,6 +10,7 @@ use App\Filament\Resources\MemberResource\Pages\ChangeMemberStatus;
 use App\Filament\Resources\MemberResource\Pages\ViewMember;
 use App\Models\Administrator;
 use App\Models\User;
+use App\Services\IpCountry;
 use App\Services\MemberAdministration;
 use App\Services\ChainAddress;
 use Filament\Actions\ActionGroup;
@@ -28,7 +29,6 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
-use Locale;
 use Illuminate\Validation\ValidationException;
 
 class MemberResource extends AdminResource
@@ -47,17 +47,6 @@ class MemberResource extends AdminResource
 
     private const PHONE_PATTERN = '/^\+[1-9][0-9]{6,14}$/D';
 
-    private static function registrationCountry(?string $country): string
-    {
-        $code = strtoupper(trim($country ?? ''));
-
-        if (! preg_match('/^[A-Z]{2}$/D', $code) || $code === 'ZZ') {
-            return '—';
-        }
-
-        return Locale::getDisplayRegion('und_'.$code, 'zh_CN') ?: $code;
-    }
-
     public static function table(Table $table): Table
     {
         return $table->searchPlaceholder('搜索会员编号或账号')
@@ -70,7 +59,7 @@ class MemberResource extends AdminResource
                 ->searchable(['phone', 'name'])->weight('semibold')
                 ->url(fn (User $record) => static::getUrl('view', ['record' => $record])),
             TextColumn::make('registration_origin')->label('IP / 国家')
-                ->state(fn (User $record): string => ($record->registration_ip ?: '—').' / '.self::registrationCountry($record->registration_country)),
+                ->state(fn (User $record): string => ($record->registration_ip ?: '—').' / '.IpCountry::name($record->registration_country)),
             TextColumn::make('member_types')->label('会员类型')->badge()->state(fn (User $record) => self::types($record)),
             TextColumn::make('account_status')->label('账号状态')->badge()->state(fn (User $record) => $record->disabled_at ? '禁用' : '正常')
                 ->color(AdminStatus::color(...)),

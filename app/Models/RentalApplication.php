@@ -17,7 +17,7 @@ class RentalApplication extends Model
 
     protected $guarded = [];
 
-    protected $hidden = ['account_data', 'terms_snapshot'];
+    protected $hidden = ['account_data', 'terms_snapshot', 'submission_ip', 'submission_country'];
 
     protected function casts(): array
     {

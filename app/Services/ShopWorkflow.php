@@ -63,9 +63,11 @@ class ShopWorkflow
         return $item;
     }
 
-    public function rent(User $user, int $id, array $quote, string $language): ShopItem
+    public function rent(User $user, int $id, array $quote, string $language, ?string $submissionIp = null): ShopItem
     {
-        return DB::transaction(function () use ($user, $id, $quote, $language): ShopItem {
+        $submissionCountry = IpCountry::resolve($submissionIp);
+
+        return DB::transaction(function () use ($user, $id, $quote, $language, $submissionIp, $submissionCountry): ShopItem {
             $user = User::query()->lockForUpdate()->findOrFail($user->id);
             $item = $this->lockOwnedItem($user, $id);
             $order = $item->shopOrder;
@@ -84,6 +86,8 @@ class ShopWorkflow
             $now = CarbonImmutable::now();
             $firstPayout = BusinessCalendar::firstPayout($now);
             $application = RentalApplication::query()->create([
+                'submission_ip' => $submissionIp,
+                'submission_country' => $submissionCountry,
                 'user_id' => $user->id, 'rental_project_id' => $project->id, 'project_name' => $order->project_name,
                 'icon_url' => $order->icon_url, 'cost_cents' => $order->unit_price_cents,
                 'daily_cents' => $project->daily_cents, 'days' => $project->days,

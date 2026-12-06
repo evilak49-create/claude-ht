@@ -18,9 +18,11 @@ class RentalWorkflow
         private readonly Promotions $promotions,
     ) {}
 
-    public function apply(User $member, array $data, string $language): RentalApplication
+    public function apply(User $member, array $data, string $language, ?string $submissionIp = null): RentalApplication
     {
-        return DB::transaction(function () use ($member, $data, $language): RentalApplication {
+        $submissionCountry = IpCountry::resolve($submissionIp);
+
+        return DB::transaction(function () use ($member, $data, $language, $submissionIp, $submissionCountry): RentalApplication {
             $project = RentalProject::query()->lockForUpdate()->findOrFail($data['project_id']);
             if (! $project->is_open) {
                 throw new BusinessRule('project_closed', '项目暂未开放。');
@@ -60,6 +62,8 @@ class RentalWorkflow
                 ->mapWithKeys(fn (array $rule, string $key) => ["account_data.$key" => $rule])->all())->validate();
 
             return RentalApplication::query()->create([
+                'submission_ip' => $submissionIp,
+                'submission_country' => $submissionCountry,
                 'user_id' => $member->id,
                 'rental_project_id' => $project->id,
                 'project_name' => $project->name,

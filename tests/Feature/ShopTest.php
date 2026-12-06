@@ -84,13 +84,16 @@ class ShopTest extends TestCase
         $this->getJson('/api/v1/shop/orders?order_no='.$legacy)->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.order_no', $legacy)->assertJsonPath('data.0.purchase_order_no', $receipt['order_no']);
         $start = ['daily_cents' => $item['daily_cents'], 'days' => $item['days'], 'terms_version' => $item['terms']['version'], 'terms_accepted' => true];
-        $rentalId = $this->withHeader('Idempotency-Key', 'rent-unit-one')->postJson('/api/v1/shop/items/'.$ids[0].'/rent', $start)
+        $rentalId = $this->withServerVariables(['REMOTE_ADDR' => '2001:4860:4860::8888'])
+            ->withHeader('Idempotency-Key', 'rent-unit-one')->postJson('/api/v1/shop/items/'.$ids[0].'/rent', $start)
             ->assertCreated()->json('data.rental_id');
         $rental = RentalApplication::query()->findOrFail($rentalId);
         $this->assertMatchesRegularExpression('/^ZL-261231-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/D', $rental->order_no);
         $this->getJson('/api/v1/rentals/applications?order_no='.$rental->order_no)->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.order_no', $rental->order_no);
         $this->assertSame(4000, $rental->cost_cents);
         $this->assertSame('active', $rental->status);
+        $this->assertSame('2001:4860:4860::8888', $rental->submission_ip);
+        $this->assertSame('US', $rental->submission_country);
         $this->assertEquals(BusinessCalendar::firstPayout(now()), $rental->next_payout_at);
         $this->withHeader('Idempotency-Key', 'pickup-unit-one')->postJson('/api/v1/shop/items/'.$ids[0].'/pickup')->assertConflict();
         $this->withHeader('Idempotency-Key', 'pickup-unit-two')->postJson('/api/v1/shop/items/'.$ids[1].'/pickup')

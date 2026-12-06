@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\IpCountry;
 use App\Services\Promotions;
 use App\Services\RegistrationCaptcha;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -15,7 +16,6 @@ use App\Services\PublicAssets;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use MaxMind\Db\Reader;
 use Throwable;
 
 class MemberAccountController extends Controller
@@ -33,20 +33,8 @@ class MemberAccountController extends Controller
 
     public function registrationRegion(Request $request): JsonResponse
     {
-        $ip = $request->ip();
-        $database = resource_path('geo/user-country.mmdb');
-        $country = null;
-        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false && is_readable($database)) {
-            $reader = new Reader($database);
-            try {
-                $record = $reader->get($ip);
-                $country = $record['country']['iso_code'] ?? null;
-            } finally {
-                $reader->close();
-            }
-        }
-
-        return response()->json(['data' => ['country' => $country]])->header('Cache-Control', 'no-store');
+        return response()->json(['data' => ['country' => IpCountry::resolve($request->ip())]])
+            ->header('Cache-Control', 'no-store');
     }
 
     public function registrationCaptcha(RegistrationCaptcha $captcha): JsonResponse

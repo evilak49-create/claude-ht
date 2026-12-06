@@ -97,7 +97,7 @@ class MemberShopController extends Controller
         $result = $this->shop->rent($request->user(), $item, $request->validate([
             'daily_cents' => ['required', 'integer', 'min:1'], 'days' => ['required', 'integer', 'between:1,3650'],
             'terms_version' => ['required', 'integer', 'min:1'], 'terms_accepted' => ['accepted', 'required'],
-        ]), $this->language($request));
+        ]), $this->language($request), $request->ip());
 
         return response()->json(['data' => ['rental_id' => $result->rental_application_id, 'order_no' => $result->rentalApplication->order_no]], 201);
     }

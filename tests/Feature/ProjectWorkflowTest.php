@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\MemberResource;
 use App\Filament\Resources\RentalApplicationResource\Pages\ListRentalApplications;
 use App\Models\Administrator;
 use App\Models\HelpArticle;
@@ -42,6 +43,13 @@ class ProjectWorkflowTest extends TestCase
             ->filterTable('status', 'rejected')
             ->assertCanSeeTableRecords([$older])
             ->assertCanNotSeeTableRecords([$latestPending, $latestCancelled]);
+
+        $details = Livewire::test(ListRentalApplications::class)
+            ->mountAction(TestAction::make('details')->table($older))
+            ->assertActionMounted(TestAction::make('details')->table($older));
+        $submission = $details->invade()->getMountedActionSchema()->getComponent('submission_origin');
+        $this->assertNull($submission->getState());
+        $this->assertSame('未记录', $submission->getPlaceholder());
     }
 
     public function test_home_visibility_is_independent_of_application_status_without_member_credentials(): void
@@ -112,7 +120,10 @@ class ProjectWorkflowTest extends TestCase
     {
         $this->travelTo(now()->parse('2026-12-02T01:00:00Z'));
         $staff = Administrator::query()->create(['name' => 'Ops', 'email' => 'ops@example.com', 'password' => 'test-password']);
-        $member = User::factory()->create(['telegram' => '@RentalMember', 'whatsapp' => '+6581234567']);
+        $member = User::factory()->create([
+            'phone' => '+6580001111', 'telegram' => '@RentalMember', 'whatsapp' => '+6581234567',
+            'registration_ip' => '1.1.1.1', 'registration_country' => 'SG',
+        ]);
         $project = RentalProject::query()->create([
             'name' => '演示出租', 'cost_cents' => 0, 'daily_cents' => 500, 'days' => 2, 'application_fields' => [
                 ['key' => 'account', 'label' => '帐号', 'type' => 'text', 'required' => true],
@@ -139,14 +150,19 @@ class ProjectWorkflowTest extends TestCase
         $this->assertDatabaseCount('rental_applications', 0);
 
         $payload['daily_cents'] = 500;
-        $response = $this->postJson('/api/v1/rentals/applications', $payload)
+        $response = $this->withServerVariables(['REMOTE_ADDR' => '8.8.8.8'])
+            ->withHeader('X-Forwarded-For', '1.1.1.1')
+            ->postJson('/api/v1/rentals/applications', $payload)
             ->assertCreated()->assertJsonPath('data.status', 'pending')->assertJsonMissingPath('data.account_data')
+            ->assertJsonMissingPath('data.submission_ip')->assertJsonMissingPath('data.submission_country')
             ->assertJsonPath('data.icon_url', $project->icon_url);
         $id = $response->json('data.id');
         $this->assertStringNotContainsString('secret value', DB::table('rental_applications')->find($id)->account_data);
         $this->assertSame(' secret value ', RentalApplication::query()->findOrFail($id)->account_data['secret']);
-        $this->postJson('/api/v1/rentals/applications', $payload)->assertCreated()->assertHeader('Idempotency-Replayed', 'true');
+        $this->withServerVariables(['REMOTE_ADDR' => '1.1.1.1'])->postJson('/api/v1/rentals/applications', $payload)
+            ->assertCreated()->assertHeader('Idempotency-Replayed', 'true');
         $this->assertDatabaseCount('rental_applications', 1);
+        $this->assertDatabaseHas('rental_applications', ['id' => $id, 'submission_ip' => '8.8.8.8', 'submission_country' => 'US']);
 
         $originalIcon = $project->icon_url;
         $project->update(['daily_cents' => 777, 'days' => 3, 'icon_url' => '/storage/images/rental-projects/replacement.webp']);
@@ -161,6 +177,10 @@ class ProjectWorkflowTest extends TestCase
             ->mountAction(TestAction::make('details')->table($id))
             ->assertActionMounted(TestAction::make('details')->table($id));
         $schema = $details->invade()->getMountedActionSchema();
+        $this->assertSame($member->phone, $schema->getComponent('applicant')->getState());
+        $this->assertSame(MemberResource::getUrl('view', ['record' => $member]), $schema->getComponent('applicant')->getUrl());
+        $this->assertSame('1.1.1.1 / 澳大利亚', $schema->getComponent('registration_origin')->getState());
+        $this->assertSame('8.8.8.8 / 美国', $schema->getComponent('submission_origin')->getState());
         $contacts = $schema->getComponent('contacts')->getState()->toHtml();
         $this->assertStringContainsString('href="https://t.me/RentalMember"', $contacts);
         $this->assertStringContainsString('href="https://wa.me/6581234567"', $contacts);
