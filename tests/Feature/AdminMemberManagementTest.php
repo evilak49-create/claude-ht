@@ -97,7 +97,7 @@ class AdminMemberManagementTest extends TestCase
             ->assertSeeInOrder(['归集概览', '待归集', '归集记录'])
             ->assertSee(SweepDetails::getUrl(['network' => 'BEP20', 'token' => 'USDT']));
         $this->get(SweepDetails::getUrl(['network' => 'BEP20', 'token' => 'USDT']))->assertOk()
-            ->assertSee('预计归集')
+            ->assertSee('关联流水合计')
             ->assertSee('转入地址')
             ->assertSee('手续费分发地址')
             ->assertSee('当前渠道没有可以发起归集的记录')

@@ -54,7 +54,7 @@ export class SweepFunding {
     }
 
     status(reference, network) {
-        return this.vault.db.prepare(`SELECT jobs.reference, jobs.state, jobs.last_error, sweep_fees.stage,
+        return this.vault.db.prepare(`SELECT jobs.reference, jobs.state, jobs.last_error, jobs.signed_amount, sweep_fees.stage,
             CASE WHEN sweep_fees.stage <> 'ready' THEN sweep_fees.hash END AS fee_hash,
             signed_transactions.hash AS token_hash FROM jobs LEFT JOIN sweep_fees ON sweep_fees.job=jobs.reference
             LEFT JOIN signed_transactions ON signed_transactions.reference=jobs.reference || ':token'

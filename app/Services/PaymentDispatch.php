@@ -164,15 +164,23 @@ class PaymentDispatch
                 || $deposit->sweep_destination !== ChainAddress::normalize($deposit->network, $event['address'])) {
                 abort(409, '归集回调与原记录不一致。');
             }
-            if ($deposit->sweep_status === $event['status'] && $deposit->sweep_transaction_hash === $event['transaction_hash']) {
+            $empty = $event['status'] === 'empty';
+            $actual = $event['actual_amount'] ?? null;
+            abort_if($empty && ($deposit->sweep_leader_id === null || $event['transaction_hash'] !== null || $actual !== '0'), 409);
+            $status = $empty ? 'completed' : $event['status'];
+            if ($deposit->sweep_status === $status && $deposit->sweep_transaction_hash === $event['transaction_hash']
+                && ($actual === null || $deposit->sweep_actual_amount === $actual)) {
                 return;
             }
             abort_unless(in_array($deposit->sweep_status, ['sending', 'waiting_fee'], true), 409, '归集状态已经更新。');
             $this->sweepRows($deposit)->where('sweep_attempt', $deposit->sweep_attempt)->update([
-                'sweep_status' => $event['status'],
+                'sweep_status' => $status,
                 'sweep_transaction_hash' => $event['transaction_hash'],
                 'sweep_next_attempt_at' => null,
             ]);
+            if ($status === 'completed' && $actual !== null) {
+                $deposit->forceFill(['sweep_actual_amount' => $actual])->save();
+            }
         }, 5);
     }
 

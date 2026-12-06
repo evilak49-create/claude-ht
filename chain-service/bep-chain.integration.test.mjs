@@ -147,6 +147,7 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     await second.wait();
     const third = await contract.transfer(prepaid.address, 1250000n);
     await third.wait();
+    await (await contract.transfer(prepaid.address, 500000n)).wait();
     await chainProvider.request({method:'evm_mine',params:[]});
     await new Promise(resolve=>setTimeout(resolve,350));
     await worker.scan('BEP20');
@@ -162,7 +163,7 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     await worker.sweep('BEP20');
     const grouped = () => funding.status('sweep-batch:1','BEP20').find(row => row.reference === 'sweep:2:1');
     assert.equal(grouped().stage,'ready');
-    const transfer = await balanceReader.transfer.populateTransaction(dest.address, 2000000n);
+    const transfer = await balanceReader.transfer.populateTransaction(dest.address, 2500000n);
     const estimated = await rpc.estimateGas({ ...transfer,from:prepaid.address,gasPrice:0n });
     assert.ok(estimated < 100000n);
     const price = (await rpc.getFeeData()).gasPrice;
@@ -177,8 +178,9 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     const skipped = grouped();
     assert.equal(skipped.state,'completed');
     assert.equal(skipped.fee_hash,null);
+    assert.equal(skipped.signed_amount,'2.5');
     assert.equal(await balanceReader.balanceOf(prepaid.address),0n);
-    assert.equal(await balanceReader.balanceOf(dest.address),14500000n);
+    assert.equal(await balanceReader.balanceOf(dest.address),15000000n);
 
     await payouts.authorize({
         reference: 'withdrawal:1', network: 'BEP20', token: 'USDT', source_address: source,
@@ -197,5 +199,5 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     assert.deepEqual(receiptChecks, ['/restricted', '/receipt', '/restricted', '/receipt']);
     assert.equal(notifications.at(-1).status, 'completed');
     assert.equal(notifications.at(-1).transaction_hash, signed.hash);
-    assert.equal(await balanceReader.balanceOf(dest.address), 24500000n);
+    assert.equal(await balanceReader.balanceOf(dest.address), 25000000n);
 });

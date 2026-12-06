@@ -930,9 +930,21 @@ class PaymentsTest extends TestCase
             && array_column($request['credits'], 'amount') === ['12.5', '0.001', '1']);
         $hash = str_repeat('a', 64);
         $this->sendCallback(['type' => 'sweep', 'reference' => "sweep:{$leader->id}:2", 'status' => 'completed',
-            'network' => 'BEP20', 'address' => $destination, 'transaction_hash' => $hash])->assertNoContent();
+            'network' => 'BEP20', 'address' => $destination, 'transaction_hash' => $hash, 'actual_amount' => '25.25'])->assertNoContent();
         $this->assertSame([$hash, $hash, $hash], Deposit::query()->orderBy('id')->pluck('sweep_transaction_hash')->all());
-        $this->assertDatabaseCount('wallet_entries', 2);
+        $this->assertSame('25.25', $leader->fresh()->sweep_actual_amount);
+        $this->assertSame('25.25', app(ManualSweep::class)->settledTotal(Deposit::all()));
+
+        $this->sendCallback(['type' => 'deposit', 'network' => 'BEP20', 'token' => 'USDT', 'contract' => $contract, 'address' => $from,
+            'transaction_hash' => str_repeat('5', 64), 'transfer_index' => 0, 'amount' => '3', 'confirmations' => 1])->assertNoContent();
+        $late = Deposit::query()->latest('id')->firstOrFail();
+        $late->forceFill(['sweep_leader_id' => $late->id, 'sweep_batch_id' => $batch->id, 'sweep_status' => 'sending', 'sweep_destination' => $destination])->save();
+        $this->sendCallback(['type' => 'sweep', 'reference' => "sweep:{$late->id}:1", 'status' => 'empty',
+            'network' => 'BEP20', 'address' => $destination, 'actual_amount' => '0'])->assertNoContent();
+        $this->assertNull($late->fresh()->sweep_transaction_hash);
+        $this->assertSame('0', $late->fresh()->sweep_actual_amount);
+        $this->assertSame('25.25', app(ManualSweep::class)->settledTotal(Deposit::all()));
+        $this->assertDatabaseCount('wallet_entries', 3);
     }
 
     public function test_sweep_cannot_be_submitted_without_a_signing_service(): void

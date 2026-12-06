@@ -67,9 +67,10 @@ test('TRC20 authorizes a split funding key and waits for the signed TRX transfer
     const draftAmounts = [];
     let existingTrx = 0n;
     let tokenSigned = 0;
+    let liveBalance = tokenUnits;
     const chain = {
         head: () => 12,
-        tokenBalance: () => tokenUnits,
+        tokenBalance: () => liveBalance,
         receipt: hash => receipts.get(hash),
         broadcast: async signed => { broadcasts.push(signed.hash); },
         prepare: async (wallet, key, target) => {
@@ -114,12 +115,12 @@ test('TRC20 authorizes a split funding key and waits for the signed TRX transfer
 
     const sourceHash = 'a'.repeat(64);
     vault.notify('deposit:TRC20:'+sourceHash+':0', { address:member.address,token:'USDT',contract,amount:'12' });
-    vault.notify('deposit:TRC20:'+sourceHash+':1', { address:member.address,token:'USDT',contract,amount:'0.5' });
+    vault.notify('deposit:TRC20:'+sourceHash+':1', { address:member.address,token:'USDT',contract,amount:'0.7' });
     vault.db.exec('UPDATE notifications SET delivered=1');
     const transfer = { reference:'sweep:7:1',network,token:'USDT',address:treasury.address,contract,fee_payer:'payout_account',
         funding_batch:data.reference,key_reference:member.key_reference,source_address:member.address,
         credits:[{ source_transaction_hash:sourceHash,source_transfer_index:0,amount:'12' },
-            { source_transaction_hash:sourceHash,source_transfer_index:1,amount:'0.5' }] };
+            { source_transaction_hash:sourceHash,source_transfer_index:1,amount:'0.7' }] };
     assert.equal((await call(handler,'POST','/sweeps',transfer)).status,202);
     assert.equal((await call(handler,'POST','/sweeps',{...transfer,reference:'sweep:8:1',credits:[transfer.credits[1]]})).status,409);
     const step = async () => { vault.db.exec('UPDATE jobs SET next_check_at=0'); await worker.sweep(network); };
@@ -146,21 +147,23 @@ test('TRC20 authorizes a split funding key and waits for the signed TRX transfer
     assert.equal(state().stage,'funded');
     await step();
     assert.equal(tokenSigned,1);
+    liveBalance=0n;
     receipts.set('b'.repeat(64), {ok:true,transfers:[{source:member.address,address:treasury.address,contract,units:tokenUnits}]});
     await step();
     assert.equal(state().state,'completed');
     const status = await call(handler,'POST','/sweep-funding/status',{reference:data.reference,network});
     assert.equal(status.body.jobs[0].fee_hash,feeHash);
+    assert.equal(status.body.jobs[0].signed_amount,'12.5');
     assert.equal(JSON.stringify(status).includes(suffix),false);
     const newCredit={source_transaction_hash:'c'.repeat(64),source_transfer_index:0,amount:'1'};
     vault.notify('deposit:TRC20:'+newCredit.source_transaction_hash+':0', {address:member.address,token:'USDT',contract,amount:'1'});
     vault.db.exec('UPDATE notifications SET delivered=1');
     assert.equal((await call(handler,'POST','/sweeps',{...transfer,reference:'sweep:9:1',credits:[newCredit]})).status,202);
     await step();
-    const mismatched=funding.status(data.reference,network).find(row=>row.reference==='sweep:9:1');
-    assert.equal(mismatched.last_error,'sweep_balance_mismatch');
-    assert.equal(mismatched.state,'failed');
-    assert.equal(mismatched.fee_hash,null);
+    const empty=funding.status(data.reference,network).find(row=>row.reference==='sweep:9:1');
+    assert.equal(empty.state,'empty');
+    assert.equal(empty.fee_hash,null);
+    assert.equal(empty.token_hash,null);
     assert.equal(tokenSigned,1);
 });
 

@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { parseUnits } from 'ethers';
+import { formatUnits, parseUnits } from 'ethers';
 import { depositEvent } from './chains.mjs';
 
 export class ChainWorker {
@@ -149,14 +149,15 @@ export class ChainWorker {
                 }
                 return;
             }
+            const units = this.tokenUnits(settings, jobData, job.signed_amount ?? jobData.amount);
             const match = result.transfers.some(transfer => transfer.contract === jobData.contract
                 && transfer.source === jobData.source_address && transfer.address === jobData.address
-                && transfer.units === this.tokenUnits(settings, jobData));
+                && transfer.units === units);
             if (result.ok && !match) {
                 this.deferVerification(job.reference);
                 return;
             }
-            this.finish(job, jobData, result.ok ? 'completed' : 'failed', existing.hash);
+            this.finish(job, jobData, result.ok ? 'completed' : 'failed', existing.hash, result.ok ? job.signed_amount : null);
             return;
         }
 
@@ -181,15 +182,13 @@ export class ChainWorker {
             return;
         }
 
-        const target = { destination: jobData.address, contract: jobData.contract, units: this.tokenUnits(settings, jobData),
-            fundFees: Boolean(jobData.funding_batch) };
-        if (jobData.credits) {
-            const balance = await chain.tokenBalance(jobData.contract, source.address);
-            if (balance !== target.units) {
-                this.finish(job, jobData, 'failed', null, 'sweep_balance_mismatch');
-                return;
-            }
+        const units = jobData.credits ? await chain.tokenBalance(jobData.contract, source.address) : this.tokenUnits(settings, jobData);
+        if (jobData.credits && units === 0n) {
+            this.finish(job, jobData, 'empty', null, '0');
+            return;
         }
+        const target = { destination: jobData.address, contract: jobData.contract, units,
+            fundFees: Boolean(jobData.funding_batch) };
         const signed = await chain.prepare(source, this.vault.decrypt(source), target);
         if (signed.waitForBalance) {
             this.vault.db.prepare("UPDATE jobs SET state='waiting_fee',next_check_at=? WHERE reference=?")
@@ -213,20 +212,25 @@ export class ChainWorker {
             return;
         }
         if (jobData.credits && await chain.tokenBalance(jobData.contract, source.address) !== target.units) {
-            this.finish(job, jobData, 'failed', null, 'sweep_balance_mismatch');
+            // No token transaction has been saved or sent. Read the new balance on the next turn.
+            this.vault.db.prepare('UPDATE jobs SET next_check_at=? WHERE reference=?').run(Date.now() + 5000, job.reference);
             return;
         }
+        const signedAmount = jobData.credits ? formatUnits(target.units, this.tokenDecimals(settings, jobData)) : null;
         this.vault.atomic(() => {
             this.funding?.discardUnsentFee(job.reference);
             this.persist(job.reference + ':token', network, signed);
-            this.vault.db.prepare("UPDATE jobs SET state='pending',next_check_at=0 WHERE reference=?").run(job.reference);
+            this.vault.db.prepare("UPDATE jobs SET state='pending',next_check_at=0,signed_amount=? WHERE reference=?").run(signedAmount, job.reference);
         });
         await this.chainResult(chain, signed, head);
     }
 
-    tokenUnits(settings, data) {
-        const token = settings.tokens.find(item => item.contract === data.contract && item.token === data.token);
-        return parseUnits(data.amount, token.decimals);
+    tokenDecimals(settings, data) {
+        return settings.tokens.find(item => item.contract === data.contract && item.token === data.token).decimals;
+    }
+
+    tokenUnits(settings, data, amount = data.amount) {
+        return parseUnits(amount, this.tokenDecimals(settings, data));
     }
 
     deferVerification(reference) {
@@ -255,13 +259,14 @@ export class ChainWorker {
         return null;
     }
 
-    finish(job, data, status, hash, reason = null) {
+    finish(job, data, status, hash, actualAmount = null) {
         this.vault.atomic(() => {
-            if (reason === 'sweep_balance_mismatch') this.funding.discardUnsentFee(job.reference);
-            this.vault.db.prepare('UPDATE jobs SET state=?,last_error=? WHERE reference=?').run(status, reason, job.reference);
+            if (status === 'empty') this.funding.discardUnsentFee(job.reference);
+            this.vault.db.prepare('UPDATE jobs SET state=?,last_error=NULL WHERE reference=?').run(status, job.reference);
             this.vault.notify(job.reference, {
                 type: 'sweep', reference: job.reference, status, network: data.network,
                 address: data.address, transaction_hash: hash,
+                ...(actualAmount !== null && { actual_amount: actualAmount }),
             });
         });
     }

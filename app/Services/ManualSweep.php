@@ -47,6 +47,17 @@ class ManualSweep
         return (string) $deposits->reduce(fn (BigDecimal $total, Deposit $deposit) => $total->plus($deposit->amount), BigDecimal::zero())->strippedOfTrailingZeros();
     }
 
+    public function settledTotal(Collection $deposits): string
+    {
+        $groups = $deposits->groupBy(fn (Deposit $deposit) => $deposit->sweep_leader_id ?? $deposit->id);
+
+        return (string) $groups->reduce(function (BigDecimal $total, Collection $group): BigDecimal {
+            $actual = $group->first(fn (Deposit $deposit) => $deposit->sweep_actual_amount !== null)?->sweep_actual_amount;
+
+            return $total->plus($actual ?? $this->total($group));
+        }, BigDecimal::zero())->strippedOfTrailingZeros();
+    }
+
     public function feeAccount(string $network, string $token): ?PayoutAccount
     {
         return PayoutAccount::query()->where(['network' => $network, 'token' => $token, 'enabled' => true,

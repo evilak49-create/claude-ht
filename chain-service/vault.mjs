@@ -66,6 +66,9 @@ export class Vault {
         if (!this.db.prepare('PRAGMA table_info(jobs)').all().some(column => column.name === 'last_error')) {
             this.db.exec('ALTER TABLE jobs ADD COLUMN last_error TEXT');
         }
+        if (!this.db.prepare('PRAGMA table_info(jobs)').all().some(column => column.name === 'signed_amount')) {
+            this.db.exec('ALTER TABLE jobs ADD COLUMN signed_amount TEXT');
+        }
     }
 
     atomic(run) {

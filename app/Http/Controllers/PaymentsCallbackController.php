@@ -87,9 +87,10 @@ class PaymentsCallbackController extends Controller
         $network = Validator::make($body, ['network' => ['required', 'in:TRC20,BEP20']])->validate()['network'];
         $data = Validator::make($body, [
             'reference' => ['required', 'regex:/\Asweep:[1-9][0-9]{0,17}:[1-9][0-9]{0,8}\z/'],
-            'status' => ['required', 'in:completed,failed'],
+            'status' => ['required', 'in:completed,failed,empty'],
             'address' => ['required', ChainAddress::rule($network)],
             'transaction_hash' => ['required_if:status,completed', 'nullable', ...$this->hashRules(false)],
+            'actual_amount' => ['required_if:status,empty', 'nullable', 'string', 'regex:/\A(?:0|[1-9][0-9]{0,77})(?:\.[0-9]{1,18})?\z/'],
         ])->validate();
         $data['transaction_hash'] = $this->normalizeHash($data['transaction_hash'] ?? null);
 

@@ -21,7 +21,8 @@
             'completed' => ['代币已转入归集地址', 'success'],
             'chain_unavailable' => ['暂时无法查询链上状态，正在重试', 'danger'],
             'dispatch_unconfirmed' => ['签名服务尚未确认接收任务，正在核对', 'danger'],
-            'sweep_balance_mismatch' => ['链上代币余额与本批流水不一致，已暂停。待新流水确认后重试。', 'danger'],
+            'sweep_balance_mismatch' => ['旧批次曾因余额差异暂停，可按链上余额重试。', 'warning'],
+            'empty' => ['链上余额为零，无需归集', 'gray'],
         ];
     @endphp
     <div class="ops-sweep ops-sweep-detail" x-data="{ sending: false, requestFailed: false }">
@@ -32,7 +33,7 @@
         <x-filament::section>
             <x-slot name="heading">{{ $batch ? '批次 #'.$batch->id : '本次归集' }}</x-slot>
             <dl class="ops-sweep-preview">
-                <div><dt>预计归集</dt><dd><bdi>{{ $summaryAmount }}</bdi> <small>{{ $token }}</small></dd></div>
+                <div><dt>关联流水合计</dt><dd><bdi>{{ $summaryAmount }}</bdi> <small>{{ $token }}</small></dd></div>
                 <div><dt>归集地址</dt><dd>{{ count($preview['source_addresses']) }} <small>个</small></dd></div>
                 <div class="ops-sweep-destination"><dt>转入地址</dt><dd><bdi>{{ $preview['destination'] ?? '未配置' }}</bdi></dd></div>
                 <div class="ops-sweep-destination"><dt>手续费分发地址</dt><dd><bdi>{{ $feeAddress ?? '未配置默认付款账户' }}</bdi></dd></div>
@@ -93,7 +94,10 @@
                             @php
                                 $deposit = $group['leader'];
                                 $item = $progress->get('sweep:'.$deposit->id.':'.$deposit->sweep_attempt, []);
+                                $amount = $deposit->sweep_actual_amount ?? $item['signed_amount']
+                                    ?? (($item['state'] ?? null) === 'empty' ? '0' : ($deposit->sweep_leader_id === null ? $group['amount'] : null));
                                 $state = match (true) {
+                                    ($item['state'] ?? null) === 'empty' || $deposit->sweep_actual_amount === '0' => 'empty',
                                     $deposit->sweep_status === 'completed' || ($item['state'] ?? null) === 'completed' => 'completed',
                                     ($item['last_error'] ?? null) === 'sweep_balance_mismatch' => 'sweep_balance_mismatch',
                                     $deposit->sweep_status === 'failed' || ($item['state'] ?? null) === 'failed' => ($item['stage'] ?? null) === 'failed' ? 'fee_failed' : 'failed',
@@ -112,7 +116,7 @@
                                 </header>
                                 <bdi>{{ $deposit->depositAddress?->address }}</bdi>
                                 <dl class="admin-records-fields">
-                                    <div><dt>归集金额</dt><dd>{{ $group['amount'] }} {{ $token }}</dd></div>
+                                    <div><dt>归集金额</dt><dd>{{ $amount !== null ? $amount.' '.$token : '待读取链上余额' }}</dd></div>
                                     @if ($item['fee_hash'] ?? null)
                                         <div><dt>{{ in_array($item['stage'], ['funded', 'topup_shortfall'], true) ? '已确认手续费' : '手续费交易' }}</dt><dd><bdi>{{ $item['fee_hash'] }}</bdi></dd></div>
                                     @elseif (! empty($item['token_hash']) || $state === 'completed')
@@ -120,7 +124,7 @@
                                     @endif
                                     @if ($hash = $item['token_hash'] ?? $deposit->sweep_transaction_hash)<div><dt>归集交易</dt><dd><bdi>{{ $hash }}</bdi></dd></div>@endif
                                 </dl>
-                                @if ($batch->fee_authorized_at)
+                                @if ($batch->fee_authorized_at && $state !== 'empty')
                                     <ul class="ops-sweep-milestones" aria-label="处理步骤" role="list">
                                         <li>1. 检查手续费</li>
                                         <li>2. {{ in_array($item['stage'] ?? null, ['funded', 'topup_shortfall'], true) ? '补费已确认' : '补费与确认' }}</li>
@@ -130,7 +134,7 @@
                                 @if ($state === 'sweep_balance_mismatch' && $deposit->sweep_status === 'failed')
                                     <div>
                                         <x-filament::button size="sm" color="gray" wire:click="retryAddress({{ $deposit->id }})"
-                                            wire:loading.attr="disabled" wire:target="retryAddress">重新合并并归集</x-filament::button>
+                                            wire:loading.attr="disabled" wire:target="retryAddress">按链上余额重新归集</x-filament::button>
                                     </div>
                                 @endif
                             </li>
