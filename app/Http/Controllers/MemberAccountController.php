@@ -8,6 +8,7 @@ use App\Services\RegistrationCaptcha;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use App\Services\PublicAssets;
@@ -22,6 +23,8 @@ class MemberAccountController extends Controller
     private const PHONE_RULE = 'regex:/^\+[1-9][0-9]{6,14}$/D';
 
     private const AVATAR_DIRECTORY = 'member-avatars';
+
+    private const AVATAR_FILE_RULES = ['image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=2048,max_height=2048'];
 
     public function registrationRegion(Request $request): JsonResponse
     {
@@ -55,6 +58,8 @@ class MemberAccountController extends Controller
             'password' => ['required', 'string', 'min:8', 'confirmed', $this->validatePasswordBytes(...)],
             'invite_code' => ['nullable', 'string', 'max:24', Rule::exists('users', 'invite_code')],
             'phone_country' => ['nullable', 'string', 'regex:/^[A-Z]{2}$/D'],
+            'avatar_preset' => ['nullable', 'integer', 'between:1,16', 'prohibits:avatar'],
+            'avatar' => ['nullable', ...self::AVATAR_FILE_RULES],
             'telegram' => ['nullable', 'string', 'regex:/^@?[A-Za-z0-9_]{1,32}$/D'],
             'whatsapp' => ['nullable', 'string', self::PHONE_RULE],
             'promotion_visitor' => ['nullable', 'uuid'],
@@ -62,9 +67,10 @@ class MemberAccountController extends Controller
             'captcha_answer' => ['required', 'string', 'regex:/^[A-Za-z0-9]{5}$/D'],
         ]);
         $captcha->consume($data['captcha_id'], $data['captcha_answer']);
+        $avatar = isset($data['avatar']) ? $this->storeAvatar($data['avatar']) : null;
 
         try {
-            return DB::transaction(function () use ($data, $request): JsonResponse {
+            return DB::transaction(function () use ($data, $request, $avatar): JsonResponse {
                 $inviter = isset($data['invite_code'])
                     ? User::query()->where('invite_code', $data['invite_code'])->lockForUpdate()->firstOrFail()
                     : null;
@@ -81,6 +87,7 @@ class MemberAccountController extends Controller
 
                 $attribution = app(\App\Services\ChannelAttribution::class)->attribution($data['promotion_visitor'] ?? null);
                 $member->forceFill(['registration_ip' => $request->ip(), 'registration_country' => $data['phone_country'] ?? null,
+                    'avatar_path' => $avatar, 'avatar_preset' => $data['avatar_preset'] ?? null,
                     'promotion_channel_id' => $attribution['channel'],
                     'promotion_tracking_context' => $attribution['context'],
                 ])->save();
@@ -91,8 +98,11 @@ class MemberAccountController extends Controller
 
                 return $this->session($member->refresh(), 201);
             }, 3);
-        } catch (UniqueConstraintViolationException $exception) {
-            if (User::query()->where('phone', $data['phone'])->exists()) {
+        } catch (Throwable $exception) {
+            if ($avatar !== null) {
+                $this->deleteAvatar($avatar);
+            }
+            if ($exception instanceof UniqueConstraintViolationException && User::query()->where('phone', $data['phone'])->exists()) {
                 throw ValidationException::withMessages(['phone' => '此手机号已注册。']);
             }
             throw $exception;
@@ -126,12 +136,19 @@ class MemberAccountController extends Controller
     public function uploadAvatar(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'avatar' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048', 'dimensions:max_width=2048,max_height=2048'],
+            'avatar' => ['required_without:avatar_preset', ...self::AVATAR_FILE_RULES],
+            'avatar_preset' => ['required_without:avatar', 'integer', 'between:1,16', 'prohibits:avatar'],
         ]);
-        $url = app(PublicAssets::class)->store($data['avatar'], self::AVATAR_DIRECTORY);
-        $path = str_starts_with($url, '/storage/') ? substr($url, 9) : $url;
 
-        return $this->replaceAvatar($request->user(), $path);
+        return $this->replaceAvatar($request->user(), isset($data['avatar']) ? $this->storeAvatar($data['avatar']) : null,
+            isset($data['avatar_preset']) ? (int) $data['avatar_preset'] : null);
+    }
+
+    private function storeAvatar(UploadedFile $file): string
+    {
+        $url = app(PublicAssets::class)->store($file, self::AVATAR_DIRECTORY);
+
+        return str_starts_with($url, '/storage/') ? substr($url, 9) : $url;
     }
 
     public function resetAvatar(Request $request): JsonResponse
@@ -139,13 +156,14 @@ class MemberAccountController extends Controller
         return $this->replaceAvatar($request->user(), null);
     }
 
-    private function replaceAvatar(User $user, ?string $path): JsonResponse
+    private function replaceAvatar(User $user, ?string $path, ?int $preset = null): JsonResponse
     {
         try {
-            $previous = DB::transaction(function () use ($user, $path): ?string {
+            $previous = DB::transaction(function () use ($user, $path, $preset): ?string {
                 $member = User::query()->lockForUpdate()->findOrFail($user->getKey());
                 $previous = $member->avatar_path;
                 $member->avatar_path = $path;
+                $member->avatar_preset = $preset;
                 $member->save();
 
                 return $previous;
@@ -162,7 +180,7 @@ class MemberAccountController extends Controller
             $this->deleteAvatar($previous);
         }
 
-        return response()->json(['data' => ['avatar_url' => $this->avatarUrl($path)]]);
+        return response()->json(['data' => ['avatar_url' => $this->avatarUrl($path), 'avatar_preset' => $preset]]);
     }
 
     private function deleteAvatar(string $path): void
@@ -254,6 +272,8 @@ class MemberAccountController extends Controller
             'name' => $member->name,
             'phone' => $member->phone,
             'avatar_url' => $this->avatarUrl($member->avatar_path),
+            'avatar_preset' => $member->avatar_preset === null ? null : (int) $member->avatar_preset,
+            'avatar_country' => $member->phone_country ?: $member->registration_country,
             'invite_code' => $member->invite_code,
             'invite_url' => $member->inviteUrl(),
             'balance_cents' => $member->balance_cents,

@@ -27,7 +27,8 @@ class MemberApiTest extends TestCase
             'telegram' => '@member2026',
             'whatsapp' => '+6585556666',
             ...$this->captcha(),
-        ])->assertCreated()->assertJsonPath('data.member.phone', '+6583334444');
+        ])->assertCreated()->assertJsonPath('data.member.phone', '+6583334444')
+            ->assertJsonPath('data.member.avatar_country', 'SG')->assertJsonPath('data.member.avatar_preset', null);
         $member = User::query()->where('phone', '+6583334444')->firstOrFail();
         $this->assertSame($inviter->id, $member->inviter_id);
         $this->assertSame('SG', $member->phone_country);
@@ -175,9 +176,26 @@ class MemberApiTest extends TestCase
         $disk->assertExists($replacement);
         $this->assertNull($other->fresh()->avatar_path);
 
-        $this->deleteJson('/api/v1/me/avatar')->assertOk()->assertJsonPath('data.avatar_url', null);
+        $this->postJson('/api/v1/me/avatar', ['avatar_preset' => 17])->assertUnprocessable()->assertJsonValidationErrors('avatar_preset');
+        $this->postJson('/api/v1/me/avatar', ['avatar_preset' => 4])->assertOk()
+            ->assertJsonPath('data.avatar_url', null)->assertJsonPath('data.avatar_preset', 4);
         $disk->assertMissing($replacement);
-        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.avatar_url', null);
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.avatar_url', null)->assertJsonPath('data.avatar_preset', 4);
+        $this->deleteJson('/api/v1/me/avatar')->assertOk()->assertJsonPath('data.avatar_preset', null);
+    }
+
+    public function test_registration_accepts_an_avatar_preset_or_an_uploaded_photo(): void
+    {
+        $disk = Storage::fake('public');
+        $credentials = ['password' => 'avatar-password', 'password_confirmation' => 'avatar-password'];
+        $this->postJson('/api/v1/auth/register', $credentials + $this->captcha() + [
+            'phone' => '+819012345678', 'phone_country' => 'JP', 'avatar_preset' => 12,
+        ])->assertCreated()->assertJsonPath('data.member.avatar_country', 'JP')->assertJsonPath('data.member.avatar_preset', 12);
+
+        $this->post('/api/v1/auth/register', $credentials + $this->captcha() + [
+            'phone' => '+6582224444', 'phone_country' => 'SG', 'avatar' => UploadedFile::fake()->image('avatar.png'),
+        ], ['Accept' => 'application/json'])->assertCreated()->assertJsonPath('data.member.avatar_preset', null);
+        $disk->assertExists(User::query()->where('phone', '+6582224444')->firstOrFail()->avatar_path);
     }
 
     public function test_wallet_replay_cannot_credit_twice_and_members_only_see_their_ledger(): void
