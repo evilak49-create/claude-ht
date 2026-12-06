@@ -37,6 +37,12 @@ class Promotions
         }, 3);
     }
 
+    public function eggChances(User $user): int
+    {
+        return (int) DB::table('golden_egg_rounds')->where('user_id', $user->id)
+            ->whereNull('completed_at')->latest('number')->value('chances');
+    }
+
     public function egg(User $user): array
     {
         $round = DB::transaction(function () use ($user): array {

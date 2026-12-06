@@ -37,7 +37,15 @@ class MemberPromotionsController extends Controller
 
     public function tasks(Request $request): JsonResponse
     {
-        return response()->json(['data' => $this->promotions->tasks($request->user())]);
+        $user = $request->user();
+
+        return response()->json(['data' => [
+            ...$this->promotions->tasks($user),
+            'overview' => [
+                'agent_contest' => $this->contests->summary(),
+                'egg_chances' => $this->promotions->eggChances($user),
+            ],
+        ]]);
     }
 
     public function claimTask(Request $request, string $kind): JsonResponse

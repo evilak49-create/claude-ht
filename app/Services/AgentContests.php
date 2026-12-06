@@ -21,19 +21,12 @@ class AgentContests
     public function show(User $user, ?AgentContest $contest = null): array
     {
         $now = now();
-        $contest ??= AgentContest::query()->where('starts_at', '<=', $now)->latest('starts_at')->first()
-            ?? AgentContest::query()->oldest('starts_at')->first();
+        $contest ??= $this->currentContest($now);
         if (! $contest) {
             return ['status' => 'unconfigured', 'contest' => null, 'podium' => [], 'rankings' => [], 'my_rank' => null];
         }
         $claimDeadline = $contest->claimDeadline();
-        $status = match (true) {
-            $now->lt($contest->starts_at) => 'upcoming',
-            $now->lt($contest->ends_at) => 'active',
-            ! $contest->settled_at => 'confirming',
-            $claimDeadline === null || $now->lt($claimDeadline) => 'settled',
-            default => 'closed',
-        };
+        $status = $this->status($contest, $now, $claimDeadline);
         $prizes = $contest->prizes();
         $rankings = match (true) {
             $contest->settled_at !== null => $this->storedRankings($contest)->orderBy('rank')->get()->all(),
@@ -76,6 +69,34 @@ class AgentContests
             'rankings' => array_map($this->rankData(...), $rankings),
             'my_rank' => $myRank,
         ];
+    }
+
+    public function summary(): array
+    {
+        $now = now();
+        $contest = $this->currentContest($now);
+
+        return [
+            'status' => $contest ? $this->status($contest, $now, $contest->claimDeadline()) : 'unconfigured',
+            'contest' => $contest ? ['number' => $contest->number, 'prize_cents' => (int) $contest->prize_cents] : null,
+        ];
+    }
+
+    private function currentContest(CarbonInterface $now): ?AgentContest
+    {
+        return AgentContest::query()->where('starts_at', '<=', $now)->latest('starts_at')->first()
+            ?? AgentContest::query()->oldest('starts_at')->first();
+    }
+
+    private function status(AgentContest $contest, CarbonInterface $now, ?CarbonInterface $claimDeadline): string
+    {
+        return match (true) {
+            $now->lt($contest->starts_at) => 'upcoming',
+            $now->lt($contest->ends_at) => 'active',
+            ! $contest->settled_at => 'confirming',
+            $claimDeadline === null || $now->lt($claimDeadline) => 'settled',
+            default => 'closed',
+        };
     }
 
     public function settleDue(): int

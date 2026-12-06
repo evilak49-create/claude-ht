@@ -35,6 +35,29 @@ class PromotionsTest extends TestCase
         $this->getJson('/api/v1/team?level=2')->assertUnauthorized();
     }
 
+    public function test_invite_tasks_include_read_only_activity_previews(): void
+    {
+        $member = $this->member('13800001234');
+        $this->withToken($member->issueApiToken());
+        $this->getJson('/api/v1/activities/invite-tasks')->assertOk()
+            ->assertJsonPath('data.overview.agent_contest.status', 'unconfigured')
+            ->assertJsonPath('data.overview.egg_chances', 0);
+        $this->assertDatabaseCount('golden_egg_rounds', 0);
+
+        AgentContest::create([
+            'number' => 'Activity-1', 'starts_at' => now()->subHour(), 'ends_at' => now()->addHour(),
+            'next_starts_at' => now()->addDay(), 'prize_cents' => 154300,
+        ]);
+        app(Promotions::class)->registered($this->member('13800001235', $member));
+
+        $this->getJson('/api/v1/activities/invite-tasks')->assertOk()
+            ->assertJsonPath('data.overview.agent_contest.status', 'active')
+            ->assertJsonPath('data.overview.agent_contest.contest.number', 'Activity-1')
+            ->assertJsonPath('data.overview.agent_contest.contest.prize_cents', 154300)
+            ->assertJsonPath('data.overview.egg_chances', 1);
+        $this->assertDatabaseCount('golden_egg_rounds', 1);
+    }
+
     public function test_egg_round_uses_a_fresh_chance_to_award_the_last_cent(): void
     {
         $inviter = $this->member('13800001234');
