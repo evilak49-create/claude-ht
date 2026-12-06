@@ -3,11 +3,12 @@ import { parseUnits } from 'ethers';
 import { depositEvent } from './chains.mjs';
 
 export class ChainWorker {
-    constructor(vault, chains, settings, sendCallback = fetch) {
+    constructor(vault, chains, settings, sendCallback = fetch, funding = null) {
         this.vault = vault;
         this.chains = chains;
         this.settings = settings;
         this.sendCallback = sendCallback;
+        this.funding = funding;
     }
 
     async scan(network) {
@@ -115,10 +116,21 @@ export class ChainWorker {
 
     async sweep(network) {
         const job = this.vault.db.prepare(`
-            SELECT * FROM jobs WHERE network=? AND state IN ('pending','waiting_fee')
-                AND next_check_at<=? ORDER BY state='waiting_fee',rowid LIMIT 1
+            SELECT * FROM jobs WHERE network=? AND state IN ('pending','waiting_fee','verify')
+                AND next_check_at<=? ORDER BY CASE state WHEN 'pending' THEN 0 WHEN 'waiting_fee' THEN 1 ELSE 2 END,rowid LIMIT 1
         `).get(network, Date.now());
         if (!job) return;
+        try {
+            await this.processSweep(network, job);
+            this.vault.db.prepare('UPDATE jobs SET last_error=NULL WHERE reference=?').run(job.reference);
+        } catch (error) {
+            this.vault.db.prepare('UPDATE jobs SET last_error=?,next_check_at=? WHERE reference=?')
+                .run('chain_unavailable', Date.now() + 15000, job.reference);
+            throw error;
+        }
+    }
+
+    async processSweep(network, job) {
         const chain = this.chains[network];
         const settings = this.settings.networks[network];
         const jobData = JSON.parse(job.body);
@@ -126,19 +138,58 @@ export class ChainWorker {
         const head = await chain.head();
         const existing = this.saved(job.reference + ':token');
         if (existing) {
-            const result = await this.chainResult(chain, existing, head);
-            if (!result) return;
+            const result = job.state === 'verify' ? await chain.receipt(existing.hash, head) : await this.chainResult(chain, existing, head);
+            if (!result) {
+                const expiry = existing.payload.raw_data?.expiration;
+                if (job.state === 'verify' || expiry && expiry <= Date.now() - 5 * 60 * 1000) {
+                    this.deferVerification(job.reference);
+                } else if (jobData.funding_batch) {
+                    this.vault.db.prepare('UPDATE jobs SET next_check_at=? WHERE reference=?').run(Date.now() + 5000, job.reference);
+                }
+                return;
+            }
             const match = result.transfers.some(transfer => transfer.contract === jobData.contract
                 && transfer.source === jobData.source_address && transfer.address === jobData.address
                 && transfer.units === this.tokenUnits(settings, jobData));
-            if (result.ok && !match) return; // Hold for reconciliation instead of moving money again.
+            if (result.ok && !match) {
+                this.deferVerification(job.reference);
+                return;
+            }
             this.finish(job, jobData, result.ok ? 'completed' : 'failed', existing.hash);
             return;
         }
 
-        const target = { destination: jobData.address, contract: jobData.contract, units: this.tokenUnits(settings, jobData) };
+        if (job.state === 'verify' && jobData.funding_batch) {
+            const result = await this.funding.fund(chain, job, jobData, null, head);
+            if (result === 'failed') this.finish(job, jobData, 'failed', null);
+            else if (result === 'funded') this.vault.db.prepare("UPDATE jobs SET state='pending',next_check_at=0 WHERE reference=?").run(job.reference);
+            else this.deferVerification(job.reference);
+            return;
+        }
+
+        if (jobData.funding_batch && this.funding.feePending(job.reference)) {
+            const result = await this.funding.fund(chain, job, jobData, null, head);
+            if (result === 'failed') this.finish(job, jobData, 'failed', null);
+            else if (result === 'verify') this.deferVerification(job.reference);
+            else this.vault.db.prepare('UPDATE jobs SET next_check_at=? WHERE reference=?').run(Date.now() + 5000, job.reference);
+            return;
+        }
+
+        const target = { destination: jobData.address, contract: jobData.contract, units: this.tokenUnits(settings, jobData),
+            fundFees: Boolean(jobData.funding_batch) };
         const signed = await chain.prepare(source, this.vault.decrypt(source), target);
         if (signed.shortfall > 0n) {
+            if (jobData.funding_batch) {
+                const result = await this.funding.fund(chain, job, jobData, signed.shortfall, head);
+                if (result === 'failed') {
+                    this.finish(job, jobData, 'failed', null);
+                    return;
+                }
+                if (result === 'verify') {
+                    this.deferVerification(job.reference);
+                    return;
+                }
+            }
             this.vault.db.prepare("UPDATE jobs SET state='waiting_fee',next_check_at=? WHERE reference=?")
                 .run(Date.now() + 15000, job.reference);
             return;
@@ -155,6 +206,10 @@ export class ChainWorker {
         return parseUnits(data.amount, token.decimals);
     }
 
+    deferVerification(reference) {
+        this.vault.db.prepare("UPDATE jobs SET state='verify',next_check_at=? WHERE reference=?").run(Date.now() + 60000, reference);
+    }
+
     saved(key) {
         const row = this.vault.db.prepare('SELECT hash,payload FROM signed_transactions WHERE reference=?').get(key);
         return row && { hash: row.hash, payload: JSON.parse(row.payload) };
@@ -169,6 +224,7 @@ export class ChainWorker {
         const receipt = await chain.receipt(signed.hash, head);
         if (receipt) return receipt;
         try {
+            if (signed.payload.raw_data?.expiration && signed.payload.raw_data.expiration <= Date.now()) return null;
             await chain.broadcast(signed);
         } catch {
             // Reuse the persisted transaction and hash even if broadcast is uncertain.

@@ -7,9 +7,8 @@
                     <article class="ops-sweep-network" wire:key="sweep-network-{{ $row['network'] }}-{{ $row['token'] }}">
                         <header class="ops-sweep-toolbar">
                             <h3>{{ $row['token'] }} <span class="ops-sweep-badge">{{ $row['network'] }}</span></h3>
-                            <x-filament::button size="sm"
-                                wire:click="prepare('{{ $row['network'] }}', '{{ $row['token'] }}')"
-                                wire:loading.attr="disabled" wire:target="prepare,queue">
+                            <x-filament::button size="sm" tag="a"
+                                :href="\App\Filament\Pages\SweepDetails::getUrl(['network' => $row['network'], 'token' => $row['token']])">
                                 发起归集
                             </x-filament::button>
                         </header>
@@ -27,54 +26,6 @@
                 @endforelse
             </div>
         </x-filament::section>
-
-        @if ($preview)
-            <div wire:key="sweep-preview-{{ $network }}-{{ $token }}" x-data
-                x-init="$nextTick(() => $el.querySelector('[data-sweep-preview-heading]')?.focus())">
-                <x-filament::section>
-                    <x-slot name="heading"><span data-sweep-preview-heading tabindex="-1">确认归集</span></x-slot>
-                    <x-slot name="afterHeader"><span class="ops-sweep-badge">{{ $token }} / {{ $network }}</span></x-slot>
-                    <form wire:submit="queue" class="ops-sweep-confirm">
-                        <dl class="ops-sweep-preview">
-                            <div><dt>预计归集</dt><dd><bdi>{{ $preview['amount'] }}</bdi> <small>{{ $token }}</small></dd></div>
-                            <div><dt>来源地址数</dt><dd>{{ $preview['addresses'] }} <small>个</small></dd></div>
-                            <div class="ops-sweep-destination"><dt>目标地址</dt><dd><bdi>{{ $preview['destination'] ?? '未配置' }}</bdi></dd></div>
-                        </dl>
-                        @if ($preview['ids'] === [])
-                            <p class="ops-sweep-note">当前渠道没有可以发起归集的记录。</p>
-                        @else
-                            <p class="ops-sweep-note">请先手工向来源地址转入 {{ $network === 'TRC20' ? 'TRX' : 'BNB' }} 作为手续费。手续费不足时，原批次将等待补足。</p>
-                        @endif
-                        @if ($preview['source_addresses'])
-                            <details class="ops-sweep-addresses">
-                                <summary>查看来源地址（{{ count($preview['source_addresses']) }}）</summary>
-                                <ul>
-                                    @foreach ($preview['source_addresses'] as $address)
-                                        <li><bdi>{{ $address }}</bdi></li>
-                                    @endforeach
-                                </ul>
-                            </details>
-                        @endif
-                        <div class="ops-sweep-verification">
-                            <label for="sweep-totp">验证器验证码</label>
-                            <x-filament::input.wrapper :valid="! $errors->has('totp')">
-                                <x-filament::input id="sweep-totp" wire:model="totp" inputmode="numeric" maxlength="6"
-                                    autocomplete="one-time-code" placeholder="6 位验证码"
-                                    :disabled="! $preview['destination'] || $preview['ids'] === []"
-                                    :aria-describedby="$errors->has('totp') ? 'sweep-totp-error' : null" />
-                            </x-filament::input.wrapper>
-                            @error('totp')<p id="sweep-totp-error" class="ops-sweep-error" role="alert">{{ $message }}</p>@enderror
-                        </div>
-                        <div class="ops-sweep-actions">
-                            <x-filament::button type="button" color="gray" wire:click="cancelPreview"
-                                wire:loading.attr="disabled" wire:target="queue">取消</x-filament::button>
-                            <x-filament::button type="submit" :disabled="! $preview['destination'] || $preview['ids'] === []"
-                                wire:loading.attr="disabled" wire:target="queue">确认归集</x-filament::button>
-                        </div>
-                    </form>
-                </x-filament::section>
-            </div>
-        @endif
 
         <x-filament::section>
             <x-slot name="heading">归集记录</x-slot>
@@ -122,7 +73,7 @@
                                         <th scope="row">#{{ $batch->id }}</th>
                                         <td>{{ $batch->token }} <span class="ops-sweep-badge">{{ $batch->network }}</span></td>
                                         <td><time datetime="{{ $createdAt->toIso8601String() }}">{{ $createdAt->format('Y-m-d H:i:s') }}</time></td>
-                                        <td><x-filament::link :href="\App\Filament\Resources\Payments\DepositResource::getUrl('index', ['tableFilters' => ['batch' => ['value' => $batch->id]]])"
+                                        <td><x-filament::link :href="\App\Filament\Pages\SweepDetails::getUrl(['network' => $batch->network, 'token' => $batch->token, 'batch' => $batch->id])"
                                             :aria-label="'查看批次 #'.$batch->id.' 明细'">查看明细</x-filament::link></td>
                                     </tr>
                                 @endforeach

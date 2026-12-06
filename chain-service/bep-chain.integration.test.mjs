@@ -12,6 +12,7 @@ import { makeHandler } from './server.mjs';
 import { Vault } from './vault.mjs';
 import { ChainWorker } from './worker.mjs';
 import { ChainPayouts } from './payouts.mjs';
+import { SweepFunding } from './sweep-funding.mjs';
 
 test('BEP20 deposit, sweep and payout with a restricted receipt node settle on an isolated EVM chain', { timeout:30000 }, async t => {
     const chainProvider=ganache.provider({ chain:{ chainId:97, networkId:97 }, logging:{quiet:true} });
@@ -74,8 +75,12 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     const chain=buildBepChain(conf);
     const notifications=[];
     const settings={token:'isolated-auth-token',networks:{BEP20:conf},callback:'http://test/callback',webhookSecret:'integration-secret'};
+    const payouts = new ChainPayouts(vault, { BEP20: buildBepChain({ ...conf, rpc: rpcUrl + '/restricted', receiptRpc: rpcUrl + '/receipt' }) }, settings);
+    const funding = new SweepFunding(vault, payouts, settings);
+    const source = signer.address.toLowerCase();
+    payouts.enroll({ network:'BEP20',address:source,reference:'payout-key:BEP20:'+source,key_prefix:escrowKey.slice(2,34) });
     const worker=new ChainWorker(vault,{BEP20:chain},settings,
-        async (_url,request)=>{ notifications.push(JSON.parse(request.body)); return {status:204}; });
+        async (_url,request)=>{ notifications.push(JSON.parse(request.body)); return {status:204}; }, funding);
     await worker.scan('BEP20');
 
     const deposit=await contract.transfer(member.address,12500000n);
@@ -105,18 +110,21 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     await worker.deliver();
     assert.deepEqual(notifications.splice(1),[notifications[0]]);
 
+    funding.authorize({ reference:'sweep-batch:1',network:'BEP20',token:'USDT',source_address:source,
+        address:dest.address,key_suffix:escrowKey.slice(34) });
     worker.approve({
         reference:'sweep:1:1',network:'BEP20',token:'USDT',contract:address,key_reference:member.key_reference,
         source_address:member.address,address:dest.address,source_transaction_hash:notifications[0].transaction_hash,
-        source_transfer_index:notifications[0].transfer_index,amount:'12.5',
+        source_transfer_index:notifications[0].transfer_index,amount:'12.5',funding_batch:'sweep-batch:1',
     });
     await worker.sweep('BEP20');
     assert.equal(vault.db.prepare('SELECT state FROM jobs').get().state,'waiting_fee');
     assert.equal(vault.db.prepare('SELECT count(*) AS count FROM signed_transactions').get().count,0);
-    await (await signer.sendTransaction({ to:member.address,value:4000000000000000n })).wait();
-    await new Promise(resolve=>setTimeout(resolve,350));
-    vault.db.prepare('UPDATE jobs SET next_check_at=0').run();
-    for (let i=0;i<6 && notifications.length<2;i++) {
+    const firstFee = funding.status('sweep-batch:1', 'BEP20')[0].fee_hash;
+    assert.ok(firstFee);
+    assert.equal(await rpc.getTransactionReceipt('0x' + firstFee), null);
+    for (let i=0;i<8 && notifications.length<2;i++) {
+        vault.db.prepare('UPDATE jobs SET next_check_at=0').run();
         await worker.sweep('BEP20');
         await chainProvider.request({method:'evm_mine',params:[]});
         await new Promise(resolve=>setTimeout(resolve,320));
@@ -126,14 +134,12 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     assert.equal(completed.status,'completed');
     assert.equal(await balanceReader.balanceOf(dest.address),12500000n);
     assert.equal(await balanceReader.balanceOf(member.address),0n);
+    const paidFee = await rpc.getTransaction('0x' + firstFee);
+    assert.equal(paidFee.from.toLowerCase(), source);
+    assert.equal(paidFee.to.toLowerCase(), member.address);
+    assert.equal(funding.status('sweep-batch:1', 'BEP20')[0].stage, 'funded');
     assert.deepEqual(vault.db.prepare('SELECT reference FROM signed_transactions').all().map(row => row.reference),['sweep:1:1:token']);
 
-    const payoutChain = buildBepChain({ ...conf, rpc: rpcUrl + '/restricted', receiptRpc: rpcUrl + '/receipt' });
-    const payouts = new ChainPayouts(vault, { BEP20: payoutChain }, settings);
-    const source = signer.address.toLowerCase();
-    payouts.enroll({
-        network: 'BEP20', address: source, reference: 'payout-key:BEP20:' + source, key_prefix: escrowKey.slice(2, 34),
-    });
     await payouts.authorize({
         reference: 'withdrawal:1', network: 'BEP20', token: 'USDT', source_address: source,
         address: dest.address, amount_cents: 1000, key_suffix: escrowKey.slice(34),

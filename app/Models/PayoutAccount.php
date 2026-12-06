@@ -19,4 +19,9 @@ class PayoutAccount extends Model
     {
         return $this->hasMany(Withdrawal::class);
     }
+
+    public function fundedSweeps(): HasMany
+    {
+        return $this->hasMany(SweepBatch::class, 'fee_account_id');
+    }
 }

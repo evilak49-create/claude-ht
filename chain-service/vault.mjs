@@ -63,6 +63,9 @@ export class Vault {
         if (!this.db.prepare('PRAGMA table_info(jobs)').all().some(column => column.name === 'next_check_at')) {
             this.db.exec('ALTER TABLE jobs ADD COLUMN next_check_at INTEGER NOT NULL DEFAULT 0');
         }
+        if (!this.db.prepare('PRAGMA table_info(jobs)').all().some(column => column.name === 'last_error')) {
+            this.db.exec('ALTER TABLE jobs ADD COLUMN last_error TEXT');
+        }
     }
 
     atomic(run) {

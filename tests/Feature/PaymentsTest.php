@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\Payments\Pages\ReviewWithdrawal;
 
 use App\Filament\Pages\SweepFunds;
+use App\Filament\Pages\SweepDetails;
 use App\Filament\Resources\Payments\Pages\ManageDepositAddresses;
 use App\Filament\Resources\Payments\Pages\ManageDepositMethods;
 use App\Filament\Resources\Payments\Pages\ManageDeposits;
@@ -28,6 +29,7 @@ use App\Services\Payments;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -870,6 +872,50 @@ class PaymentsTest extends TestCase
         $this->assertDatabaseCount('wallet_entries', 1);
     }
 
+
+    public function test_funded_sweep_waits_for_split_key_authorization_and_reuses_the_batch(): void
+    {
+        $this->configureGateway();
+        config(['payments.custody_url' => 'https://custody.example', 'payments.custody_token' => 'isolated-test-credential']);
+        $member = User::factory()->create();
+        $from = '0x'.str_repeat('1', 40);
+        $destination = '0x'.str_repeat('2', 40);
+        $contract = '0x'.str_repeat('3', 40);
+        $payer = '0x'.str_repeat('4', 40);
+        PaymentNetwork::query()->whereKey('BEP20')->update(['enabled' => true, 'sweep_address' => $destination]);
+        DepositMethod::query()->create(['token' => 'USDT', 'network' => 'BEP20', 'contract' => $contract, 'confirmations' => 1, 'enabled' => true]);
+        DepositAddress::query()->create(['user_id' => $member->id, 'network' => 'BEP20', 'address' => $from, 'custody_key_reference' => 'key_sweep_fixture']);
+        $account = PayoutAccount::query()->create(['token' => 'USDT', 'network' => 'BEP20', 'address' => $payer,
+            'enabled' => true, 'is_default' => true, 'uses_split_key' => true, 'signing_account' => 'payout-key:BEP20:'.$payer]);
+        $this->sendCallback(['type' => 'deposit', 'network' => 'BEP20', 'token' => 'USDT', 'contract' => $contract, 'address' => $from,
+            'transaction_hash' => str_repeat('8', 64), 'transfer_index' => 0, 'amount' => '12.5', 'confirmations' => 1])->assertNoContent();
+        $admin = Administrator::query()->create(['name' => 'Sweep Operator', 'email' => 'sweep-funding@example.test', 'password' => 'test-password']);
+        $this->actingAs($admin, 'admin');
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://custody.example/sweep-funding/authorize' => Http::sequence()
+                ->push(['error' => 'payout_key_mismatch'], 422)->push(['status' => 'authorized'], 202),
+            'https://custody.example/sweep-funding/status' => Http::response(['jobs' => []]),
+            'https://custody.example/sweeps' => Http::response(['status' => 'queued'], 202),
+        ]);
+
+        $page = Livewire::test(SweepDetails::class, ['network' => 'BEP20', 'token' => 'USDT'])
+            ->assertSee($payer)->assertSee('确认归集')->call('confirm', 'invalid-test-suffix')
+            ->assertSee('密钥与手续费分发地址不匹配');
+        $batch = DB::table('sweep_batches')->sole();
+        $this->assertSame($account->id, $batch->fee_account_id);
+        $this->assertNull($batch->fee_authorized_at);
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        Http::assertNotSent(fn (Request $request) => str_ends_with($request->url(), '/sweeps'));
+
+        $page->call('confirm', 'valid-test-suffix')->assertSet('batchId', $batch->id);
+        $this->assertDatabaseCount('sweep_batches', 1);
+        $this->assertNotNull(DB::table('sweep_batches')->sole()->fee_authorized_at);
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/sweeps')
+            && $request['funding_batch'] === 'sweep-batch:'.$batch->id && $request['fee_payer'] === 'payout_account'
+            && $request['source_address'] === $from && $request['address'] === $destination && ! isset($request['key_suffix']));
+    }
 
     public function test_sweep_cannot_be_submitted_without_a_signing_service(): void
     {

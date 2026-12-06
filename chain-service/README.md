@@ -14,7 +14,7 @@ Node.js 24、SQLite、TronWeb 和 ethers。服务仅绑定 `127.0.0.1`，通过 
 - `CHAIN_MASTER_FILE` 是部署时生成的 32 字节随机密钥文件。钱包库用 AES-256-GCM 加密私钥，并绑定钱包编号、会员归属、网络和地址。服务凭据、主密钥、数据库和 TLS 私钥均在仓库之外，受服务器文件权限保护。测试备份恢复需要数据库和主密钥。
 - `/addresses/resolve` 仅返回匹配成员和网络且已能用私钥验证的公开地址。签名服务和 Laravel 都使用不含私钥的编号；任何 HTTP 接口均不返回私钥。
 - `/deposit-checks` 接收会员的到款查询。后台按交易哈希发起复核时，服务按网络、已登记合约及会员地址核对已确认的转账，并通过原回调流程重新送达结果。
-- 平台钱包和归集目标由本地钱包库生成。签名服务验证归集来源曾被本服务查链并由 Laravel 收到回调，且金额、合约、网络、目标均匹配。平台人员向来源地址手工转入 TRX 或 BNB，确认余额不足时原批次等待补足。签名交易在广播前写入数据库，超时使用同一交易哈希继续确认。
+- 平台钱包和归集目标由本地钱包库生成。签名服务核验每笔充值的回调、合约、金额、来源和目标。新批次使用匹配币种和网络的默认付款账户签名补充 TRX 或 BNB。签名服务把本批次的临时密钥片段加密保管一小时，Laravel 只记录批次授权状态。手续费确认后才签代币转账。旧批次可沿原流程完成。签名交易在广播前落库，回执不明时沿用原哈希。
 - 出款支持配置中两条链的 USDT。私钥可在任意位置拆为两段。登记提交的第一段由签名服务加密保管，审核提交的第二段仅用于本次签名。签名服务依次拼接，校验完整私钥及其对应的付款地址，再保存已签名的交易用于广播和确认。完整私钥可带 `0x` 前缀。生产付款地址须持有对应的 USDT，以及对应链的 TRX 或 BNB。
 
 | 内部接口 | 请求字段 | 行为 |
@@ -22,6 +22,9 @@ Node.js 24、SQLite、TronWeb 和 ethers。服务仅绑定 `127.0.0.1`，通过 
 | `POST /payout-keys` | `reference=payout-key:{network}:{address}`、`network`、`address`、`key_prefix` | 返回 `key_reference`。同一地址及同一密钥片段可以重复登记。 |
 | `POST /payout-keys/replace` | 登记接口的同一组字段，`key_prefix` 为第一段的新值 | 替换该地址现有的加密密钥片段，编号保持原值。下次审核时使用与新分段对应的第二段。 |
 | `POST /payouts/authorize` | `reference=withdrawal:{id}`、`network`、`token=USDT`、`source_address`、`address`、`amount_cents`、`key_suffix` | 返回 202 表示已保存一笔已签名交易。仅在链上确认来源、收款方、合约和金额后报告成功。结果不明时继续核对原交易。 |
+| `POST /sweep-funding/authorize` | `reference=sweep-batch:{id}`、`network`、`token`、`source_address`、`address`、`key_suffix` | 校验默认付款地址对应的密钥和签名服务的归集目标，返回 `authorized`。只授权该批次和网络。 |
+| `POST /sweeps` | 原归集字段，加 `fee_payer=payout_account`、`funding_batch=sweep-batch:{id}` | 在已授权的批次内按实际充值流水建立归集任务。先检查来源地址的手续费余额，需要时使用付款账户补费。 |
+| `POST /sweep-funding/status` | `reference=sweep-batch:{id}`、`network` | 返回归集任务阶段、异常类别、手续费交易哈希和归集交易哈希。 |
 
 ## 验收入口
 

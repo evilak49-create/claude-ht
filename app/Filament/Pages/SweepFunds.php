@@ -15,7 +15,6 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use App\Services\ManualSweep;
-use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
@@ -30,14 +29,10 @@ class SweepFunds extends Page
     protected static ?int $navigationSort = 40;
     protected string $view = 'filament.pages.sweep-funds';
 
-    public ?string $network = null;
-    public ?string $token = null;
-    public ?array $preview = null;
     public ?string $batchFrom = null;
     public ?string $batchUntil = null;
     #[Locked]
     public array $batchDates = [];
-    public string $totp = '';
 
     public static function canAccess(): bool
     {
@@ -66,32 +61,6 @@ class SweepFunds extends Page
                     $action->success();
                 })->successNotificationTitle('归集配置已保存'),
         ];
-    }
-
-    public function prepare(string $network, string $token): void
-    {
-        abort_unless(static::canAccess(), 403);
-        abort_unless(DepositMethod::query()->where('network', $network)->where('token', $token)->exists(), 404);
-        $this->network = $network;
-        $this->token = $token;
-        $this->preview = app(ManualSweep::class)->snapshot($network, $token);
-        $this->totp = '';
-        $this->resetValidation('totp');
-    }
-
-    public function cancelPreview(): void
-    {
-        $this->reset('network', 'token', 'preview', 'totp');
-        $this->resetValidation('totp');
-    }
-
-    public function queue(ManualSweep $sweep): void
-    {
-        abort_unless(static::canAccess() && is_array($this->preview) && $this->network && $this->token, 403);
-        $this->validate(['totp' => 'required|regex:/^[0-9]{6}$/D']);
-        $id = $sweep->submit(auth('admin')->user(), $this->network, $this->token, $this->preview['fingerprint'], $this->totp);
-        $this->cancelPreview();
-        Notification::make()->title("归集批次 #{$id} 已排队")->success()->send();
     }
 
     public function filterBatches(): void

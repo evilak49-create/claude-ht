@@ -64,6 +64,8 @@ class PaymentDispatch
         $preferred = $this->custody->configured() ? 'custody' : 'gateway';
         $deposits = Deposit::query()->whereIn('sweep_status', ['queued', 'sending', 'waiting_fee'])
             ->whereNotNull('sweep_batch_id')->whereNotNull('sweep_destination')
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('sweep_batches')
+                ->whereColumn('sweep_batches.id', 'deposits.sweep_batch_id')->whereNotNull('fee_account_id')->whereNull('fee_authorized_at'))
             ->where(function (Builder $query) use ($signers, $preferred): void {
                 $query->whereIn('sweep_signer', $signers);
                 if (in_array($preferred, $signers, true)) {
@@ -99,6 +101,9 @@ class PaymentDispatch
                         'amount' => $deposit->amount,
                     ];
                     if ($signer === 'custody') {
+                        if (DB::table('sweep_batches')->where('id', $deposit->sweep_batch_id)->whereNotNull('fee_account_id')->exists()) {
+                            $transfer['funding_batch'] = 'sweep-batch:'.$deposit->sweep_batch_id;
+                        }
                         if ($this->custody->sweep($reference, $source, $transfer)) {
                             Deposit::query()->whereKey($deposit->id)->where('sweep_attempt', $deposit->sweep_attempt)
                                 ->where('sweep_status', 'sending')->update(['sweep_status' => 'waiting_fee']);

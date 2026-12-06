@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Pages\SweepFunds;
+use App\Filament\Pages\SweepDetails;
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
 use App\Filament\Resources\MemberResource\Pages\AdjustMemberBalance;
 use App\Models\Administrator;
@@ -94,14 +95,12 @@ class AdminMemberManagementTest extends TestCase
 
         Livewire::test(SweepFunds::class)
             ->assertSeeInOrder(['归集概览', '待归集', '归集记录'])
-            ->call('prepare', 'BEP20', 'USDT')
+            ->assertSee(SweepDetails::getUrl(['network' => 'BEP20', 'token' => 'USDT']));
+        $this->get(SweepDetails::getUrl(['network' => 'BEP20', 'token' => 'USDT']))->assertOk()
             ->assertSee('预计归集')
-            ->assertSee('目标地址')
+            ->assertSee('转入地址')
+            ->assertSee('手续费分发地址')
             ->assertSee('当前渠道没有可以发起归集的记录')
-            ->set('totp', '123456')
-            ->call('cancelPreview')
-            ->assertSet('preview', null)
-            ->assertSet('totp', '')
             ->assertDontSee('确认归集');
 
         $this->assertDatabaseCount('sweep_batches', 0);

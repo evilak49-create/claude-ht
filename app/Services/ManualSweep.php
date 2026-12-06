@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Administrator;
 use App\Models\Deposit;
 use App\Models\PaymentNetwork;
+use App\Models\PayoutAccount;
 use Brick\Math\BigDecimal;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -39,6 +40,56 @@ class ManualSweep
     public function total(Collection $deposits): string
     {
         return (string) $deposits->reduce(fn (BigDecimal $total, Deposit $deposit) => $total->plus($deposit->amount), BigDecimal::zero())->strippedOfTrailingZeros();
+    }
+
+    public function feeAccount(string $network, string $token): ?PayoutAccount
+    {
+        return PayoutAccount::query()->where(['network' => $network, 'token' => $token, 'enabled' => true,
+            'is_default' => true, 'uses_split_key' => true])->first();
+    }
+
+    public function reserveFunded(Administrator $actor, string $network, string $token, string $fingerprint, int $accountId, string $feeAddress): int
+    {
+        abort_unless($actor->allows('funds.sweep'), 403);
+
+        return DB::transaction(function () use ($actor, $network, $token, $fingerprint, $accountId, $feeAddress): int {
+            PaymentNetwork::query()->whereKey($network)->lockForUpdate()->firstOrFail();
+            $account = $this->feeAccount($network, $token);
+            $current = $this->snapshot($network, $token);
+            if ($account?->id !== $accountId || $account->address !== $feeAddress || ! $this->custody->available()
+                || ! ChainAddress::normalize($network, $current['destination'] ?? '') || $current['ids'] === []
+                || ! hash_equals($current['fingerprint'], $fingerprint)) {
+                throw ValidationException::withMessages(['keySuffix' => '归集明细或付款账户已变更，或签名服务未就绪。请重新打开详情。']);
+            }
+
+            $batch = DB::table('sweep_batches')->insertGetId([
+                'network' => $network, 'token' => $token, 'destination' => $current['destination'],
+                'fee_account_id' => $accountId, 'fee_address' => $feeAddress,
+                'administrator_id' => $actor->id, 'created_at' => now(), 'updated_at' => now(),
+            ]);
+            $updated = Deposit::query()->whereKey($current['ids'])->whereNull('sweep_batch_id')->where('sweep_status', 'queued')->update([
+                'sweep_batch_id' => $batch, 'sweep_destination' => $current['destination'], 'sweep_signer' => 'custody',
+            ]);
+            abort_unless($updated === count($current['ids']), 409);
+
+            return $batch;
+        }, 3);
+    }
+
+    public function authorizeFunded(Administrator $actor, int $id, #[\SensitiveParameter] string $keySuffix): void
+    {
+        abort_unless($actor->allows('funds.sweep'), 403);
+        $batch = DB::table('sweep_batches')->whereNotNull('fee_account_id')->where('administrator_id', $actor->id)->find($id);
+        abort_unless($batch, 404);
+        $account = $this->feeAccount($batch->network, $batch->token);
+        if ($account?->id !== $batch->fee_account_id || $account->address !== $batch->fee_address) {
+            throw ValidationException::withMessages(['keySuffix' => '默认付款账户已变更，当前批次无法授权。']);
+        }
+        $this->custody->authorizeSweep($id, [
+            'network' => $batch->network, 'token' => $batch->token, 'address' => $batch->destination,
+            'source_address' => $batch->fee_address,
+        ], $keySuffix);
+        DB::table('sweep_batches')->where('id', $id)->update(['fee_authorized_at' => now(), 'updated_at' => now()]);
     }
 
     public function submit(Administrator $actor, string $network, string $token, string $fingerprint, string $totp): int

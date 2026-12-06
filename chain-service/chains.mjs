@@ -91,6 +91,8 @@ export function buildBepChain(settings, chainId = 97) {
             if (!gasPrice || gasPrice > BigInt(settings.maxGasPrice)) throw new Error('gas_price_limit');
             const confirmedBlock = Math.max(0, await rpc.getBlockNumber() - settings.confirmations + 1);
             const balance = await rpc.getBalance(wallet.address, confirmedBlock);
+            const automaticReserve = target.contract && target.fundFees ? gasPrice * 100000n : 0n;
+            if (balance < automaticReserve) return { shortfall: automaticReserve - balance };
             const minimum = gasPrice * 21000n + (tx.value || 0n);
             if (balance < minimum) return { shortfall: minimum - balance };
             const estimated = await rpc.estimateGas({ ...tx, from: wallet.address });
@@ -175,6 +177,9 @@ export function buildTronChain(settings) {
                 transaction = result.transaction;
             } else {
                 if (target.units > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('tron_native_amount_exceeds_safe_range');
+                const account = await request('/walletsolidity/getaccount', { address: wallet.address, visible: true });
+                const needed = target.units + BigInt(settings.bandwidthReserve);
+                if (BigInt(account.balance ?? 0) < needed) return { shortfall: needed - BigInt(account.balance ?? 0) };
                 transaction = await tron.transactionBuilder.sendTrx(target.destination, Number(target.units), wallet.address);
             }
             const payload = await tron.trx.sign(transaction, key.slice(2));

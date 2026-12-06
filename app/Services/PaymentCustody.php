@@ -69,7 +69,7 @@ class PaymentCustody
     {
         $response = $this->send('/sweeps', $reference, [
             'key_reference' => $this->keyReference($source),
-            'fee_payer' => 'platform',
+            'fee_payer' => isset($transfer['funding_batch']) ? 'payout_account' : 'platform',
         ] + $transfer);
 
         return ($response['status'] ?? null) === 'waiting_fee';
@@ -78,6 +78,19 @@ class PaymentCustody
     public function checkDeposit(string $reference, array $target): void
     {
         $this->send('/deposit-checks', $reference, $target);
+    }
+
+    public function authorizeSweep(int $batch, array $target, #[\SensitiveParameter] string $suffix): void
+    {
+        $response = $this->send('/sweep-funding/authorize', "sweep-batch:{$batch}", ['key_suffix' => $suffix] + $target);
+        if (($response['status'] ?? null) !== 'authorized') {
+            throw new RuntimeException('The signer did not confirm sweep funding.');
+        }
+    }
+
+    public function sweepProgress(int $batch, string $network): array
+    {
+        return $this->send('/sweep-funding/status', "sweep-batch:{$batch}", ['network' => $network], timeout: 6)['jobs'] ?? [];
     }
 
     public function enrollPayoutKey(string $network, string $address, #[\SensitiveParameter] string $keyPrefix, bool $replace = false): string
@@ -142,6 +155,15 @@ class PaymentCustody
             };
 
             throw ValidationException::withMessages(['mountedActions.0.data.key_suffix' => $message]);
+        }
+
+        if ($path === '/sweep-funding/authorize' && $response->status() === 422) {
+            $message = match ($response->json('error')) {
+                'payout_key_invalid', 'payout_key_mismatch' => '密钥与手续费分发地址不匹配，请检查后重试。',
+                'invalid_sweep_funding' => '转入地址或币种与签名服务配置不匹配。',
+                default => '手续费分发账户未在签名服务登记。',
+            };
+            throw ValidationException::withMessages(['keySuffix' => $message]);
         }
 
         if (! $response->successful()) {

@@ -985,6 +985,41 @@
     color: var(--ops-muted, #4b5d74);
     text-align: center;
 }
+.ops-sweep-detail .ops-sweep-addresses {
+    margin-top: 1rem;
+}
+.ops-sweep-detail .ops-sweep-confirm + .fi-btn,
+.ops-sweep-detail .fi-section + .fi-btn {
+    margin-top: 1rem;
+}
+.ops-sweep-detail .ops-sweep-verification {
+    max-width: 28rem;
+}
+.ops-sweep-detail .ops-sweep-actions .fi-btn,
+.ops-sweep-detail .fi-modal-footer .fi-btn {
+    min-height: 2.75rem;
+}
+.ops-sweep-detail .ops-sweep-confirm {
+    margin-bottom: 1rem;
+}
+.ops-sweep-progress {
+    display: grid;
+    gap: .75rem;
+    overflow-wrap: anywhere;
+}
+.ops-sweep-progress .admin-records-row-header {
+    flex-wrap: wrap;
+}
+.ops-sweep-progress .admin-records-row-header > .fi-badge {
+    white-space: normal;
+}
+.ops-sweep-milestones {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .375rem .75rem;
+    color: var(--ops-muted, #4b5d74);
+    font-size: .8125rem;
+}
 @media (pointer: coarse), (max-width: 40rem) {
     .fi-modal-window:has(.admin-records) .fi-modal-footer .fi-btn {
         min-block-size: 2.75rem;

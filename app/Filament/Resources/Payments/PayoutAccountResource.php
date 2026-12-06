@@ -89,7 +89,7 @@ class PayoutAccountResource extends AdminResource
 
     public static function table(Table $table): Table
     {
-        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->withExists('withdrawals'))->columns([
+        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->withExists(['withdrawals', 'fundedSweeps']))->columns([
             TextColumn::make('id')->label('ID'),
             TextColumn::make('token')->label('币种'),
             TextColumn::make('network')->label('网络'),
@@ -105,12 +105,12 @@ class PayoutAccountResource extends AdminResource
             EditAction::make()->using(fn (PayoutAccount $record, array $data) => static::save($data, $record)),
             DeleteAction::make()->label('删除')->modalHeading('删除付款账户')->modalSubmitActionLabel('删除')
                 ->modalDescription(fn (PayoutAccount $record): string => "{$record->token} · {$record->network} · {$record->address}")
-                ->visible(fn (PayoutAccount $record): bool => ! $record->withdrawals_exists)
+                ->visible(fn (PayoutAccount $record): bool => ! $record->withdrawals_exists && ! $record->funded_sweeps_exists)
                 ->successNotificationTitle('付款账户已删除')
                 ->failureNotificationTitle('无法删除付款账户')
-                ->failureNotificationBody('此付款账户已有出款记录，请通过编辑停用。')
+                ->failureNotificationBody('此付款账户已有出款或归集记录，请通过编辑停用。')
                 ->using(fn (PayoutAccount $record): bool => PayoutAccount::query()->whereKey($record->id)
-                    ->whereDoesntHave('withdrawals')->delete() === 1),
+                    ->whereDoesntHave('withdrawals')->whereDoesntHave('fundedSweeps')->delete() === 1),
         ]);
     }
 

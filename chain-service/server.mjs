@@ -6,6 +6,7 @@ import { Vault, addressFor, normalizeAddress, publicWallet } from './vault.mjs';
 import { buildBepChain, buildTronChain } from './chains.mjs';
 import { ChainWorker } from './worker.mjs';
 import { ChainPayouts } from './payouts.mjs';
+import { SweepFunding } from './sweep-funding.mjs';
 
 const networks = ['TRC20', 'BEP20'];
 const hashPattern = /^[0-9a-f]{64}$/;
@@ -100,7 +101,7 @@ export function makeHandler(vault, worker, settings, payouts = null) {
                 }]));
                 return respond(response, 200, {
                     mode: settings.mode ?? 'testnet', networks: details,
-                    split_payouts: Boolean(payouts), payout_key_edit: Boolean(payouts),
+                    split_payouts: Boolean(payouts), payout_key_edit: Boolean(payouts), sweep_funding: Boolean(worker.funding),
                 });
             }
             if (request.method !== 'POST') return respond(response, 404, { error: 'not_found' });
@@ -145,13 +146,30 @@ export function makeHandler(vault, worker, settings, payouts = null) {
                 return respond(response, 202, { status: 'watching' });
             }
 
+            if (worker.funding && ['/sweep-funding/authorize', '/sweep-funding/status'].includes(request.url)) {
+                if (!/^sweep-batch:[1-9]\d{0,17}$/.test(data.reference)) throw new Error('invalid_sweep_funding');
+                if (request.url.endsWith('/status')) {
+                    return respond(response, 200, { jobs: worker.funding.status(data.reference, network) });
+                }
+                try {
+                    worker.funding.authorize(data);
+                    return respond(response, 202, { status: 'authorized' });
+                } catch (error) {
+                    const invalid = ['invalid_address', 'invalid_sweep_funding', 'invalid_payout_source', 'payout_key_invalid', 'payout_key_mismatch'];
+                    return respond(response, invalid.includes(error.message) ? 422 : 503,
+                        { error: invalid.includes(error.message) ? error.message : 'sweep_authorization_unknown' });
+                }
+            }
+
             if (request.url === '/sweeps') {
                 const source = vault.byKey(data.key_reference);
                 const treasury = vault.address(network, 'platform:treasury').address;
                 const token = settings.networks[network].tokens.find(item => item.contract === data.contract && item.token === data.token);
+                const funding = data.fee_payer === 'payout_account' && worker.funding?.batch(data.funding_batch, network);
+                const validFunding = funding && funding.token === data.token && funding.destination === treasury;
                 if (!source || source.network !== network || !source.owner.startsWith('member:')
                     || source.address !== normalizeAddress(network, data.source_address) || !token
-                    || treasury !== normalizeAddress(network, data.address) || data.fee_payer !== 'platform'
+                    || treasury !== normalizeAddress(network, data.address) || (data.fee_payer !== 'platform' && !validFunding)
                     || !/^sweep:[1-9]\d{0,17}:[1-9]\d{0,8}$/.test(data.reference)
                     || typeof data.source_transaction_hash !== 'string' || !hashPattern.test(data.source_transaction_hash)
                     || !Number.isSafeInteger(data.source_transfer_index) || data.source_transfer_index < 0
@@ -164,6 +182,7 @@ export function makeHandler(vault, worker, settings, payouts = null) {
                     reference: data.reference, network, token: token.token, contract: token.contract,
                     key_reference: source.key_reference, source_address: source.address, address: treasury,
                     source_transaction_hash: data.source_transaction_hash, source_transfer_index: data.source_transfer_index, amount,
+                    ...(validFunding && { funding_batch: funding.reference }),
                 });
                 return respond(response, 202, { status });
             }
@@ -212,8 +231,9 @@ async function main() {
     if (settings.mode === 'mainnet') {
         await Promise.all(Object.values(chains).map(chain => chain.head()));
     }
-    const worker = new ChainWorker(vault, chains, settings);
     const payouts = new ChainPayouts(vault, chains, settings);
+    const funding = new SweepFunding(vault, payouts, settings);
+    const worker = new ChainWorker(vault, chains, settings, fetch, funding);
     const server = createServer({ key: readFileSync(process.env.CHAIN_TLS_KEY), cert: readFileSync(process.env.CHAIN_TLS_CERT) },
         makeHandler(vault, worker, settings, payouts));
     server.requestTimeout = 12000;
@@ -221,6 +241,7 @@ async function main() {
     server.listen(Number(process.env.CHAIN_PORT || '8731'), '127.0.0.1');
 
     async function tick() {
+        funding.purgeExpired();
         for (const network of networks) {
             try { await worker.scan(network); } catch { console.error(network, 'scan deferred'); }
             try { await worker.sweep(network); } catch { console.error(network, 'sweep deferred'); }

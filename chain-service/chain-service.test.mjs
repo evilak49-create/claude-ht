@@ -5,12 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
-import { Wallet, Transaction } from 'ethers';
-import { TronWeb } from 'tronweb';
+import { Wallet, Transaction, SigningKey, computeAddress } from 'ethers';
+import { TronWeb, utils } from 'tronweb';
 import { Vault, addressFor } from './vault.mjs';
 import { depositEvent } from './chains.mjs';
 import { ChainWorker } from './worker.mjs';
 import { makeHandler } from './server.mjs';
+import { ChainPayouts } from './payouts.mjs';
+import { SweepFunding } from './sweep-funding.mjs';
 
 function fixture(t) {
     const path = mkdtempSync(join(tmpdir(), 'rental-custody-'));
@@ -48,6 +50,96 @@ async function call(handler, method, url, body, token = 'test-authorized-token')
     await handler(request, { writeHead: value => { status = value; }, end: payload => { responseBody = JSON.parse(payload); } });
     return { status, body: responseBody };
 }
+
+test('TRC20 authorizes a split funding key and waits for the signed TRX transfer before sweeping', async t => {
+    const network = 'TRC20';
+    const { vault, file } = fixture(t);
+    const payer = Wallet.createRandom();
+    const sender = addressFor(network, payer.privateKey);
+    const member = vault.provision(network, 'member:7');
+    const treasury = vault.provision(network, 'platform:treasury');
+    const contract = vault.provision(network, 'test:contract').address;
+    const settings = { token:'test-authorized-token', networks:{TRC20:{tokens:[{ token:'USDT', contract, decimals:6 }]}} };
+    const trxUnits = 43_000_000n;
+    const tokenUnits = 12_500_000n;
+    const receipts = new Map();
+    const broadcasts = [];
+    let tokenSigned = 0;
+    const chain = {
+        head: () => 12,
+        receipt: hash => receipts.get(hash),
+        broadcast: async signed => { broadcasts.push(signed.hash); },
+        prepare: async (wallet, key, target) => {
+            if (target.contract) {
+                assert.equal(addressFor(network, key), member.address);
+                assert.equal(target.destination, treasury.address);
+                assert.equal(target.units, tokenUnits);
+                if (receipts.size === 0) return { shortfall: trxUnits };
+                tokenSigned++;
+                return { hash:'b'.repeat(64), payload:{ mockToken: true } };
+            }
+            assert.equal(wallet.address, sender);
+            assert.equal(target.units, trxUnits);
+            assert.equal(target.destination, member.address);
+            const tx = { visible:false, raw_data:{
+                contract:[{ type:'TransferContract', parameter:{ type_url:'type.googleapis.com/protocol.TransferContract', value:{
+                    owner_address:TronWeb.address.toHex(sender), to_address:TronWeb.address.toHex(member.address), amount:Number(trxUnits),
+                } } }], ref_block_bytes:'0001', ref_block_hash:'0123456789abcdef', timestamp:Date.now(), expiration:Date.now()+60000,
+            } };
+            const encoded = utils.transaction.txJsonToPb(tx);
+            tx.raw_data_hex = utils.transaction.txPbToRawDataHex(encoded);
+            tx.txID = utils.transaction.txPbToTxID(encoded).replace(/^0x/, '');
+            const tron = new TronWeb({ fullHost:'https://nile.trongrid.io' });
+            const payload = await tron.trx.sign(tx, key.slice(2));
+            assert.equal(computeAddress(SigningKey.recoverPublicKey('0x'+payload.txID, '0x'+payload.signature[0])), payer.address);
+            return { hash:payload.txID, payload };
+        },
+    };
+    const chains = { TRC20:chain };
+    const payouts = new ChainPayouts(vault, chains, settings);
+    const funding = new SweepFunding(vault, payouts, settings);
+    const worker = new ChainWorker(vault, chains, settings, fetch, funding);
+    const handler = makeHandler(vault, worker, settings, payouts);
+    const prefix = payer.privateKey.slice(2, 12);
+    const suffix = payer.privateKey.slice(12);
+    payouts.enroll({ network,address:sender,reference:`payout-key:${network}:${sender}`,key_prefix:prefix });
+    const data = { network,reference:'sweep-batch:3',token:'USDT',address:treasury.address,source_address:sender,key_suffix:suffix };
+    assert.equal((await call(handler,'POST','/sweep-funding/authorize',{...data,key_suffix:'wrong'})).status,422);
+    assert.equal((await call(handler,'POST','/sweep-funding/authorize',data)).status,202);
+    assert.equal(readFileSync(file+'-wal').includes(Buffer.from(suffix)), false);
+
+    const sourceHash = 'a'.repeat(64);
+    vault.notify('deposit:TRC20:'+sourceHash+':0', { address:member.address,token:'USDT',contract,amount:'12.5' });
+    vault.db.exec('UPDATE notifications SET delivered=1');
+    const transfer = { reference:'sweep:7:1',network,token:'USDT',address:treasury.address,contract,fee_payer:'payout_account',
+        funding_batch:data.reference,key_reference:member.key_reference,source_address:member.address,
+        source_transaction_hash:sourceHash,source_transfer_index:0,amount:'12.5' };
+    assert.equal((await call(handler,'POST','/sweeps',transfer)).status,202);
+    const step = async () => { vault.db.exec('UPDATE jobs SET next_check_at=0'); await worker.sweep(network); };
+    const state = () => funding.status(data.reference, network)[0];
+    await step();
+    const feeHash = state().fee_hash;
+    assert.equal(state().stage,'confirming');
+    assert.equal(payouts.sourceBusy(network, sender),true);
+    await step();
+    await step();
+    assert.equal(tokenSigned,0);
+    assert.deepEqual(broadcasts,[feeHash,feeHash]);
+    vault.db.exec("UPDATE sweep_fees SET stage='verify'; UPDATE jobs SET state='verify'");
+    await step();
+    assert.deepEqual(broadcasts,[feeHash,feeHash]);
+    receipts.set(feeHash,{ ok:true, transfers:[] });
+    await step();
+    assert.equal(state().stage,'funded');
+    await step();
+    assert.equal(tokenSigned,1);
+    receipts.set('b'.repeat(64), {ok:true,transfers:[{source:member.address,address:treasury.address,contract,units:tokenUnits}]});
+    await step();
+    assert.equal(state().state,'completed');
+    const status = await call(handler,'POST','/sweep-funding/status',{reference:data.reference,network});
+    assert.equal(status.body.jobs[0].fee_hash,feeHash);
+    assert.equal(JSON.stringify(status).includes(suffix),false);
+});
 
 test('the address API authenticates callers, returns only a public locator, and verifies legacy bindings', async t => {
     const { vault } = fixture(t);
