@@ -181,10 +181,39 @@ body:has([data-admin-pro-shell]) .ops-workspace-tabs { top: 56px; }
 .ops-tab button:hover {
     background: var(--ops-surface);
 }
+.ops-close-all-tabs {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .25rem;
+    min-height: 2rem;
+    padding-inline: .5rem;
+    border: 1px solid var(--ops-border);
+    border-radius: .45rem;
+    color: var(--ops-muted);
+    font-size: .75rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.ops-close-all-tabs[hidden] {
+    display: none;
+}
+.ops-close-all-tabs:hover {
+    background: var(--ops-selected);
+    color: var(--ops-link);
+}
+.ops-close-all-tabs svg {
+    width: 1rem;
+    height: 1rem;
+}
 @media (max-width: 767px) {
     .ops-workspace-tabs { padding-inline: .45rem; gap: .25rem; }
     .ops-home-tab, .ops-tab button { width: 2.15rem; height: 2.15rem; }
     .ops-tab a { padding-block: .65rem; max-width: 9rem; }
+    .ops-close-all-tabs { min-width: 2.75rem; min-height: 2.75rem; padding: 0; }
+    .ops-close-all-tabs span { display: none; }
 }
 .ops-menu-search {
     order: 2;

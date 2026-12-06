@@ -33,6 +33,8 @@ class AdminProLayoutTest extends TestCase
         $response = $this->get($path)->assertOk()
             ->assertSee('data-ops-tabs data-account="'.$admin->id.'"', false)
             ->assertSee('data-ops-tab-list', false)
+            ->assertSee('data-ops-close-all-tabs hidden', false)
+            ->assertSee('aria-label="关闭全部标签页"', false)
             ->assertSee('/js/admin-workspace.js', false);
         $response->assertSee('data-admin-pro-shell', false)
             ->assertSee('admin-pro-layout-'.$admin->id, false);

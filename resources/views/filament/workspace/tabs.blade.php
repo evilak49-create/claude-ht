@@ -5,4 +5,9 @@
         <x-filament::icon icon="heroicon-o-home" />
     </a>
     <div class="ops-tab-list" data-ops-tab-list></div>
+    <button class="ops-close-all-tabs" type="button" data-ops-close-all-tabs hidden
+            aria-label="关闭全部标签页" title="关闭全部标签页">
+        <x-filament::icon icon="heroicon-o-x-mark" />
+        <span>关闭全部</span>
+    </button>
 </nav>

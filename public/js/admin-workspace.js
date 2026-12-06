@@ -34,6 +34,8 @@
         if (initializedTabs.has(nav)) return;
         initializedTabs.add(nav);
         const list = nav.querySelector('[data-ops-tab-list]');
+        const homeLink = nav.querySelector('.ops-home-tab');
+        const closeAll = nav.querySelector('[data-ops-close-all-tabs]');
         const home = samePage(nav.dataset.home);
         const key = 'rental-admin-workspace:' + nav.dataset.account;
         const current = location.pathname;
@@ -47,6 +49,7 @@
 
         function render() {
             list.replaceChildren();
+            if (closeAll) closeAll.hidden = tabs.length === 0;
             for (const tab of tabs) {
                 const target = samePage(tab.url);
                 const entry = document.createElement('div');
@@ -89,9 +92,17 @@
             }
         }
 
+        closeAll?.addEventListener('click', () => {
+            tabs = [];
+            save();
+            render();
+            homeLink.focus({preventScroll: true});
+            if (current !== home?.pathname) homeLink.click();
+        });
+
         function rememberCurrentPage() {
             if (home && current === home.pathname) {
-                nav.querySelector('.ops-home-tab')?.setAttribute('aria-current', 'page');
+                homeLink.setAttribute('aria-current', 'page');
                 return;
             }
             const url = location.pathname + location.search;
