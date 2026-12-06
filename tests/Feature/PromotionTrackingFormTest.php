@@ -83,6 +83,10 @@ class PromotionTrackingFormTest extends TestCase
         $record = $page->instance()->getMountedAction()->getModalContent()->render();
         $this->assertStringContainsString('首次出租', $record);
         $this->assertStringContainsString('HTTP 401', $record);
+        $this->assertStringContainsString('Diagnostics test', $record);
+        $this->assertStringContainsString('1 条回传记录', $record);
+        $this->assertStringContainsString('尝试次数', $record);
+        $this->assertStringContainsString('发送时间', $record);
         $this->assertStringNotContainsString('private-payload', $record);
         $this->assertStringNotContainsString('stored-secret', $record);
     }

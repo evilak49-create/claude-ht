@@ -9,12 +9,10 @@ use App\Filament\Resources\InvitationTiers\Pages\EditInvitationTier;
 use App\Filament\Resources\InvitationTiers\Pages\ListInvitationTiers;
 use App\Models\InvitationTier;
 use App\Services\Promotions;
-use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\TextInput;
-use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -68,15 +66,15 @@ class InvitationTierResource extends AdminResource
                 ->state(fn (InvitationTier $record): int => app(Promotions::class)->completedInvitationTier($record)->count()),
             TextColumn::make('created_at')->label('创建时间')->dateTime(timezone: 'Asia/Singapore'),
         ])->recordActions([
-            Action::make('progress')->label('查看达标及领取')->modal()->modalSubmitAction(false)->schema([
-                TextEntry::make('members')->label('会员、达标、领取')->listWithLineBreaks()->placeholder('暂无达标会员')
-                    ->state(fn (InvitationTier $record): array => app(Promotions::class)->completedInvitationTier($record)
+            Action::make('progress')->label('查看达标及领取')->modalHeading('达标及领取名单')
+                ->modalWidth('3xl')->modalSubmitAction(false)->modalCancelActionLabel('关闭')->stickyModalFooter()
+                ->modalContent(fn (InvitationTier $record) => view('filament.invitation-tier-progress', [
+                    'tier' => $record,
+                    'task' => self::TASK_LABELS[static::KIND],
+                    'members' => app(Promotions::class)->completedInvitationTier($record)
                         ->join('users', 'users.id', '=', 'progress.user_id')->orderBy('progress.user_id')
-                        ->get(['users.phone', 'progress.*'])->map(fn ($member): string => ($member->phone ?: 'ID '.$member->user_id)
-                            .' · '.($member->created_at ? '已领取 USD '.number_format($member->credited_cents / 100, 2)
-                                .' · '.CarbonImmutable::parse($member->created_at, 'UTC')->setTimezone('Asia/Singapore')->toDateTimeString()
-                                : '已达标，待领取'))->all()),
-            ]),
+                        ->get(['users.phone', 'users.name', 'progress.*']),
+                ])),
             EditAction::make(),
         ]);
     }

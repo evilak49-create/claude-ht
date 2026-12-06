@@ -135,8 +135,9 @@ class PromotionChannelResource extends AdminResource
             ActionGroup::make([
             Action::make('trackingEvents')->label('回传记录')
                 ->authorize(fn (): bool => static::canAccess())
-                ->modalHeading('最近 20 条回传记录')->modalSubmitAction(false)->modalCancelActionLabel('关闭')->modalWidth('5xl')
+                ->modalHeading('回传记录')->modalSubmitAction(false)->modalCancelActionLabel('关闭')->modalWidth('3xl')->stickyModalFooter()
                 ->modalContent(fn (PromotionChannel $record) => view('filament.promotion-tracking-events', [
+                    'channel' => $record,
                     'events' => DB::table('promotion_events')->where('promotion_channel_id', $record->id)->latest('id')->limit(20)
                         ->get(['provider', 'event', 'state', 'attempts', 'last_error', 'occurred_at', 'delivered_at']),
                 ])),

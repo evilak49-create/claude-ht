@@ -9,6 +9,8 @@ use App\Filament\Resources\AgentContests\Pages\ViewAgentContest;
 use App\Filament\Resources\GoldenEggRoundResource\Pages\ListGoldenEggRounds;
 use App\Filament\Resources\InvitationTiers\Pages\CreateInvitationTier;
 use App\Filament\Resources\InvitationTiers\Pages\CreatePurchaseInvitationTier;
+use App\Filament\Resources\InvitationTiers\Pages\ListInvitationTiers;
+use App\Filament\Resources\InvitationTiers\Pages\ListPurchaseInvitationTiers;
 use App\Models\Administrator;
 use App\Models\AgentContest;
 use App\Models\GoldenEggRound;
@@ -404,6 +406,36 @@ class PromotionsTest extends TestCase
             'prize_cents' => 2000,
         ])->call('save')->assertHasNoFormErrors();
         $this->assertSame(200000, $contest->refresh()->prize_cents);
+    }
+
+    public function test_invitation_progress_dialogs_show_claimed_and_pending_members(): void
+    {
+        $this->actingAs(Administrator::query()->create([
+            'name' => 'Admin', 'email' => 'invitation@example.test', 'password' => 'test-password',
+        ]), 'admin');
+        $claimed = $this->member('13800007822');
+        $pending = $this->member('13800007823');
+        $friend = $this->member('13800007824', $pending);
+
+        foreach (['rental' => ListInvitationTiers::class, 'purchase' => ListPurchaseInvitationTiers::class] as $kind => $list) {
+            $tier = InvitationTier::query()->create(['kind' => $kind, 'position' => 1, 'target' => 1, 'reward_cents' => 1250]);
+            $openDialog = fn () => Livewire::test($list)->mountAction(TestAction::make('progress')->table($tier))
+                ->instance()->getMountedAction()->getModalContent()->render();
+            $this->assertStringContainsString('本档暂无达标会员', $openDialog());
+
+            DB::table('invitation_qualifications')->insert([
+                'kind' => $kind, 'inviter_id' => $pending->id, 'invitee_id' => $friend->id, 'qualified_at' => now(),
+            ]);
+            DB::table('invitation_claims')->insert([
+                'kind' => $kind, 'user_id' => $claimed->id, 'tier_id' => $tier->id, 'tier_position' => 1,
+                'last_qualification_id' => 0, 'credited_cents' => 1250, 'created_at' => '2026-12-06 07:15:00',
+            ]);
+            $content = $openDialog();
+
+            foreach ([$claimed->phone, $pending->phone, '已领取', '待领取', '2 位达标会员', 'USD 12.50', '2026-12-06 15:15:00'] as $value) {
+                $this->assertStringContainsString($value, $content);
+            }
+        }
     }
 
     public function test_egg_rounds_menu_contains_one_entry_and_the_header_action_edits_configuration(): void
