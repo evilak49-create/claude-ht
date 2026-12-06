@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
 use App\Filament\Resources\MemberResource\Pages\AdjustMemberBalance;
 use App\Filament\Resources\MemberResource\Pages\ChangeMemberStatus;
@@ -72,7 +73,7 @@ class MemberResource extends AdminResource
                 ->state(fn (User $record): string => ($record->registration_ip ?: '—').' / '.self::registrationCountry($record->registration_country)),
             TextColumn::make('member_types')->label('会员类型')->badge()->state(fn (User $record) => self::types($record)),
             TextColumn::make('account_status')->label('账号状态')->badge()->state(fn (User $record) => $record->disabled_at ? '禁用' : '正常')
-                ->color(fn (string $state) => $state === '禁用' ? 'danger' : 'success'),
+                ->color(AdminStatus::color(...)),
             TextColumn::make('telegram')->label('Telegram')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('whatsapp')->label('WhatsApp')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('promotionChannel.name')->label('渠道')->placeholder('—'),

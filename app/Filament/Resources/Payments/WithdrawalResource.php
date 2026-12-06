@@ -3,10 +3,12 @@
 namespace App\Filament\Resources\Payments;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\Payments\Pages\ManageWithdrawals;
 use App\Filament\Resources\Payments\Pages\ViewWithdrawal;
 use App\Models\Withdrawal;
 use App\Services\Payments;
+use App\Services\BusinessCalendar;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use App\Filament\Resources\Payments\Pages\ReviewWithdrawal;
@@ -58,15 +60,12 @@ class WithdrawalResource extends AdminResource
             TextColumn::make('fee_cents')->label('手续费')->money('USD', divideBy: 100),
             TextColumn::make('total_debit_cents')->label('申请金额')->money('USD', divideBy: 100),
             TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => self::statusLabel($state))
-                ->color(fn (string $state) => match ($state) {
-                    'review', 'verify' => 'warning', 'transfer' => 'info', 'completed' => 'success', 'failed', 'rejected' => 'danger', default => 'gray',
-                }),
+                ->color(fn (string $state) => AdminStatus::color(self::statusLabel($state))),
             TextColumn::make('transaction_hash')->label('交易哈希')->limit(16)->copyable()->searchable()->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('reviewer.name')->label('审核人')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('reviewed_at')->label('审核时间')->dateTime()->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('failure_reason')->label('失败原因')->wrap()->toggleable(isToggledHiddenByDefault: true),
-            TextColumn::make('created_at')->label('申请时间')->dateTime('m-d H:i', timezone: 'Asia/Singapore')
-                ->tooltip(fn (Withdrawal $record) => $record->created_at?->timezone('Asia/Singapore')->format('Y-m-d H:i:s').' UTC+8'),
+            TextColumn::make('created_at')->label('创建时间（UTC+8）')->dateTime('Y-m-d H:i:s', timezone: BusinessCalendar::TIMEZONE),
         ])->filters([
             SelectFilter::make('status')->label('状态')->options(self::STATUSES),
             SelectFilter::make('token')->label('币种')->options(['USDT' => 'USDT', 'USDC' => 'USDC']),

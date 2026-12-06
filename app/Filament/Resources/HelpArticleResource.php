@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\HelpArticleResource\Pages\CreateHelpArticle;
 use App\Filament\Resources\HelpArticleResource\Pages\EditHelpArticle;
 use App\Filament\Resources\HelpArticleResource\Pages\ManageHelpArticles;
@@ -67,7 +68,8 @@ class HelpArticleResource extends AdminResource
                     ->formatStateUsing(fn (string $state): string => HelpArticle::TYPES[$state] ?? $state),
                 TextColumn::make('slug')->label('文章地址标识')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('sort_order')->label('排序')->sortable(),
-                TextColumn::make('published')->label('状态')->badge()->formatStateUsing(fn ($state) => $state ? '已发布' : '已下架'),
+                TextColumn::make('published')->label('状态')->badge()->formatStateUsing(fn ($state) => $state ? '已发布' : '已下架')
+                    ->color(fn ($state) => AdminStatus::color($state ? '已发布' : '已下架')),
                 TextColumn::make('created_at')->label('创建时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
                 TextColumn::make('updated_at')->label('更新时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             ])

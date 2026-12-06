@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\LanguageEntryResource\Pages\ListLanguageEntries;
 use App\Filament\Resources\LanguageEntryResource\Pages\EditLanguageEntry;
 use App\Models\Administrator;
@@ -49,7 +50,8 @@ class LanguageEntryResource extends AdminResource
                     $query->whereIn('key', $livewire->translationKeys($search))),
             TextColumn::make('status')->label('翻译状态')->badge()
                 ->state(fn (ContentSource $record, ListLanguageEntries $livewire): string => $livewire->languageCode() === ContentCatalog::DEFAULT_LANGUAGE
-                    ? '源文案' : ($livewire->translation($record->key) === null ? '回退中文' : '已翻译')),
+                    ? '源文案' : ($livewire->translation($record->key) === null ? '回退中文' : '已翻译'))
+                ->color(AdminStatus::color(...)),
         ])->defaultSort('key')
             ->filters([
                 SelectFilter::make('language')->label('语言')->options(fn () => ContentLanguage::orderBy('sort_order')->pluck('label', 'code'))

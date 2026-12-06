@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\AnnouncementResource\Pages\CreateAnnouncement;
 use App\Filament\Resources\AnnouncementResource\Pages\EditAnnouncement;
 use App\Filament\Resources\AnnouncementResource\Pages\ManageAnnouncements;
@@ -55,7 +56,8 @@ class AnnouncementResource extends AdminResource
             TextColumn::make('id')->label('ID')->sortable(),
             TextColumn::make('title')->label('标题')->searchable()->wrap(),
             TextColumn::make('status')->label('状态')->badge()
-                ->state(fn (Announcement $record): string => $record->published_at ? '已发布' : '已下架'),
+                ->state(fn (Announcement $record): string => $record->published_at ? '已发布' : '已下架')
+                ->color(AdminStatus::color(...)),
             TextColumn::make('created_at')->label('创建时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             TextColumn::make('published_at')->label('发布时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             TextColumn::make('updated_at')->label('更新时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),

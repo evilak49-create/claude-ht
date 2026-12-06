@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\RentalApplicationResource\Pages\ListRentalApplications;
 use App\Filament\Resources\RentalApplicationResource\Pages\RejectRentalApplication;
 use App\Models\Administrator;
@@ -44,7 +45,8 @@ class RentalApplicationResource extends AdminResource
             TextColumn::make('project_name')->label('项目')->searchable(),
             TextColumn::make('contacts')->label('联系方式')->state(self::contacts(...)),
             TextColumn::make('source')->label('来源')->state(fn (RentalApplication $record): string => $record->shopItem ? '商城托管' : '自带账号'),
-            TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => RentalApplication::STATUSES[$state]),
+            TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => RentalApplication::STATUSES[$state] ?? $state)
+                ->color(fn (string $state) => AdminStatus::color(RentalApplication::STATUSES[$state] ?? $state)),
             TextColumn::make('daily_cents')->label('每日租金')->money('USD', divideBy: 100),
             TextColumn::make('paid_days')->label('发放进度')->formatStateUsing(fn (int $state, RentalApplication $record) => "$state / $record->days"),
             TextColumn::make('review_reason')->label('拒绝原因')->limit(35)->toggleable(),
@@ -68,7 +70,8 @@ class RentalApplicationResource extends AdminResource
                     Section::make('申请信息')->columns(['sm' => 2])->schema([
                         TextEntry::make('order_no')->label('订单编号')->copyable(),
                         TextEntry::make('status')->label('状态')->badge()
-                            ->formatStateUsing(fn (string $state) => RentalApplication::STATUSES[$state] ?? $state),
+                            ->formatStateUsing(fn (string $state) => RentalApplication::STATUSES[$state] ?? $state)
+                            ->color(fn (string $state) => AdminStatus::color(RentalApplication::STATUSES[$state] ?? $state)),
                         TextEntry::make('project_name')->label('项目'),
                         TextEntry::make('contacts')->label('联系方式')->state(self::contacts(...)),
                         TextEntry::make('created_at')->label('提交时间')->dateTime(timezone: 'Asia/Singapore')->placeholder('—'),

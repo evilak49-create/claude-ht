@@ -58,7 +58,7 @@ class PaymentsTest extends TestCase
         $this->getJson('/api/v1/withdrawals/settings')->assertOk();
     }
 
-    public function test_payment_lists_show_the_newest_created_orders_first(): void
+    public function test_payment_lists_format_creation_time_in_utc_plus_eight_and_sort_newest_first(): void
     {
         $admin = Administrator::query()->create([
             'name' => 'Finance', 'email' => 'sort-finance@example.test', 'password' => 'test-password', 'role' => 'finance',
@@ -70,7 +70,7 @@ class PaymentsTest extends TestCase
 
         $deposits = [];
         $withdrawals = [];
-        foreach (['2026-12-06 00:02:00', '2026-12-06 00:01:00', '2026-12-06 00:02:00'] as $index => $date) {
+        foreach (['2026-12-05 16:00:07', '2026-12-05 15:59:59', '2026-12-05 16:00:07'] as $index => $date) {
             $deposits[] = Deposit::query()->create([
                 'user_id' => $member->id, 'deposit_address_id' => $address->id, 'deposit_method_id' => $method->id,
                 'network' => 'BEP20', 'transaction_hash' => str_repeat(dechex($index + 1), 64), 'transfer_index' => 0,
@@ -83,8 +83,23 @@ class PaymentsTest extends TestCase
             ]);
         }
 
-        Livewire::test(ManageDeposits::class)->assertCanSeeTableRecords([$deposits[2], $deposits[0], $deposits[1]], inOrder: true);
-        Livewire::test(ManageWithdrawals::class)->assertCanSeeTableRecords([$withdrawals[2], $withdrawals[0], $withdrawals[1]], inOrder: true);
+        Livewire::test(ManageDeposits::class)
+            ->assertCanSeeTableRecords([$deposits[2], $deposits[0], $deposits[1]], inOrder: true)
+            ->assertSee('创建时间（UTC+8）')
+            ->assertSee('2026-12-06 00:00:07')
+            ->assertSee('2026-12-05 23:59:59')
+            ->assertTableColumnExists('status', fn ($column) => $column->getColor('credited') === 'success' && $column->getColor('confirming') === 'info')
+            ->assertTableColumnExists('sweep_status', fn ($column) => $column->getColor('failed') === 'danger' && $column->getColor('waiting_fee') === 'warning');
+        Livewire::test(ManageWithdrawals::class)
+            ->assertCanSeeTableRecords([$withdrawals[2], $withdrawals[0], $withdrawals[1]], inOrder: true)
+            ->assertSee('创建时间（UTC+8）')
+            ->assertSee('2026-12-06 00:00:07')
+            ->assertSee('2026-12-05 23:59:59')
+            ->assertTableColumnExists('status', fn ($column) => $column->getColor('completed') === 'success'
+                && $column->getColor('failed') === 'danger'
+                && $column->getColor('review') === 'warning'
+                && $column->getColor('transfer') === 'info'
+                && $column->getColor('cancelled') === 'gray');
     }
 
     public function test_withdrawal_management_shows_every_status_by_default(): void

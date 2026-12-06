@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\AgentContests;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\AgentContests\Pages\CreateAgentContest;
 use App\Filament\Resources\AgentContests\Pages\EditAgentContest;
 use App\Filament\Resources\AgentContests\Pages\ListAgentContests;
@@ -82,7 +83,8 @@ class AgentContestResource extends AdminResource
                 $record->ends_at->isFuture() => '进行中',
                 $record->settled_at !== null => '已结束 · 已定榜',
                 default => '已结束 · 待定榜',
-            }),
+            })
+                ->color(AdminStatus::color(...)),
         ])->defaultSort('starts_at', 'desc')->recordActions([
             ViewAction::make(),
             EditAction::make(),

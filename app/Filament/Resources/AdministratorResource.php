@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\AdministratorResource\Pages\ManageAdministrators;
 use App\Models\Administrator;
 use App\Services\AdministratorAccounts;
@@ -39,9 +40,10 @@ class AdministratorResource extends AdminResource
             TextColumn::make('name')->label('姓名')->searchable(),
             TextColumn::make('role')->label('角色')->badge()->formatStateUsing(fn (string $state) => AdminAccess::ROLES[$state] ?? $state),
             TextColumn::make('enabled')->label('状态')->badge()->formatStateUsing(fn ($state) => $state ? '启用' : '禁用')
-                ->color(fn ($state) => $state ? 'success' : 'danger'),
+                ->color(fn ($state) => AdminStatus::color($state ? '启用' : '禁用')),
             TextColumn::make('totp_status')->label('Google Authenticator')->badge()
-                ->state(fn (Administrator $record) => filled($record->getAppAuthenticationSecret()) ? '已绑定' : ($record->requires_totp ? '待绑定' : '未绑定')),
+                ->state(fn (Administrator $record) => filled($record->getAppAuthenticationSecret()) ? '已绑定' : ($record->requires_totp ? '待绑定' : '未绑定'))
+                ->color(AdminStatus::color(...)),
             TextColumn::make('allowlist')->label('IP 白名单')->wrap()
                 ->state(fn (Administrator $record) => empty($record->ip_allowlist) ? '不限' : implode('、', $record->ip_allowlist)),
             TextColumn::make('last_login_at')->label('最近登录')->dateTime('Y-m-d H:i:s')->sortable()->placeholder('尚无记录'),

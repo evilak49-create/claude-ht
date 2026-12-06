@@ -3,11 +3,13 @@
 namespace App\Filament\Resources\Payments;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Pages\DepositQuerySettings;
 use App\Filament\Resources\Payments\Pages\ManageDeposits;
 use App\Models\Deposit;
 use App\Services\PaymentDispatch;
 use App\Services\Payments;
+use App\Services\BusinessCalendar;
 use Filament\Notifications\Notification;
 use Filament\Actions\Action;
 use Filament\Tables\Columns\TextColumn;
@@ -54,15 +56,17 @@ class DepositResource extends AdminResource
             TextColumn::make('amount')->label('链上金额'),
             TextColumn::make('amount_cents')->label('入账金额')->money('USD', divideBy: 100)
                 ->getStateUsing(fn (Deposit $record) => $record->status === 'credited' ? $record->amount_cents : null),
-            TextColumn::make('status')->label('充值状态')->badge()->formatStateUsing(fn (string $state) => self::STATUSES[$state]),
+            TextColumn::make('status')->label('充值状态')->badge()->formatStateUsing(fn (string $state) => self::STATUSES[$state] ?? $state)
+                ->color(fn (string $state) => AdminStatus::color(self::STATUSES[$state] ?? $state)),
             TextColumn::make('confirmations')->label('确认数')->formatStateUsing(fn (int $state, Deposit $record) => "$state / {$record->required_confirmations}"),
             TextColumn::make('transaction_hash')->label('充值交易哈希')->limit(16)->copyable()->searchable(),
             TextColumn::make('transfer_index')->label('转账索引')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('depositAddress.address')->label('充值地址')->limit(16)->copyable()->toggleable(isToggledHiddenByDefault: true),
-            TextColumn::make('sweep_status')->label('归集状态')->badge()->formatStateUsing(fn (string $state) => self::SWEEP_STATUSES[$state]),
+            TextColumn::make('sweep_status')->label('归集状态')->badge()->formatStateUsing(fn (string $state) => self::SWEEP_STATUSES[$state] ?? $state)
+                ->color(fn (string $state) => AdminStatus::color(self::SWEEP_STATUSES[$state] ?? $state)),
             TextColumn::make('sweep_destination')->label('归集地址')->limit(16)->copyable()->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('sweep_transaction_hash')->label('归集交易哈希')->limit(16)->copyable()->toggleable(isToggledHiddenByDefault: true),
-            TextColumn::make('created_at')->label('创建时间')->dateTime(timezone: 'Asia/Singapore'),
+            TextColumn::make('created_at')->label('创建时间（UTC+8）')->dateTime('Y-m-d H:i:s', timezone: BusinessCalendar::TIMEZONE),
             TextColumn::make('credited_at')->label('入账时间')->dateTime(timezone: 'Asia/Singapore'),
         ])->filters([
             SelectFilter::make('status')->label('充值状态')->options(self::STATUSES),

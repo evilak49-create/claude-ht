@@ -4,6 +4,7 @@ namespace App\Filament\Resources;
 
 use App\Filament\AdminDateFilter;
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\SupportConversationResource\Pages\ListSupportConversations;
 use App\Filament\Resources\SupportConversationResource\Pages\ViewSupportConversation;
 use App\Models\Administrator;
@@ -68,7 +69,8 @@ class SupportConversationResource extends AdminResource
             TextColumn::make('last_message_at')->label('最近消息时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             TextColumn::make('latestExchange.language')->label('语言'),
             TextColumn::make('latestExchange.state')->label('AI 状态')->badge()
-                ->formatStateUsing(fn (string $state): string => SupportExchange::STATES[$state] ?? $state),
+                ->formatStateUsing(fn (string $state): string => SupportExchange::STATES[$state] ?? $state)
+                ->color(fn (string $state) => AdminStatus::color(SupportExchange::STATES[$state] ?? $state)),
         ])->defaultSort('last_message_at', 'desc')
             ->filters([
                 SelectFilter::make('visitor')->label('访客身份')->options(['member' => '会员', 'guest' => '游客'])

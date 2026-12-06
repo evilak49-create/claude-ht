@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Payments;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\Payments\Pages\ManageDepositAddresses;
 use App\Models\DepositAddress;
 use App\Services\ManualSweep;
@@ -36,7 +37,8 @@ class DepositAddressResource extends AdminResource
             TextColumn::make('total_received')->label('累计收款')->placeholder('—')->listWithLineBreaks()
                 ->state(fn (DepositAddress $record): array => self::amountsByToken($record)),
             TextColumn::make('custody_status')->label('自有签名状态')->badge()
-                ->state(fn (DepositAddress $record): string => $record->custody_key_reference ? '已核对' : '待核对'),
+                ->state(fn (DepositAddress $record): string => $record->custody_key_reference ? '已核对' : '待核对')
+                ->color(AdminStatus::color(...)),
             TextColumn::make('created_at')->label('分配时间')->dateTime(),
         ])->filters([SelectFilter::make('network')->label('网络')->options(['TRC20' => 'TRC20', 'BEP20' => 'BEP20'])]);
     }

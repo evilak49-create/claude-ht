@@ -27,7 +27,7 @@
                     <tr>
                         <td class="p-2">{{ $providers[$event->provider] ?? '—' }}</td>
                         <td class="p-2">{{ $names[$event->event] ?? '—' }}</td>
-                        <td class="p-2">{{ $states[$event->state] ?? '—' }}</td>
+                        <td class="p-2"><x-filament::badge :color="\App\Filament\AdminStatus::color($states[$event->state] ?? null)">{{ $states[$event->state] ?? '—' }}</x-filament::badge></td>
                         <td class="p-2">{{ (int) $event->attempts }}</td>
                         <td class="p-2">{{ $failures[$event->last_error] ?? (preg_match('/\Ahttp_([0-9]{3})\z/', $event->last_error ?? '', $match) ? 'HTTP '.$match[1] : ($event->last_error ? '其他错误' : '—')) }}</td>
                         <td class="p-2">{{ $eventTime($event->occurred_at) }}</td>

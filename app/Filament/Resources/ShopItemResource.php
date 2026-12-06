@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\ShopItemResource\Pages\DeliverShopItem;
 use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
 use App\Models\ShopItem;
@@ -38,7 +39,8 @@ class ShopItemResource extends AdminResource
             TextColumn::make('shopOrder.project_name')->label('商品')->searchable(),
             TextColumn::make('shopOrder.unit_price_cents')->label('成交单价')->money('USD', divideBy: 100),
             TextColumn::make('shopOrder.pickup_fee_cents')->label('提货费')->money('USD', divideBy: 100),
-            TextColumn::make('state')->label('状态')->badge()->formatStateUsing(fn (ShopItem $record) => ShopItem::STATES[$record->status()]),
+            TextColumn::make('state')->label('状态')->badge()->formatStateUsing(fn (ShopItem $record) => ShopItem::STATES[$record->status()])
+                ->color(fn (ShopItem $record) => AdminStatus::color(ShopItem::STATES[$record->status()])),
             TextColumn::make('shopOrder.created_at')->label('购买时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             TextColumn::make('pickup_requested_at')->label('申请提货时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             TextColumn::make('delivered_at')->label('交付时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),

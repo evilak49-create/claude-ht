@@ -3,6 +3,7 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
+use App\Filament\AdminStatus;
 use App\Filament\Resources\GoldenEggRoundResource\Pages\ListGoldenEggRounds;
 use App\Models\GoldenEggRound;
 use App\Services\BusinessCalendar;
@@ -45,7 +46,8 @@ class GoldenEggRoundResource extends AdminResource
                 )),
             TextColumn::make('chances')->label('剩余机会')->numeric(),
             TextColumn::make('round_status')->label('状态')->badge()
-                ->state(fn (GoldenEggRound $record): string => $record->completed_at ? '已入账' : '进行中'),
+                ->state(fn (GoldenEggRound $record): string => $record->completed_at ? '已入账' : '进行中')
+                ->color(AdminStatus::color(...)),
             TextColumn::make('completed_at')->label('入账时间')->dateTime(timezone: BusinessCalendar::TIMEZONE),
         ])->defaultSort('id', 'desc')->recordActions([
             Action::make('invitees')->label('好友名单')->modal()->modalSubmitAction(false)->schema([

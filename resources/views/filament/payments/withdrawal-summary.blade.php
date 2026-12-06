@@ -1,4 +1,5 @@
 @php
+    $status = \App\Filament\Resources\Payments\WithdrawalResource::statusLabel($record->status);
     $values = [
         '申请金额' => [$record->total_debit_cents, 'USD'],
         '手续费' => [$record->fee_cents, 'USD'],
@@ -15,7 +16,7 @@
         @endforeach
     </dl>
     <dl class="ops-review-meta">
-        <div><dt>订单状态</dt><dd>{{ \App\Filament\Resources\Payments\WithdrawalResource::statusLabel($record->status) }}</dd></div>
+        <div><dt>订单状态</dt><dd><x-filament::badge :color="\App\Filament\AdminStatus::color($status)">{{ $status }}</x-filament::badge></dd></div>
         <div><dt>会员</dt><dd>{{ $record->user?->name ?? '—' }} <span>{{ $record->user?->phone }}</span></dd></div>
         <div><dt>币种与网络</dt><dd>{{ $record->token }} / {{ $record->network }}</dd></div>
         <div class="ops-review-address"><dt>订单收款地址</dt><dd><bdi>{{ $record->address }}</bdi></dd></div>
