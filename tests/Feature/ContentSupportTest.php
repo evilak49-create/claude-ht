@@ -125,12 +125,12 @@ class ContentSupportTest extends TestCase
         $copy = app(FrontendCopy::class);
         $source = ContentSource::findOrFail('pack.account.aboutUs');
         $oldVersion = ContentLanguage::findOrFail('en')->pack_version;
-        $edited = $copy->save($source, '了解我们', []);
+        $edited = $copy->save($source, '了解我们 ', []);
         Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $edited->key && $job->language === 'en');
         app()->call([new TranslateContent($edited->key, 'en', $edited->version), 'handle']);
         $this->assertGreaterThan($oldVersion, ContentLanguage::findOrFail('en')->pack_version);
         $this->getJson('/api/v1/languages/en/pack')->assertOk()
-            ->assertJsonFragment(['account.aboutUs' => 'AI about our company']);
+            ->assertJsonFragment(['account.aboutUs' => 'AI about our company ']);
 
         $copy->save($edited, $edited->source_text, ['en' => 'Editor about us']);
         $latest = $copy->save($edited, '认识我们', []);

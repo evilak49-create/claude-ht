@@ -122,7 +122,7 @@ class FrontendCopy
         $languages = ContentLanguage::query()->orderBy('code')->lockForUpdate()->get();
         $record = ContentSource::query()->lockForUpdate()->findOrFail($record->key);
         $texts = [ContentCatalog::DEFAULT_LANGUAGE => $text] + $translations;
-        $sourceChanged = $record->source_text !== trim($text);
+        $sourceChanged = $record->source_text !== $text;
 
         foreach ($languages as $language) {
             if (! array_key_exists($language->code, $texts)) {
@@ -132,8 +132,8 @@ class FrontendCopy
                 continue;
             }
             $pack = $language->pack;
-            $value = trim($texts[$language->code] ?? '');
-            if ($value === '') {
+            $value = $texts[$language->code] ?? '';
+            if (trim($value) === '') {
                 unset($pack[$key]);
             } else {
                 $pack[$key] = $value;

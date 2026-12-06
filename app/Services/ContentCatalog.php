@@ -92,7 +92,10 @@ class ContentCatalog
 
     public function publish(string $key, ?string $text, bool $retryMissingTranslations = false): ContentSource
     {
-        $text = trim($text ?? '');
+        $text ??= '';
+        if (! str_starts_with($key, FrontendCopy::PACK_PREFIX) || trim($text) === '') {
+            $text = trim($text);
+        }
         if ($key === 'home.tagline' && $text === '') {
             $text = self::DEFAULT_TAGLINE;
         }

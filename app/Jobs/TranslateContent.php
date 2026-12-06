@@ -59,6 +59,11 @@ class TranslateContent implements ShouldBeUniqueUntilProcessing, ShouldQueue
             if (! FrontendCopy::preservesPlaceholders($source->source_text, $translation)) {
                 throw new RuntimeException('Content AI translation modified placeholders.');
             }
+            if (str_starts_with($this->key, FrontendCopy::PACK_PREFIX)) {
+                preg_match('/^\s*/u', $source->source_text, $leading);
+                preg_match('/\s*\z/u', $source->source_text, $trailing);
+                $translation = $leading[0].$translation.$trailing[0];
+            }
             $this->storeResult('translated', $translation);
         } catch (Throwable $error) {
             $this->storeResult('failed');
