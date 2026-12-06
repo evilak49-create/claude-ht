@@ -41,7 +41,7 @@ class PromotionsTest extends TestCase
         $this->withToken($member->issueApiToken());
         $this->getJson('/api/v1/activities/invite-tasks')->assertOk()
             ->assertJsonPath('data.overview.agent_contest.status', 'unconfigured')
-            ->assertJsonPath('data.overview.egg_chances', 0);
+            ->assertJsonPath('data.overview.egg_chances', 2);
         $this->assertDatabaseCount('golden_egg_rounds', 0);
 
         AgentContest::create([
@@ -54,7 +54,7 @@ class PromotionsTest extends TestCase
             ->assertJsonPath('data.overview.agent_contest.status', 'active')
             ->assertJsonPath('data.overview.agent_contest.contest.number', 'Activity-1')
             ->assertJsonPath('data.overview.agent_contest.contest.prize_cents', 154300)
-            ->assertJsonPath('data.overview.egg_chances', 1);
+            ->assertJsonPath('data.overview.egg_chances', 3);
         $this->assertDatabaseCount('golden_egg_rounds', 1);
     }
 
@@ -66,7 +66,7 @@ class PromotionsTest extends TestCase
         $this->getJson('/api/v1/activities/golden-egg')->assertOk();
         DB::table('golden_egg_rounds')->where('user_id', $inviter->id)->update([
             'progress_cents' => 998,
-            'chances' => 1,
+            'chances' => 0,
         ]);
 
         $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'first-smash'])
@@ -83,11 +83,39 @@ class PromotionsTest extends TestCase
         $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'last-smash'])
             ->assertOk()->assertJsonPath('data.completed_round.progress_cents', 1000)
             ->assertJsonPath('data.credited_cents', 1000)
-            ->assertJsonPath('data.round.chances', 0)
+            ->assertJsonPath('data.round.chances', 1)
             ->assertJsonPath('data.round.progress_cents', 0);
         $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'last-smash'])
             ->assertOk()->assertJsonPath('data.credited_cents', 1000);
         $this->assertSame(1000, $inviter->refresh()->balance_cents);
+    }
+
+    public function test_egg_has_a_free_first_smash_per_round_and_one_daily_smash_at_singapore_midnight(): void
+    {
+        $this->travelTo(now()->parse('2026-12-05T15:59:59Z'));
+        $member = $this->member('13800001234');
+        $this->withToken($member->issueApiToken());
+        PromotionSetting::current()->update([
+            'egg_target_cents' => 1000, 'egg_first_bps' => 10000, 'egg_first_max_bps' => 10000,
+            'egg_later_min_bps' => 10000, 'egg_later_max_bps' => 10000,
+        ]);
+        $this->getJson('/api/v1/activities/golden-egg')->assertOk()->assertJsonPath('data.round.chances', 2);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'round-free'])
+            ->assertOk()->assertJsonPath('data.awarded_cents', 999)->assertJsonPath('data.round.chances', 1);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'daily-free'])
+            ->assertOk()->assertJsonPath('data.credited_cents', 1000)->assertJsonPath('data.round.chances', 1);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'daily-free'])
+            ->assertOk()->assertJsonPath('data.round.chances', 1);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'next-round-free'])
+            ->assertOk()->assertJsonPath('data.credited_cents', 0)->assertJsonPath('data.round.chances', 0);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'no-free-left'])->assertUnprocessable();
+
+        $this->travel(1)->seconds();
+        $this->getJson('/api/v1/activities/invite-tasks')->assertOk()->assertJsonPath('data.overview.egg_chances', 1);
+        $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'new-day-free'])
+            ->assertOk()->assertJsonPath('data.credited_cents', 1000)->assertJsonPath('data.round.chances', 1);
+        $this->assertSame('2026-12-06', $member->refresh()->golden_egg_daily_used_on);
+        $this->assertSame(2000, $member->balance_cents);
     }
 
     public function test_egg_ranges_are_snapshotted_when_a_round_opens(): void
@@ -107,7 +135,7 @@ class PromotionsTest extends TestCase
         $promotions->registered($this->member('13800001235', $inviter));
         $promotions->registered($this->member('13800001236', $inviter));
         $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'first-in-round'])
-            ->assertOk()->assertJsonPath('data.awarded_cents', 800)->assertJsonPath('data.round.chances', 1);
+            ->assertOk()->assertJsonPath('data.awarded_cents', 800)->assertJsonPath('data.round.chances', 3);
         $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'second-in-round'])
             ->assertOk()->assertJsonPath('data.awarded_cents', 200)->assertJsonPath('data.credited_cents', 1000)
             ->assertJsonPath('data.round.target_cents', 2000);

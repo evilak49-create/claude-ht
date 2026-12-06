@@ -39,16 +39,19 @@ class Promotions
 
     public function eggChances(User $user): int
     {
-        return (int) DB::table('golden_egg_rounds')->where('user_id', $user->id)
-            ->whereNull('completed_at')->latest('number')->value('chances');
+        $round = DB::table('golden_egg_rounds')->where('user_id', $user->id)
+            ->whereNull('completed_at')->latest('number')->first();
+
+        return (int) ($round->chances ?? 0) + (int) $this->hasRoundFreeSmash($round)
+            + (int) ($user->golden_egg_daily_used_on !== $this->eggDay());
     }
 
     public function egg(User $user): array
     {
         $round = DB::transaction(function () use ($user): array {
-            $this->lockUser($user->id);
+            $member = $this->lockUser($user->id);
 
-            return $this->eggRoundData($this->currentEggRound($user->id));
+            return $this->eggRoundData($this->currentEggRound($user->id), $member->golden_egg_daily_used_on !== $this->eggDay());
         }, 3);
 
         $winners = DB::table('golden_egg_rounds')
@@ -72,11 +75,14 @@ class Promotions
     public function smash(User $user, string $requestId): array
     {
         return DB::transaction(function () use ($user, $requestId): array {
-            $this->lockUser($user->id);
+            $member = $this->lockUser($user->id);
+            $day = $this->eggDay();
+            $dailyAvailable = $member->golden_egg_daily_used_on !== $day;
             $smash = DB::table('golden_egg_smashes')->where('user_id', $user->id)->where('request_id', $requestId)->first();
             if (! $smash) {
                 $round = $this->currentEggRound($user->id);
-                if ((int) $round->chances === 0) {
+                $roundFree = $this->hasRoundFreeSmash($round);
+                if (! $roundFree && ! $dailyAvailable && (int) $round->chances === 0) {
                     throw ValidationException::withMessages(['round' => 'No golden egg chances remain.']);
                 }
 
@@ -85,6 +91,10 @@ class Promotions
                     ? random_int($round->first_bps, $round->first_max_bps)
                     : random_int($round->later_min_bps, $round->later_max_bps);
                 $awarded = max(1, min($remaining, $this->applyRate($remaining, $rate)));
+                if ($roundFree) {
+                    // An unlimited sequence of round-start smashes must not generate payouts.
+                    $awarded = min($awarded, $remaining - 1);
+                }
                 $progress = $round->progress_cents + $awarded;
                 $complete = $progress === (int) $round->target_cents;
                 $smash = (object) [
@@ -98,10 +108,14 @@ class Promotions
                 ];
                 DB::table('golden_egg_rounds')->where('id', $round->id)->update([
                     'progress_cents' => $progress,
-                    'chances' => $complete ? 0 : $round->chances - 1,
+                    'chances' => $complete ? 0 : $round->chances - (int) (! $roundFree && ! $dailyAvailable),
                     'completed_at' => $complete ? now() : null,
                     'updated_at' => now(),
                 ]);
+                if (! $roundFree && $dailyAvailable) {
+                    $member->forceFill(['golden_egg_daily_used_on' => $day])->save();
+                    $dailyAvailable = false;
+                }
                 if ($complete) {
                     $this->wallet->credit($user->id, $progress, 'activity_reward', "golden-egg:{$round->id}", [
                         'activity_kind' => 'golden_egg',
@@ -120,7 +134,7 @@ class Promotions
                 'completed_round' => $credited > 0
                     ? $this->eggRoundData(DB::table('golden_egg_rounds')->find($smash->round_id))
                     : null,
-                'round' => $this->eggRoundData($this->currentEggRound($user->id)),
+                'round' => $this->eggRoundData($this->currentEggRound($user->id), $dailyAvailable),
             ];
         }, 3);
     }
@@ -396,7 +410,7 @@ class Promotions
         $id = $rounds->insertGetId([
             'user_id' => $userId,
             'number' => ($previous->number ?? 0) + 1,
-            'target_cents' => $settings->egg_target_cents,
+            'target_cents' => max(2, $settings->egg_target_cents),
             'first_bps' => $settings->egg_first_bps,
             'first_max_bps' => max($settings->egg_first_bps, $settings->egg_first_max_bps),
             'later_min_bps' => $settings->egg_later_min_bps,
@@ -408,14 +422,25 @@ class Promotions
         return $rounds->find($id);
     }
 
-    private function eggRoundData(stdClass $round): array
+    private function eggDay(): string
+    {
+        return Carbon::now(BusinessCalendar::TIMEZONE)->toDateString();
+    }
+
+    private function hasRoundFreeSmash(?stdClass $round): bool
+    {
+        return $round === null || ((int) $round->progress_cents === 0 && (int) $round->target_cents > 1);
+    }
+
+    private function eggRoundData(stdClass $round, bool $dailyAvailable = false): array
     {
         return [
             'id' => (int) $round->id,
             'number' => (int) $round->number,
             'target_cents' => (int) $round->target_cents,
             'progress_cents' => (int) $round->progress_cents,
-            'chances' => (int) $round->chances,
+            'chances' => $round->completed_at ? 0 : (int) $round->chances
+                + (int) $this->hasRoundFreeSmash($round) + (int) $dailyAvailable,
             'status' => $round->completed_at ? 'completed' : 'in_progress',
         ];
     }
