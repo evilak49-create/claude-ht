@@ -7,9 +7,7 @@ use App\Filament\AdminStatus;
 use App\Filament\Resources\GoldenEggRoundResource\Pages\ListGoldenEggRounds;
 use App\Models\GoldenEggRound;
 use App\Services\BusinessCalendar;
-use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
-use Filament\Infolists\Components\TextEntry;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -50,32 +48,23 @@ class GoldenEggRoundResource extends AdminResource
                 ->color(AdminStatus::color(...)),
             TextColumn::make('completed_at')->label('入账时间')->dateTime(timezone: BusinessCalendar::TIMEZONE),
         ])->recordActions([
-            Action::make('invitees')->label('好友名单')->modal()->modalSubmitAction(false)->schema([
-                TextEntry::make('invited_members')->label('好友及注册时间')->listWithLineBreaks()->placeholder('暂无记录')
-                    ->state(fn (GoldenEggRound $record): array => $record->invitees()->orderByPivot('created_at')->get()
-                        ->map(fn ($friend) => ($friend->phone ?: 'ID '.$friend->id).' · '.self::date($friend->pivot->created_at))->all()),
-            ]),
-            Action::make('smashes')->label('砸蛋记录')->modal()->modalSubmitAction(false)->schema([
-                TextEntry::make('round_smashes')->label('砸蛋时间、奖励、累计、入账')->listWithLineBreaks()->placeholder('暂无记录')
-                    ->state(fn (GoldenEggRound $record): array => DB::table('golden_egg_smashes')->where('round_id', $record->id)->oldest('id')->get()
-                        ->map(fn ($smash): string => self::date($smash->created_at)
-                            .' · 奖励 '.self::usd($smash->awarded_cents).' · 累计 '.self::usd($smash->progress_cents)
-                            .' · 入账 '.self::usd($smash->credited_cents))->all()),
-                TextEntry::make('wallet_entry')->label('奖励流水 ID')->placeholder('—')
-                    ->state(fn (GoldenEggRound $record) => DB::table('wallet_entries')->where('user_id', $record->user_id)
-                        ->where('type', 'activity_reward')->where('reference', "golden-egg:$record->id")->value('id')),
-            ]),
+            Action::make('invitees')->label('好友名单')->modalWidth('2xl')->modalSubmitAction(false)
+                ->modalCancelActionLabel('关闭')->stickyModalFooter()
+                ->modalContent(fn (GoldenEggRound $record) => view('filament.golden-egg.round-records', [
+                    'round' => $record,
+                    'isInviteList' => true,
+                    'records' => $record->invitees()->orderByPivotDesc('created_at')->orderByPivotDesc('id')->get(),
+                ])),
+            Action::make('smashes')->label('砸蛋记录')->modalWidth('3xl')->modalSubmitAction(false)
+                ->modalCancelActionLabel('关闭')->stickyModalFooter()
+                ->modalContent(fn (GoldenEggRound $record) => view('filament.golden-egg.round-records', [
+                    'round' => $record,
+                    'isInviteList' => false,
+                    'records' => DB::table('golden_egg_smashes')->where('round_id', $record->id)->latest()->latest('id')->get(),
+                    'walletEntryId' => DB::table('wallet_entries')->where('user_id', $record->user_id)
+                        ->where('type', 'activity_reward')->where('reference', "golden-egg:$record->id")->value('id'),
+                ])),
         ]);
-    }
-
-    private static function date(string $value): string
-    {
-        return CarbonImmutable::parse($value, 'UTC')->setTimezone(BusinessCalendar::TIMEZONE)->toDateTimeString();
-    }
-
-    private static function usd(int $cents): string
-    {
-        return 'USD '.number_format($cents / 100, 2);
     }
 
     public static function getPages(): array

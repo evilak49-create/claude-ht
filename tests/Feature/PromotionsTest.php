@@ -381,11 +381,16 @@ class PromotionsTest extends TestCase
         $this->get('/admin/golden-egg-rounds')->assertOk();
         $inviteList = Livewire::test(ListGoldenEggRounds::class)->call('callTableColumnAction', 'invitees_count', (string) $round->id);
         $this->assertSame('invitees', $inviteList->instance()->getMountedAction()?->getName());
-        $this->assertStringContainsString($friend->phone, $inviteList->instance()->getSchema('mountedActionSchema0')
-            ->getComponent('invited_members')->getState()[0]);
+        $inviteContent = $inviteList->instance()->getMountedAction()->getModalContent()->render();
+        $this->assertStringContainsString($friend->phone, $inviteContent);
+        $this->assertStringContainsString('1 位好友', $inviteContent);
+        $this->assertStringContainsString('注册时间（UTC+8）', $inviteContent);
         $smashList = Livewire::test(ListGoldenEggRounds::class)->mountAction(TestAction::make('smashes')->table($round));
-        $this->assertStringContainsString('USD 9.00', $smashList->instance()->getSchema('mountedActionSchema0')
-            ->getComponent('round_smashes')->getState()[0]);
+        $smashContent = $smashList->instance()->getMountedAction()->getModalContent()->render();
+        $this->assertStringContainsString('USD 9.00', $smashContent);
+        $this->assertStringContainsString('1 次砸蛋', $smashContent);
+        $this->assertStringContainsString('奖励流水 ID', $smashContent);
+        $this->assertStringContainsString('实际入账', $smashContent);
         Livewire::test(CreateAgentContest::class)->fillForm([
             'number' => '50',
             'starts_at' => now()->addDay()->format('Y-m-d H:i:s'),
