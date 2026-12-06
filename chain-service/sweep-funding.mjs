@@ -14,11 +14,15 @@ export class SweepFunding {
             );
             CREATE TABLE IF NOT EXISTS sweep_fees (
                 job TEXT PRIMARY KEY, network TEXT NOT NULL, source TEXT NOT NULL,
-                stage TEXT NOT NULL, hash TEXT, payload TEXT
+                stage TEXT NOT NULL, hash TEXT, payload TEXT, amount TEXT
             );
             CREATE UNIQUE INDEX IF NOT EXISTS sweep_fee_pending_source ON sweep_fees(network,source)
                 WHERE stage IN ('confirming','verify');
+            CREATE INDEX IF NOT EXISTS sweep_jobs_source ON jobs(network,json_extract(body,'$.source_address'),state);
         `);
+        if (!vault.db.prepare('PRAGMA table_info(sweep_fees)').all().some(column => column.name === 'amount')) {
+            vault.db.exec('ALTER TABLE sweep_fees ADD COLUMN amount TEXT');
+        }
     }
 
     authorize(data) {
@@ -50,7 +54,8 @@ export class SweepFunding {
     }
 
     status(reference, network) {
-        return this.vault.db.prepare(`SELECT jobs.reference, jobs.state, jobs.last_error, sweep_fees.stage, sweep_fees.hash AS fee_hash,
+        return this.vault.db.prepare(`SELECT jobs.reference, jobs.state, jobs.last_error, sweep_fees.stage,
+            CASE WHEN sweep_fees.stage <> 'ready' THEN sweep_fees.hash END AS fee_hash,
             signed_transactions.hash AS token_hash FROM jobs LEFT JOIN sweep_fees ON sweep_fees.job=jobs.reference
             LEFT JOIN signed_transactions ON signed_transactions.reference=jobs.reference || ':token'
             WHERE jobs.network=? AND json_extract(jobs.body, '$.funding_batch')=?`)
@@ -58,8 +63,21 @@ export class SweepFunding {
     }
 
     sourceBusy(network, source) {
-        return Boolean(this.vault.db.prepare("SELECT 1 FROM sweep_fees WHERE network=? AND source=? AND stage IN ('confirming','verify')")
+        return Boolean(this.vault.db.prepare("SELECT 1 FROM sweep_fees WHERE network=? AND source=? AND stage IN ('ready','confirming','verify')")
             .get(network, source));
+    }
+
+    addressBusy(network, address, job) {
+        return Boolean(this.vault.db.prepare(`SELECT 1 FROM jobs LEFT JOIN sweep_fees ON sweep_fees.job=jobs.reference
+            LEFT JOIN signed_transactions ON signed_transactions.reference=jobs.reference || ':token'
+            WHERE jobs.network=? AND json_extract(jobs.body,'$.source_address')=? AND jobs.reference<>?
+              AND jobs.state IN ('pending','waiting_fee','verify')
+              AND (sweep_fees.stage IN ('ready','confirming','verify') OR signed_transactions.hash IS NOT NULL) LIMIT 1`)
+            .get(network, address, job));
+    }
+
+    discardUnsentFee(job) {
+        this.vault.db.prepare("DELETE FROM sweep_fees WHERE job=? AND stage='ready'").run(job);
     }
 
     feePending(job) {
@@ -73,9 +91,20 @@ export class SweepFunding {
     async fund(chain, job, body, units, head) {
         const batch = this.batch(body.funding_batch, body.network);
         const previous = this.vault.db.prepare('SELECT * FROM sweep_fees WHERE job=?').get(job.reference);
-        const record = (stage, signed = {}) => this.vault.db.prepare(`INSERT INTO sweep_fees VALUES (?,?,?,?,?,?)
-            ON CONFLICT(job) DO UPDATE SET stage=excluded.stage,hash=excluded.hash,payload=excluded.payload`)
-            .run(job.reference, body.network, batch.source, stage, signed.hash ?? null, signed.payload ? JSON.stringify(signed.payload) : null);
+        const record = (stage, signed = {}) => this.vault.db.prepare(`INSERT INTO sweep_fees(job,network,source,stage,hash,payload,amount) VALUES (?,?,?,?,?,?,?)
+            ON CONFLICT(job) DO UPDATE SET stage=excluded.stage,hash=excluded.hash,payload=excluded.payload,amount=excluded.amount`)
+            .run(job.reference, body.network, batch.source, stage, signed.hash ?? null, signed.payload ? JSON.stringify(signed.payload) : null, signed.amount ?? null);
+
+        if (previous?.stage === 'ready') {
+            const payload = JSON.parse(previous.payload);
+            if (previous.amount === units?.toString() && (!payload.raw_data?.expiration || payload.raw_data.expiration > Date.now())) {
+                // Mark the first broadcast before submitting, so a crash can only resend the same transaction.
+                record('confirming', { hash: previous.hash, payload, amount: previous.amount });
+                try { await chain.broadcast({ hash: previous.hash, payload }); } catch { /* Reconcile the saved hash. */ }
+                return 'waiting';
+            }
+            this.discardUnsentFee(job.reference);
+        }
 
         if (['confirming', 'verify'].includes(previous?.stage)) {
             const receipt = await chain.receipt(previous.hash, head);
@@ -127,7 +156,7 @@ export class SweepFunding {
                 record('fee_balance_low');
                 return 'waiting';
             }
-            record('confirming', signed);
+            record('ready', { ...signed, amount: units.toString() });
         } catch {
             record('fee_sign_unavailable');
             return 'waiting';

@@ -175,9 +175,19 @@ export class ChainWorker {
             return;
         }
 
+        if (this.funding?.addressBusy(network, jobData.source_address, job.reference)) {
+            this.vault.db.prepare('UPDATE jobs SET next_check_at=? WHERE reference=?').run(Date.now() + 5000, job.reference);
+            return;
+        }
+
         const target = { destination: jobData.address, contract: jobData.contract, units: this.tokenUnits(settings, jobData),
             fundFees: Boolean(jobData.funding_batch) };
         const signed = await chain.prepare(source, this.vault.decrypt(source), target);
+        if (signed.waitForBalance) {
+            this.vault.db.prepare("UPDATE jobs SET state='waiting_fee',next_check_at=? WHERE reference=?")
+                .run(Date.now() + 10000, job.reference);
+            return;
+        }
         if (signed.shortfall > 0n) {
             if (jobData.funding_batch) {
                 const result = await this.funding.fund(chain, job, jobData, signed.shortfall, head);
@@ -195,6 +205,7 @@ export class ChainWorker {
             return;
         }
         this.vault.atomic(() => {
+            this.funding?.discardUnsentFee(job.reference);
             this.persist(job.reference + ':token', network, signed);
             this.vault.db.prepare("UPDATE jobs SET state='pending',next_check_at=0 WHERE reference=?").run(job.reference);
         });

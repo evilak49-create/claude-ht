@@ -64,6 +64,8 @@ test('TRC20 authorizes a split funding key and waits for the signed TRX transfer
     const tokenUnits = 12_500_000n;
     const receipts = new Map();
     const broadcasts = [];
+    const draftAmounts = [];
+    let existingTrx = 0n;
     let tokenSigned = 0;
     const chain = {
         head: () => 12,
@@ -74,16 +76,17 @@ test('TRC20 authorizes a split funding key and waits for the signed TRX transfer
                 assert.equal(addressFor(network, key), member.address);
                 assert.equal(target.destination, treasury.address);
                 assert.equal(target.units, tokenUnits);
-                if (receipts.size === 0) return { shortfall: trxUnits };
+                if (receipts.size === 0) return { shortfall: trxUnits - existingTrx };
                 tokenSigned++;
                 return { hash:'b'.repeat(64), payload:{ mockToken: true } };
             }
             assert.equal(wallet.address, sender);
-            assert.equal(target.units, trxUnits);
+            assert.equal(target.units, trxUnits - existingTrx);
+            draftAmounts.push(target.units);
             assert.equal(target.destination, member.address);
             const tx = { visible:false, raw_data:{
                 contract:[{ type:'TransferContract', parameter:{ type_url:'type.googleapis.com/protocol.TransferContract', value:{
-                    owner_address:TronWeb.address.toHex(sender), to_address:TronWeb.address.toHex(member.address), amount:Number(trxUnits),
+                    owner_address:TronWeb.address.toHex(sender), to_address:TronWeb.address.toHex(member.address), amount:Number(target.units),
                 } } }], ref_block_bytes:'0001', ref_block_hash:'0123456789abcdef', timestamp:Date.now(), expiration:Date.now()+60000,
             } };
             const encoded = utils.transaction.txJsonToPb(tx);
@@ -118,10 +121,16 @@ test('TRC20 authorizes a split funding key and waits for the signed TRX transfer
     const step = async () => { vault.db.exec('UPDATE jobs SET next_check_at=0'); await worker.sweep(network); };
     const state = () => funding.status(data.reference, network)[0];
     await step();
+    assert.equal(state().stage,'ready');
+    assert.equal(state().fee_hash,null);
+    existingTrx = 1_000_000n;
+    await step();
+    assert.deepEqual(draftAmounts,[trxUnits,trxUnits - existingTrx]);
+    assert.deepEqual(broadcasts,[]);
+    await step();
     const feeHash = state().fee_hash;
     assert.equal(state().stage,'confirming');
     assert.equal(payouts.sourceBusy(network, sender),true);
-    await step();
     await step();
     assert.equal(tokenSigned,0);
     assert.deepEqual(broadcasts,[feeHash,feeHash]);

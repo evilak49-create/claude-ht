@@ -11,6 +11,7 @@
             'fee_sign_unavailable' => ['手续费签名暂不可用，正在重试', 'danger'],
             'authorization_expired' => ['手续费授权已过期，请重新输入密钥', 'danger'],
             'confirming' => ['手续费交易已签名，等待链上确认', 'info'],
+            'ready' => ['发送手续费前再次核对归集地址余额', 'info'],
             'funded' => ['手续费已到账，正在准备合约转账', 'info'],
             'submitting' => ['归集交易已签名，等待链上确认', 'info'],
             'verify' => ['链上结果需要核对，已暂停自动发送', 'danger'],

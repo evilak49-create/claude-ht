@@ -20,6 +20,15 @@ function evmTransfer(log) {
 }
 
 const tronAddress = value => TronWeb.address.fromHex('41' + value.replace(/^0x/, '').slice(-40));
+const remaining = (limit = 0, used = 0) => BigInt(Math.max(0, limit - used));
+const lower = (a, b) => a < b ? a : b;
+
+function tronBandwidth(transaction) {
+    const rawBytes = transaction.raw_data_hex.length / 2;
+    const lengthBytes = Math.ceil(Math.log2(rawBytes + 1) / 7);
+    return BigInt(1 + lengthBytes + rawBytes + 67 + 64);
+}
+
 function tronTransfers(info) {
     if (info.result === 'FAILED' || (info.receipt?.result && info.receipt.result !== 'SUCCESS')) return [];
     return (info.log || []).flatMap((log, index) => {
@@ -90,13 +99,20 @@ export function buildBepChain(settings, chainId = 97) {
             const gasPrice = (await rpc.getFeeData()).gasPrice;
             if (!gasPrice || gasPrice > BigInt(settings.maxGasPrice)) throw new Error('gas_price_limit');
             const confirmedBlock = Math.max(0, await rpc.getBlockNumber() - settings.confirmations + 1);
-            const balance = await rpc.getBalance(wallet.address, confirmedBlock);
-            const automaticReserve = target.contract && target.fundFees ? gasPrice * 100000n : 0n;
-            if (balance < automaticReserve) return { shortfall: automaticReserve - balance };
+            let balance = await rpc.getBalance(wallet.address, confirmedBlock);
+            const automatic = target.contract && target.fundFees;
+            if (automatic) {
+                const current = await rpc.getBalance(wallet.address, 'latest');
+                if (current > balance) return { waitForBalance: true };
+                balance = current;
+            }
             const minimum = gasPrice * 21000n + (tx.value || 0n);
-            if (balance < minimum) return { shortfall: minimum - balance };
-            const estimated = await rpc.estimateGas({ ...tx, from: wallet.address });
-            const gasLimit = estimated * 12n / 10n + 1n;
+            if (!automatic && balance < minimum) return { shortfall: minimum - balance };
+            // A zero fee price is for simulation only, so the RPC can estimate an unfunded token wallet.
+            const estimated = await rpc.estimateGas({ ...tx, from: wallet.address, ...(automatic ? { gasPrice: 0n } : {}) });
+            if (automatic && balance < estimated * gasPrice) return { shortfall: estimated * gasPrice - balance };
+            const paddedLimit = estimated * 12n / 10n + 1n;
+            const gasLimit = automatic ? lower(paddedLimit, balance / gasPrice) : paddedLimit;
             const fee = gasPrice * gasLimit;
             if (balance < fee + (tx.value || 0n)) return { shortfall: fee + (tx.value || 0n) - balance };
             const nonce = await rpc.getTransactionCount(wallet.address, 'pending');
@@ -137,6 +153,37 @@ export function buildTronChain(settings) {
         if (result.Error || result.code) throw new Error('tron_rpc_error');
         return result;
     }
+
+    async function sweepFee(wallet, target, signed) {
+        const address = { address: wallet.address, visible: true };
+        const parameter = TronWeb.address.toHex(target.destination).slice(2).padStart(64, '0') + target.units.toString(16).padStart(64, '0');
+        const [simulation, resources, fees, settled, latest] = await Promise.all([
+            request('/wallet/triggerconstantcontract', { owner_address: wallet.address, contract_address: target.contract,
+                function_selector: 'transfer(address,uint256)', parameter, visible: true }),
+            request('/wallet/getaccountresource', address), request('/wallet/getchainparameters'),
+            request('/walletsolidity/getaccount', address), request('/wallet/getaccount', address),
+        ]);
+        const price = key => fees.chainParameter?.find(item => item.key === key)?.value;
+        const energyPrice = price('getEnergyFee');
+        const bandwidthPrice = price('getTransactionFee');
+        if (!simulation.result?.result || !Number.isSafeInteger(simulation.energy_used) || simulation.energy_used <= 0
+            || simulation.transaction?.ret?.some(item => item.ret === 'FAILED') || simulation.constant_result?.some(value => /^0{64}$/.test(value))
+            || !Number.isSafeInteger(energyPrice) || energyPrice <= 0 || !Number.isSafeInteger(bandwidthPrice) || bandwidthPrice <= 0) {
+            throw new Error('tron_sweep_fee_unavailable');
+        }
+        const energy = remaining(simulation.energy_used, Number(remaining(resources.EnergyLimit, resources.EnergyUsed)));
+        const energyCost = energy * BigInt(energyPrice);
+        if (energyCost > BigInt(settings.feeLimit)) throw new Error('tron_sweep_fee_limit');
+        const size = tronBandwidth(signed);
+        const bandwidthCovered = remaining(resources.NetLimit, resources.NetUsed) >= size
+            || remaining(resources.freeNetLimit, resources.freeNetUsed) >= size;
+        const required = energyCost + (bandwidthCovered ? 0n : size * BigInt(bandwidthPrice));
+        const balance = BigInt(settled.balance ?? 0);
+        const current = BigInt(latest.balance ?? 0);
+        if (current > balance && required > balance) return { waitForBalance: true };
+        if (required > lower(balance, current)) return { shortfall: required - lower(balance, current) };
+        return null;
+    }
     return {
         async head() {
             const block = await request('/walletsolidity/getnowblock');
@@ -165,10 +212,12 @@ export function buildTronChain(settings) {
         async prepare(wallet, key, target) {
             let transaction;
             if (target.contract) {
-                const account = await request('/walletsolidity/getaccount', { address: wallet.address, visible: true });
-                const balance = BigInt(account.balance ?? 0);
-                const reserve = BigInt(settings.feeLimit) + BigInt(settings.bandwidthReserve);
-                if (balance < reserve) return { shortfall: reserve - balance };
+                if (!target.fundFees) {
+                    const account = await request('/walletsolidity/getaccount', { address: wallet.address, visible: true });
+                    const balance = BigInt(account.balance ?? 0);
+                    const reserve = BigInt(settings.feeLimit) + BigInt(settings.bandwidthReserve);
+                    if (balance < reserve) return { shortfall: reserve - balance };
+                }
                 const result = await tron.transactionBuilder.triggerSmartContract(
                     target.contract, 'transfer(address,uint256)', { feeLimit: settings.feeLimit },
                     [{ type: 'address', value: target.destination }, { type: 'uint256', value: target.units.toString() }], wallet.address,
@@ -183,6 +232,10 @@ export function buildTronChain(settings) {
                 transaction = await tron.transactionBuilder.sendTrx(target.destination, Number(target.units), wallet.address);
             }
             const payload = await tron.trx.sign(transaction, key.slice(2));
+            if (target.contract && target.fundFees) {
+                const shortfall = await sweepFee(wallet, target, payload);
+                if (shortfall) return shortfall;
+            }
             return { payload, hash: payload.txID.toLowerCase() };
         },
         async broadcast(signed) {

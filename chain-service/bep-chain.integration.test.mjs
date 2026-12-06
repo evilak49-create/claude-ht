@@ -120,7 +120,9 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     await worker.sweep('BEP20');
     assert.equal(vault.db.prepare('SELECT state FROM jobs').get().state,'waiting_fee');
     assert.equal(vault.db.prepare('SELECT count(*) AS count FROM signed_transactions').get().count,0);
-    const firstFee = funding.status('sweep-batch:1', 'BEP20')[0].fee_hash;
+    assert.equal(funding.status('sweep-batch:1', 'BEP20')[0].stage, 'ready');
+    assert.equal(funding.status('sweep-batch:1', 'BEP20')[0].fee_hash, null);
+    const firstFee = vault.db.prepare('SELECT hash FROM sweep_fees').get().hash;
     assert.ok(firstFee);
     assert.equal(await rpc.getTransactionReceipt('0x' + firstFee), null);
     for (let i=0;i<8 && notifications.length<2;i++) {
@@ -140,6 +142,39 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     assert.equal(funding.status('sweep-batch:1', 'BEP20')[0].stage, 'funded');
     assert.deepEqual(vault.db.prepare('SELECT reference FROM signed_transactions').all().map(row => row.reference),['sweep:1:1:token']);
 
+    const prepaid = vault.provision('BEP20','member:2');
+    const second = await contract.transfer(prepaid.address, 2000000n);
+    await second.wait();
+    await chainProvider.request({method:'evm_mine',params:[]});
+    await new Promise(resolve=>setTimeout(resolve,350));
+    await worker.scan('BEP20');
+    await worker.deliver();
+    const incoming = notifications.find(item => item.transaction_hash === second.hash.slice(2));
+    assert.ok(incoming);
+    worker.approve({
+        reference:'sweep:2:1',network:'BEP20',token:'USDT',contract:address,key_reference:prepaid.key_reference,
+        source_address:prepaid.address,address:dest.address,source_transaction_hash:incoming.transaction_hash,
+        source_transfer_index:incoming.transfer_index,amount:'2',funding_batch:'sweep-batch:1',
+    });
+    await worker.sweep('BEP20');
+    assert.equal(funding.status('sweep-batch:1','BEP20')[1].stage,'ready');
+    const transfer = await balanceReader.transfer.populateTransaction(dest.address, 2000000n);
+    const estimated = await rpc.estimateGas({ ...transfer,from:prepaid.address,gasPrice:0n });
+    assert.ok(estimated < 100000n);
+    const price = (await rpc.getFeeData()).gasPrice;
+    await (await signer.sendTransaction({ to:prepaid.address,value:estimated*price })).wait();
+    for (let i=0; i<6 && !notifications.some(item=>item.reference==='sweep:2:1'); i++) {
+        vault.db.prepare('UPDATE jobs SET next_check_at=0').run();
+        await worker.sweep('BEP20');
+        await chainProvider.request({method:'evm_mine',params:[]});
+        await new Promise(resolve=>setTimeout(resolve,320));
+        await worker.deliver();
+    }
+    const skipped = funding.status('sweep-batch:1','BEP20')[1];
+    assert.equal(skipped.state,'completed');
+    assert.equal(skipped.fee_hash,null);
+    assert.equal(await balanceReader.balanceOf(dest.address),14500000n);
+
     await payouts.authorize({
         reference: 'withdrawal:1', network: 'BEP20', token: 'USDT', source_address: source,
         address: dest.address, amount_cents: 1000, key_suffix: escrowKey.slice(34),
@@ -155,7 +190,7 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     await payouts.tick('BEP20');
     assert.deepEqual(broadcastHashes, ['0x' + signed.hash]);
     assert.deepEqual(receiptChecks, ['/restricted', '/receipt', '/restricted', '/receipt']);
-    assert.equal(notifications[2].status, 'completed');
-    assert.equal(notifications[2].transaction_hash, signed.hash);
-    assert.equal(await balanceReader.balanceOf(dest.address), 22500000n);
+    assert.equal(notifications.at(-1).status, 'completed');
+    assert.equal(notifications.at(-1).transaction_hash, signed.hash);
+    assert.equal(await balanceReader.balanceOf(dest.address), 24500000n);
 });
