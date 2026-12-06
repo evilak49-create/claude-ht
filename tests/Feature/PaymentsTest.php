@@ -889,6 +889,8 @@ class PaymentsTest extends TestCase
             'enabled' => true, 'is_default' => true, 'uses_split_key' => true, 'signing_account' => 'payout-key:BEP20:'.$payer]);
         $this->sendCallback(['type' => 'deposit', 'network' => 'BEP20', 'token' => 'USDT', 'contract' => $contract, 'address' => $from,
             'transaction_hash' => str_repeat('8', 64), 'transfer_index' => 0, 'amount' => '12.5', 'confirmations' => 1])->assertNoContent();
+        $this->sendCallback(['type' => 'deposit', 'network' => 'BEP20', 'token' => 'USDT', 'contract' => $contract, 'address' => $from,
+            'transaction_hash' => str_repeat('9', 64), 'transfer_index' => 0, 'amount' => '0.001', 'confirmations' => 1])->assertNoContent();
         $admin = Administrator::query()->create(['name' => 'Sweep Operator', 'email' => 'sweep-funding@example.test', 'password' => 'test-password']);
         $this->actingAs($admin, 'admin');
         Http::preventStrayRequests();
@@ -914,7 +916,23 @@ class PaymentsTest extends TestCase
         $this->artisan('payments:dispatch')->assertSuccessful();
         Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/sweeps')
             && $request['funding_batch'] === 'sweep-batch:'.$batch->id && $request['fee_payer'] === 'payout_account'
-            && $request['source_address'] === $from && $request['address'] === $destination && ! isset($request['key_suffix']));
+            && $request['source_address'] === $from && $request['address'] === $destination && ! isset($request['key_suffix'])
+            && array_column($request['credits'], 'amount') === ['12.5', '0.001']);
+        $this->assertCount(1, Http::recorded(fn (Request $request) => str_ends_with($request->url(), '/sweeps')));
+        $leader = Deposit::query()->oldest('id')->firstOrFail();
+        $this->sendCallback(['type' => 'sweep', 'reference' => "sweep:{$leader->id}:1", 'status' => 'failed',
+            'network' => 'BEP20', 'address' => $destination])->assertNoContent();
+        $this->sendCallback(['type' => 'deposit', 'network' => 'BEP20', 'token' => 'USDT', 'contract' => $contract, 'address' => $from,
+            'transaction_hash' => str_repeat('4', 64), 'transfer_index' => 0, 'amount' => '1', 'confirmations' => 1])->assertNoContent();
+        $page->call('retryAddress', $leader->id)->assertSuccessful();
+        $this->artisan('payments:dispatch')->assertSuccessful();
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Idempotency-Key', "sweep:{$leader->id}:2")
+            && array_column($request['credits'], 'amount') === ['12.5', '0.001', '1']);
+        $hash = str_repeat('a', 64);
+        $this->sendCallback(['type' => 'sweep', 'reference' => "sweep:{$leader->id}:2", 'status' => 'completed',
+            'network' => 'BEP20', 'address' => $destination, 'transaction_hash' => $hash])->assertNoContent();
+        $this->assertSame([$hash, $hash, $hash], Deposit::query()->orderBy('id')->pluck('sweep_transaction_hash')->all());
+        $this->assertDatabaseCount('wallet_entries', 2);
     }
 
     public function test_sweep_cannot_be_submitted_without_a_signing_service(): void

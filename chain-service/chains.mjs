@@ -2,7 +2,7 @@ import { Contract, FetchRequest, Interface, JsonRpcProvider, Transaction, Wallet
 import { TronWeb } from 'tronweb';
 import { normalizeAddress } from './vault.mjs';
 
-const tokenAbi = ['function transfer(address,uint256) returns (bool)', 'event Transfer(address indexed from,address indexed to,uint256 value)'];
+const tokenAbi = ['function balanceOf(address) view returns (uint256)', 'function transfer(address,uint256) returns (bool)', 'event Transfer(address indexed from,address indexed to,uint256 value)'];
 const tokenInterface = new Interface(tokenAbi);
 const transferTopic = tokenInterface.getEvent('Transfer').topicHash.toLowerCase();
 const isTokenTransfer = log => log.topics?.length === 3 && log.topics[0].toLowerCase() === transferTopic;
@@ -137,6 +137,7 @@ export function buildBepChain(settings, chainId = 97) {
             };
         },
         async balance(address) { return rpc.getBalance(address); },
+        async tokenBalance(contract, address) { return new Contract(contract, tokenAbi, rpc).balanceOf(address); },
     };
 }
 
@@ -248,6 +249,17 @@ export function buildTronChain(settings) {
             return { ok: info.result !== 'FAILED' && (!info.receipt?.result || info.receipt.result === 'SUCCESS'), transfers: tronTransfers(info) };
         },
         async balance(address) { return BigInt(await tron.trx.getBalance(address)); },
+        async tokenBalance(contract, address) {
+            const result = await request('/wallet/triggerconstantcontract', {
+                contract_address: contract, owner_address: address, function_selector: 'balanceOf(address)',
+                parameter: TronWeb.address.toHex(address).slice(2).padStart(64, '0'), visible: true,
+            });
+            const value = result.constant_result?.[0];
+            if (!result.result?.result || result.transaction?.ret?.some(item => item.ret === 'FAILED') || !/^[0-9a-f]{64}$/i.test(value ?? '')) {
+                throw new Error('tron_token_balance_unavailable');
+            }
+            return BigInt('0x' + value);
+        },
     };
 }
 

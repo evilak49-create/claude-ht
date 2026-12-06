@@ -90,23 +90,24 @@ export class ChainWorker {
                 if (old.body !== cloned) throw new Error('sweep_reference_conflict');
                 return old.state === 'waiting_fee' ? 'waiting_fee' : 'queued';
             }
-            const receipt = this.vault.db.prepare('SELECT body,delivered FROM notifications WHERE reference=?').get(this.depositReference({
-                network: body.network, transaction_hash: body.source_transaction_hash, transfer_index: body.source_transfer_index,
-            }));
-            const event = receipt && JSON.parse(receipt.body);
-            if (!receipt?.delivered || event.address !== body.source_address || event.token !== body.token
-                || event.contract !== body.contract || event.amount !== body.amount) {
-                throw new Error('sweep_does_not_match_credited_transfer');
+            const lookup = this.vault.db.prepare('SELECT body,delivered FROM notifications WHERE reference=?');
+            const existing = this.vault.db.prepare(`SELECT 1 FROM jobs WHERE network=? AND state<>'failed'
+                AND json_extract(body, '$.source_address')=? AND (
+                    (json_extract(body, '$.source_transaction_hash')=? AND json_extract(body, '$.source_transfer_index')=?)
+                    OR EXISTS (SELECT 1 FROM json_each(body, '$.credits')
+                        WHERE json_extract(value, '$.source_transaction_hash')=? AND json_extract(value, '$.source_transfer_index')=?)
+                ) LIMIT 1`);
+            for (const credit of body.credits ?? [body]) {
+                const receipt = lookup.get(this.depositReference({ network:body.network,
+                    transaction_hash:credit.source_transaction_hash, transfer_index:credit.source_transfer_index }));
+                const event = receipt && JSON.parse(receipt.body);
+                if (!receipt?.delivered || event.address !== body.source_address || event.token !== body.token
+                    || event.contract !== body.contract || event.amount !== credit.amount) {
+                    throw new Error('sweep_does_not_match_credited_transfer');
+                }
+                const { source_transaction_hash: hash, source_transfer_index: index } = credit;
+                if (existing.get(body.network, body.source_address, hash, index, hash, index)) throw new Error('transfer_already_reserved');
             }
-
-            // A transfer can be swept only once. A new attempt is allowed after proven failure.
-            const previous = this.vault.db.prepare(`
-                SELECT state FROM jobs WHERE network=?
-                    AND json_extract(body, '$.source_transaction_hash')=?
-                    AND json_extract(body, '$.source_transfer_index')=?
-                ORDER BY rowid DESC LIMIT 1
-            `).get(body.network, body.source_transaction_hash, body.source_transfer_index);
-            if (previous && previous.state !== 'failed') throw new Error('transfer_already_reserved');
 
             this.vault.db.prepare('INSERT INTO jobs(reference,network,body) VALUES (?,?,?)')
                 .run(body.reference, body.network, cloned);
@@ -122,7 +123,7 @@ export class ChainWorker {
         if (!job) return;
         try {
             await this.processSweep(network, job);
-            this.vault.db.prepare('UPDATE jobs SET last_error=NULL WHERE reference=?').run(job.reference);
+            this.vault.db.prepare("UPDATE jobs SET last_error=NULL WHERE reference=? AND state<>'failed'").run(job.reference);
         } catch (error) {
             this.vault.db.prepare('UPDATE jobs SET last_error=?,next_check_at=? WHERE reference=?')
                 .run('chain_unavailable', Date.now() + 15000, job.reference);
@@ -182,6 +183,13 @@ export class ChainWorker {
 
         const target = { destination: jobData.address, contract: jobData.contract, units: this.tokenUnits(settings, jobData),
             fundFees: Boolean(jobData.funding_batch) };
+        if (jobData.credits) {
+            const balance = await chain.tokenBalance(jobData.contract, source.address);
+            if (balance !== target.units) {
+                this.finish(job, jobData, 'failed', null, 'sweep_balance_mismatch');
+                return;
+            }
+        }
         const signed = await chain.prepare(source, this.vault.decrypt(source), target);
         if (signed.waitForBalance) {
             this.vault.db.prepare("UPDATE jobs SET state='waiting_fee',next_check_at=? WHERE reference=?")
@@ -202,6 +210,10 @@ export class ChainWorker {
             }
             this.vault.db.prepare("UPDATE jobs SET state='waiting_fee',next_check_at=? WHERE reference=?")
                 .run(Date.now() + 15000, job.reference);
+            return;
+        }
+        if (jobData.credits && await chain.tokenBalance(jobData.contract, source.address) !== target.units) {
+            this.finish(job, jobData, 'failed', null, 'sweep_balance_mismatch');
             return;
         }
         this.vault.atomic(() => {
@@ -243,9 +255,10 @@ export class ChainWorker {
         return null;
     }
 
-    finish(job, data, status, hash) {
+    finish(job, data, status, hash, reason = null) {
         this.vault.atomic(() => {
-            this.vault.db.prepare('UPDATE jobs SET state=? WHERE reference=?').run(status, job.reference);
+            if (reason === 'sweep_balance_mismatch') this.funding.discardUnsentFee(job.reference);
+            this.vault.db.prepare('UPDATE jobs SET state=?,last_error=? WHERE reference=?').run(status, reason, job.reference);
             this.vault.notify(job.reference, {
                 type: 'sweep', reference: job.reference, status, network: data.network,
                 address: data.address, transaction_hash: hash,

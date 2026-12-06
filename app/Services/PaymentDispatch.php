@@ -64,6 +64,7 @@ class PaymentDispatch
         $preferred = $this->custody->configured() ? 'custody' : 'gateway';
         $deposits = Deposit::query()->whereIn('sweep_status', ['queued', 'sending', 'waiting_fee'])
             ->whereNotNull('sweep_batch_id')->whereNotNull('sweep_destination')
+            ->where(fn (Builder $query) => $query->whereNull('sweep_leader_id')->orWhereColumn('sweep_leader_id', 'deposits.id'))
             ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('sweep_batches')
                 ->whereColumn('sweep_batches.id', 'deposits.sweep_batch_id')->whereNotNull('fee_account_id')->whereNull('fee_authorized_at'))
             ->where(function (Builder $query) use ($signers, $preferred): void {
@@ -79,11 +80,15 @@ class PaymentDispatch
                 $signer = $deposit->sweep_signer ?? $preferred;
                 $candidate = (clone $deposits)->whereKey($deposit->id)
                     ->where('sweep_signer', $deposit->sweep_signer)->where('sweep_attempt', $deposit->sweep_attempt);
-                $claimed = $this->due($candidate, 'sweep_next_attempt_at')->update([
-                    'sweep_signer' => $signer,
-                    'sweep_status' => 'sending',
-                    'sweep_next_attempt_at' => now()->addMinutes(5),
-                ]);
+                $claimed = DB::transaction(function () use ($deposit, $candidate, $signer): int {
+                    $values = ['sweep_signer' => $signer, 'sweep_status' => 'sending', 'sweep_next_attempt_at' => now()->addMinutes(5)];
+                    $claimed = $this->due($candidate, 'sweep_next_attempt_at')->update($values);
+                    if ($claimed && $deposit->sweep_leader_id !== null) {
+                        $this->sweepRows($deposit)->whereKeyNot($deposit->id)->update($values);
+                    }
+
+                    return $claimed;
+                }, 3);
                 if ($claimed === 0) {
                     return;
                 }
@@ -104,8 +109,16 @@ class PaymentDispatch
                         if (DB::table('sweep_batches')->where('id', $deposit->sweep_batch_id)->whereNotNull('fee_account_id')->exists()) {
                             $transfer['funding_batch'] = 'sweep-batch:'.$deposit->sweep_batch_id;
                         }
+                        if ($deposit->sweep_leader_id !== null) {
+                            $transfer['credits'] = $this->sweepRows($deposit)->orderBy('id')->get()->map(fn (Deposit $row): array => [
+                                'source_transaction_hash' => $row->transaction_hash,
+                                'source_transfer_index' => $row->transfer_index,
+                                'amount' => $row->amount,
+                            ])->all();
+                            unset($transfer['source_transaction_hash'], $transfer['source_transfer_index'], $transfer['amount']);
+                        }
                         if ($this->custody->sweep($reference, $source, $transfer)) {
-                            Deposit::query()->whereKey($deposit->id)->where('sweep_attempt', $deposit->sweep_attempt)
+                            $this->sweepRows($deposit)->where('sweep_attempt', $deposit->sweep_attempt)
                                 ->where('sweep_status', 'sending')->update(['sweep_status' => 'waiting_fee']);
                         }
                     } else {
@@ -119,12 +132,23 @@ class PaymentDispatch
 
     public function retrySweep(int $id): void
     {
-        Deposit::query()->whereKey($id)->where('sweep_status', 'failed')->whereNotNull('sweep_batch_id')->update([
-            'sweep_attempt' => DB::raw('sweep_attempt + 1'),
-            'sweep_status' => 'queued',
-            'sweep_transaction_hash' => null,
-            'sweep_next_attempt_at' => null,
-        ]);
+        DB::transaction(function () use ($id): void {
+            $record = Deposit::query()->whereKey($id)->where('sweep_status', 'failed')->whereNotNull('sweep_batch_id')->lockForUpdate()->first();
+            if (! $record) {
+                return;
+            }
+            $leader = $record->sweep_leader_id ? Deposit::query()->lockForUpdate()->findOrFail($record->sweep_leader_id) : $record;
+            $attempt = $leader->sweep_attempt + 1;
+            $values = ['sweep_attempt' => $attempt, 'sweep_status' => 'queued', 'sweep_transaction_hash' => null, 'sweep_next_attempt_at' => null];
+            $this->sweepRows($leader)->where('sweep_status', 'failed')->update($values);
+            if ($leader->sweep_leader_id !== null) {
+                Deposit::query()->where(['deposit_address_id' => $leader->deposit_address_id, 'deposit_method_id' => $leader->deposit_method_id,
+                    'sweep_status' => 'queued'])->whereNull('sweep_batch_id')->whereIn('status', ['credited', 'below_precision'])->update($values + [
+                        'sweep_batch_id' => $leader->sweep_batch_id, 'sweep_leader_id' => $leader->id,
+                        'sweep_destination' => $leader->sweep_destination, 'sweep_signer' => $leader->sweep_signer,
+                    ]);
+            }
+        }, 3);
     }
 
     public function receiveSweep(array $event): void
@@ -132,6 +156,7 @@ class PaymentDispatch
         [, $id, $attempt] = explode(':', $event['reference']);
         DB::transaction(function () use ($id, $attempt, $event): void {
             $deposit = Deposit::query()->lockForUpdate()->findOrFail($id);
+            abort_if($deposit->sweep_leader_id !== null && (int) $deposit->sweep_leader_id !== $deposit->id, 409);
             if ((int) $attempt < $deposit->sweep_attempt) {
                 return;
             }
@@ -143,12 +168,18 @@ class PaymentDispatch
                 return;
             }
             abort_unless(in_array($deposit->sweep_status, ['sending', 'waiting_fee'], true), 409, '归集状态已经更新。');
-            $deposit->update([
+            $this->sweepRows($deposit)->where('sweep_attempt', $deposit->sweep_attempt)->update([
                 'sweep_status' => $event['status'],
                 'sweep_transaction_hash' => $event['transaction_hash'],
                 'sweep_next_attempt_at' => null,
             ]);
         }, 5);
+    }
+
+    private function sweepRows(Deposit $deposit): Builder
+    {
+        return $deposit->sweep_leader_id === null ? Deposit::query()->whereKey($deposit->id)
+            : Deposit::query()->where('sweep_leader_id', $deposit->sweep_leader_id);
     }
 
     private function due(Builder $query, string $column): Builder

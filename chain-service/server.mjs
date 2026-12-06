@@ -7,6 +7,7 @@ import { buildBepChain, buildTronChain } from './chains.mjs';
 import { ChainWorker } from './worker.mjs';
 import { ChainPayouts } from './payouts.mjs';
 import { SweepFunding } from './sweep-funding.mjs';
+import { formatUnits, parseUnits } from 'ethers';
 
 const networks = ['TRC20', 'BEP20'];
 const hashPattern = /^[0-9a-f]{64}$/;
@@ -75,10 +76,21 @@ async function parseBody(request) {
     let size = 0;
     for await (const chunk of request) {
         size += chunk.length;
-        if (size > 4096) throw new Error('request_too_large');
+        if (size > (request.url === '/sweeps' ? 2 * 1024 * 1024 : 4096)) throw new Error('request_too_large');
         chunks.push(chunk);
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+}
+
+function sweepCredit(data) {
+    if (!data || typeof data.source_transaction_hash !== 'string' || !hashPattern.test(data.source_transaction_hash)
+        || !Number.isSafeInteger(data.source_transfer_index) || data.source_transfer_index < 0
+        || typeof data.amount !== 'string' || !/^\d{1,14}(?:\.\d{1,18})?$/.test(data.amount) || !/[1-9]/.test(data.amount)) {
+        throw new Error('invalid_sweep_credit');
+    }
+    const [whole, fraction = ''] = data.amount.split('.');
+    const amount = (whole.replace(/^0+(?=\d)/, '') + (fraction ? '.' + fraction : '')).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+    return { source_transaction_hash: data.source_transaction_hash, source_transfer_index: data.source_transfer_index, amount };
 }
 
 export function makeHandler(vault, worker, settings, payouts = null) {
@@ -170,18 +182,23 @@ export function makeHandler(vault, worker, settings, payouts = null) {
                 if (!source || source.network !== network || !source.owner.startsWith('member:')
                     || source.address !== normalizeAddress(network, data.source_address) || !token
                     || treasury !== normalizeAddress(network, data.address) || (data.fee_payer !== 'platform' && !validFunding)
-                    || !/^sweep:[1-9]\d{0,17}:[1-9]\d{0,8}$/.test(data.reference)
-                    || typeof data.source_transaction_hash !== 'string' || !hashPattern.test(data.source_transaction_hash)
-                    || !Number.isSafeInteger(data.source_transfer_index) || data.source_transfer_index < 0
-                    || typeof data.amount !== 'string' || !/^\d{1,14}(?:\.\d{1,18})?$/.test(data.amount)
-                    || !/[1-9]/.test(data.amount)) throw new Error('invalid_sweep');
+                    || !/^sweep:[1-9]\d{0,17}:[1-9]\d{0,8}$/.test(data.reference)) throw new Error('invalid_sweep');
 
-                const [whole, fraction = ''] = data.amount.split('.');
-                const amount = (whole.replace(/^0+(?=\d)/, '') + (fraction ? '.' + fraction : '')).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+                let details;
+                if (data.credits !== undefined) {
+                    if (!validFunding || !Array.isArray(data.credits) || data.credits.length === 0) throw new Error('invalid_sweep_group');
+                    const credits = data.credits.map(sweepCredit);
+                    const distinct = new Set(credits.map(credit => credit.source_transaction_hash + ':' + credit.source_transfer_index));
+                    if (distinct.size !== credits.length) throw new Error('duplicate_sweep_credit');
+                    const units = credits.reduce((total, credit) => total + parseUnits(credit.amount, token.decimals), 0n);
+                    details = { credits, amount: formatUnits(units, token.decimals) };
+                } else {
+                    details = sweepCredit(data);
+                }
                 const status = worker.approve({
                     reference: data.reference, network, token: token.token, contract: token.contract,
                     key_reference: source.key_reference, source_address: source.address, address: treasury,
-                    source_transaction_hash: data.source_transaction_hash, source_transfer_index: data.source_transfer_index, amount,
+                    ...details,
                     ...(validFunding && { funding_batch: funding.reference }),
                 });
                 return respond(response, 202, { status });

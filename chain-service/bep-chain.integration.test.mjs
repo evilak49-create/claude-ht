@@ -143,21 +143,25 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
     assert.deepEqual(vault.db.prepare('SELECT reference FROM signed_transactions').all().map(row => row.reference),['sweep:1:1:token']);
 
     const prepaid = vault.provision('BEP20','member:2');
-    const second = await contract.transfer(prepaid.address, 2000000n);
+    const second = await contract.transfer(prepaid.address, 750000n);
     await second.wait();
+    const third = await contract.transfer(prepaid.address, 1250000n);
+    await third.wait();
     await chainProvider.request({method:'evm_mine',params:[]});
     await new Promise(resolve=>setTimeout(resolve,350));
     await worker.scan('BEP20');
     await worker.deliver();
-    const incoming = notifications.find(item => item.transaction_hash === second.hash.slice(2));
-    assert.ok(incoming);
+    const incoming = notifications.filter(item => [second.hash.slice(2), third.hash.slice(2)].includes(item.transaction_hash));
+    assert.equal(incoming.length, 2);
     worker.approve({
         reference:'sweep:2:1',network:'BEP20',token:'USDT',contract:address,key_reference:prepaid.key_reference,
-        source_address:prepaid.address,address:dest.address,source_transaction_hash:incoming.transaction_hash,
-        source_transfer_index:incoming.transfer_index,amount:'2',funding_batch:'sweep-batch:1',
+        source_address:prepaid.address,address:dest.address,credits:incoming.map(item => ({
+            source_transaction_hash:item.transaction_hash,source_transfer_index:item.transfer_index,amount:item.amount,
+        })),amount:'2',funding_batch:'sweep-batch:1',
     });
     await worker.sweep('BEP20');
-    assert.equal(funding.status('sweep-batch:1','BEP20')[1].stage,'ready');
+    const grouped = () => funding.status('sweep-batch:1','BEP20').find(row => row.reference === 'sweep:2:1');
+    assert.equal(grouped().stage,'ready');
     const transfer = await balanceReader.transfer.populateTransaction(dest.address, 2000000n);
     const estimated = await rpc.estimateGas({ ...transfer,from:prepaid.address,gasPrice:0n });
     assert.ok(estimated < 100000n);
@@ -170,9 +174,10 @@ test('BEP20 deposit, sweep and payout with a restricted receipt node settle on a
         await new Promise(resolve=>setTimeout(resolve,320));
         await worker.deliver();
     }
-    const skipped = funding.status('sweep-batch:1','BEP20')[1];
+    const skipped = grouped();
     assert.equal(skipped.state,'completed');
     assert.equal(skipped.fee_hash,null);
+    assert.equal(await balanceReader.balanceOf(prepaid.address),0n);
     assert.equal(await balanceReader.balanceOf(dest.address),14500000n);
 
     await payouts.authorize({

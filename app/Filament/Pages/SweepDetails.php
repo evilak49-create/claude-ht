@@ -6,6 +6,7 @@ use App\Models\Deposit;
 use App\Models\DepositMethod;
 use App\Services\ManualSweep;
 use App\Services\PaymentCustody;
+use App\Services\PaymentDispatch;
 use Filament\Pages\Page;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -85,10 +86,21 @@ class SweepDetails extends Page
         }
     }
 
+    public function retryAddress(int $id, PaymentDispatch $dispatch): void
+    {
+        abort_unless(static::canAccess() && $this->batchId, 403);
+        $leader = Deposit::query()->whereKey($id)->where('sweep_batch_id', $this->batchId)->where('sweep_status', 'failed')
+            ->whereColumn('sweep_leader_id', 'id')->firstOrFail();
+        $dispatch->retrySweep($leader->id);
+    }
+
     protected function getViewData(): array
     {
         $batch = $this->batchId ? DB::table('sweep_batches')->find($this->batchId) : null;
         $rows = $batch ? $this->batchDeposits($batch->id) : collect();
+        $sweep = app(ManualSweep::class);
+        $groups = $rows->groupBy(fn (Deposit $deposit) => $deposit->sweep_leader_id ?? $deposit->id)
+            ->map(fn ($rows): array => ['leader' => $rows->first(), 'count' => $rows->count(), 'amount' => $sweep->total($rows)]);
         $unavailable = false;
         $progress = collect();
         if ($batch?->fee_authorized_at) {
@@ -100,7 +112,8 @@ class SweepDetails extends Page
         }
 
         return [
-            'batch' => $batch, 'progress' => $progress, 'rows' => $rows, 'unavailable' => $unavailable,
+            'batch' => $batch, 'progress' => $progress, 'rows' => $rows, 'groups' => $groups, 'unavailable' => $unavailable,
+            'summaryAmount' => $batch ? $sweep->total($rows) : $this->preview['amount'],
             'canConfirm' => $this->feeAccountId && $this->feeAddress && $this->preview['destination'] && $this->preview['source_addresses']
                 && (! $batch || ($batch->administrator_id === auth('admin')->id()
                     && (! $batch->fee_authorized_at || $progress->contains('stage', 'authorization_expired')))),

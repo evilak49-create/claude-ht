@@ -86,7 +86,7 @@ class SweepFunds extends Page
         $sweep = app(ManualSweep::class);
         $methods = DepositMethod::query()->orderBy('token')->orderBy('network')->get();
         $overview = $methods->map(function (DepositMethod $method) use ($sweep): array {
-            $records = Deposit::query()->where('deposit_method_id', $method->id)->where('status', 'credited')->get();
+            $records = Deposit::query()->where('deposit_method_id', $method->id)->whereIn('status', ['credited', 'below_precision'])->get();
             return [
                 'network' => $method->network, 'token' => $method->token, 'received' => $sweep->total($records),
                 'queued' => $sweep->total($records->where('sweep_status', 'queued')),

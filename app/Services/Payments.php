@@ -117,7 +117,7 @@ class Payments
             $deposit->confirmations = max($deposit->confirmations, $event['confirmations']);
             if ($deposit->confirmations >= $deposit->required_confirmations) {
                 if ($deposit->amount_cents === 0) {
-                    $deposit->status = 'below_precision';
+                    $deposit->fill(['status' => 'below_precision', 'sweep_status' => 'queued']);
                 } else {
                     $entry = $this->wallet->credit($address->user_id, $deposit->amount_cents, 'deposit', "deposit:{$deposit->id}", [
                         'deposit_id' => $deposit->id,

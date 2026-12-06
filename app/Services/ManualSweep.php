@@ -20,8 +20,13 @@ class ManualSweep
 
     public function snapshot(string $network, string $token): array
     {
-        $rows = Deposit::query()->where('network', $network)->where('status', 'credited')
+        $rows = Deposit::query()->where('network', $network)->whereIn('status', ['credited', 'below_precision'])
             ->where('sweep_status', 'queued')->whereNull('sweep_batch_id')
+            ->whereNotNull('deposit_address_id')
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('deposits as active_sweep')
+                ->whereColumn('active_sweep.deposit_address_id', 'deposits.deposit_address_id')
+                ->whereColumn('active_sweep.deposit_method_id', 'deposits.deposit_method_id')
+                ->whereNotNull('active_sweep.sweep_batch_id')->whereIn('active_sweep.sweep_status', ['queued', 'sending', 'waiting_fee', 'failed']))
             ->whereHas('method', fn ($query) => $query->where('token', $token))
             ->with('depositAddress:id,address')->orderBy('id')->get();
 
@@ -67,10 +72,16 @@ class ManualSweep
                 'fee_account_id' => $accountId, 'fee_address' => $feeAddress,
                 'administrator_id' => $actor->id, 'created_at' => now(), 'updated_at' => now(),
             ]);
-            $updated = Deposit::query()->whereKey($current['ids'])->whereNull('sweep_batch_id')->where('sweep_status', 'queued')->update([
-                'sweep_batch_id' => $batch, 'sweep_destination' => $current['destination'], 'sweep_signer' => 'custody',
-            ]);
-            abort_unless($updated === count($current['ids']), 409);
+            $groups = Deposit::query()->whereKey($current['ids'])->orderBy('id')->get()->groupBy(
+                fn (Deposit $deposit) => $deposit->deposit_address_id.':'.$deposit->deposit_method_id,
+            );
+            foreach ($groups as $group) {
+                $updated = Deposit::query()->whereKey($group->modelKeys())->whereNull('sweep_batch_id')->where('sweep_status', 'queued')->update([
+                    'sweep_batch_id' => $batch, 'sweep_destination' => $current['destination'], 'sweep_signer' => 'custody',
+                    'sweep_leader_id' => $group->first()->id,
+                ]);
+                abort_unless($updated === $group->count(), 409);
+            }
 
             return $batch;
         }, 3);
