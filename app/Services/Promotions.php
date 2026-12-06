@@ -37,13 +37,16 @@ class Promotions
         }, 3);
     }
 
-    public function eggChances(User $user): int
+    public function eggOverview(User $user): array
     {
         $round = DB::table('golden_egg_rounds')->where('user_id', $user->id)
             ->whereNull('completed_at')->latest('number')->first();
 
-        return (int) ($round->chances ?? 0) + (int) $this->hasRoundFreeSmash($round)
-            + (int) ($user->golden_egg_daily_used_on !== $this->eggDay());
+        return [
+            'egg_chances' => (int) ($round->chances ?? 0) + (int) $this->hasRoundFreeSmash($round)
+                + (int) ($user->golden_egg_daily_used_on !== $this->eggDay()),
+            'egg_target_cents' => (int) ($round->target_cents ?? max(2, PromotionSetting::current()->egg_target_cents)),
+        ];
     }
 
     public function egg(User $user): array

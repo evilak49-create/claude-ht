@@ -41,7 +41,8 @@ class PromotionsTest extends TestCase
         $this->withToken($member->issueApiToken());
         $this->getJson('/api/v1/activities/invite-tasks')->assertOk()
             ->assertJsonPath('data.overview.agent_contest.status', 'unconfigured')
-            ->assertJsonPath('data.overview.egg_chances', 2);
+            ->assertJsonPath('data.overview.egg_chances', 2)
+            ->assertJsonPath('data.overview.egg_target_cents', (int) PromotionSetting::current()->egg_target_cents);
         $this->assertDatabaseCount('golden_egg_rounds', 0);
 
         AgentContest::create([
@@ -49,12 +50,15 @@ class PromotionsTest extends TestCase
             'next_starts_at' => now()->addDay(), 'prize_cents' => 154300,
         ]);
         app(Promotions::class)->registered($this->member('13800001235', $member));
+        $activeTarget = (int) PromotionSetting::current()->egg_target_cents;
+        PromotionSetting::current()->update(['egg_target_cents' => $activeTarget + 100]);
 
         $this->getJson('/api/v1/activities/invite-tasks')->assertOk()
             ->assertJsonPath('data.overview.agent_contest.status', 'active')
             ->assertJsonPath('data.overview.agent_contest.contest.number', 'Activity-1')
             ->assertJsonPath('data.overview.agent_contest.contest.prize_cents', 154300)
-            ->assertJsonPath('data.overview.egg_chances', 3);
+            ->assertJsonPath('data.overview.egg_chances', 3)
+            ->assertJsonPath('data.overview.egg_target_cents', $activeTarget);
         $this->assertDatabaseCount('golden_egg_rounds', 1);
     }
 

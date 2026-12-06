@@ -43,7 +43,7 @@ class MemberPromotionsController extends Controller
             ...$this->promotions->tasks($user),
             'overview' => [
                 'agent_contest' => $this->contests->summary(),
-                'egg_chances' => $this->promotions->eggChances($user),
+                ...$this->promotions->eggOverview($user),
             ],
         ]]);
     }
