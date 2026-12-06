@@ -26,7 +26,7 @@ class MemberAccountController extends Controller
     public function registrationRegion(Request $request): JsonResponse
     {
         $ip = $request->ip();
-        $database = resource_path('geo/dbip-country-lite.mmdb');
+        $database = resource_path('geo/user-country.mmdb');
         $country = null;
         if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false && is_readable($database)) {
             $reader = new Reader($database);

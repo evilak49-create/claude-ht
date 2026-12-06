@@ -112,6 +112,8 @@ class MemberApiTest extends TestCase
             ->assertOk()->assertExactJson(['data' => ['country' => null]]);
         $this->withServerVariables(['REMOTE_ADDR' => '8.8.8.8'])->withHeader('X-Forwarded-For', '1.1.1.1')
             ->getJson('/api/v1/auth/region')->assertOk()->assertExactJson(['data' => ['country' => 'US']]);
+        $this->withServerVariables(['REMOTE_ADDR' => '2001:4860:4860::8888'])
+            ->getJson('/api/v1/auth/region')->assertOk()->assertExactJson(['data' => ['country' => 'US']]);
     }
 
     private function captcha(): array

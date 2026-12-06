@@ -1,9 +1,9 @@
 # IP-to-country data
 
-This directory contains [DB-IP Country Lite](https://db-ip.com/db/download/ip-to-country-lite), November 2026. DB-IP provides it under [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
+This directory contains [ip-location-db `user-country`](https://github.com/sapics/ip-location-db#databases-referenced-in-this-project) for IPv4 and IPv6. The dataset is published under the [Public Domain Dedication and License v1.0](https://opendatacommons.org/licenses/pddl/1-0/).
 
-The Laravel API reads the database locally using the requesting IP address and returns only an ISO country code. It does not send the IP address to DB-IP.
+The Laravel API looks up the requesting IP locally and returns only an ISO country code.
 
-Download source: https://download.db-ip.com/free/dbip-country-lite-2026-11.mmdb.gz
+The deployed file is GitHub release asset [839145539](https://api.github.com/repos/sapics/ip-location-db/releases/assets/839145539), verified against the release asset digest.
 
-Uncompressed SHA-1: `09eea8433fe3eed71984fd6aac9d8ab3d9ca51f0`.
+SHA-256 `638cf224cd5926745317b0e5bf57bca61afc5ba1193c066546deba9c17c622f1`.
