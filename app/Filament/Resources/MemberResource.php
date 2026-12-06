@@ -90,8 +90,10 @@ class MemberResource extends AdminResource
                     TextInput::make('phone')->label('登录手机号')->regex(self::PHONE_PATTERN)
                         ->unique(ignoreRecord: true)->required(fn (User $record): bool => filled($record->phone))
                         ->helperText('含国际区号，例如 +6581234567。修改后会员需重新登录。'),
-                    TextInput::make('phone_country')->label('手机号国家／地区')->regex('/^[A-Z]{2}$/D')->maxLength(2)
-                        ->helperText('使用两个大写字母，例如 SG。'),
+                    Select::make('phone_country')->label('手机号国家／地区')->searchable()
+                        ->options(fn (User $record): array => IpCountry::options() + ($record->phone_country
+                            ? [$record->phone_country => IpCountry::name($record->phone_country)]
+                            : [])),
                     TextInput::make('email')->label('邮箱')->email()->maxLength(255)->unique(ignoreRecord: true),
                     TextInput::make('telegram')->label('Telegram')->regex('/^@?[A-Za-z0-9_]{1,32}$/D'),
                     TextInput::make('whatsapp')->label('WhatsApp')->regex(self::PHONE_PATTERN),
@@ -147,7 +149,8 @@ class MemberResource extends AdminResource
                 TextEntry::make('id')->label('会员 ID'), TextEntry::make('phone')->label('手机号'),
                 TextEntry::make('name')->label('会员名'), TextEntry::make('email')->label('邮箱'),
                 TextEntry::make('telegram')->label('Telegram'), TextEntry::make('whatsapp')->label('WhatsApp'),
-                TextEntry::make('registration_ip')->label('注册 IP'), TextEntry::make('registration_country')->label('注册国家'),
+                TextEntry::make('registration_ip')->label('注册 IP'),
+                TextEntry::make('registration_country')->label('注册国家')->formatStateUsing(fn (?string $state): string => IpCountry::name($state))->placeholder('—'),
                 TextEntry::make('created_at')->label('注册时间')->dateTime(timezone: 'Asia/Singapore'),
                 TextEntry::make('last_login_at')->label('最后登录')->dateTime(timezone: 'Asia/Singapore'),
             ])->columns(2),

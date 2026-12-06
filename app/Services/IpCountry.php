@@ -2,9 +2,11 @@
 
 namespace App\Services;
 
+use Collator;
 use Locale;
 use MaxMind\Db\Reader;
 use MaxMind\Db\Reader\InvalidDatabaseException;
+use ResourceBundle;
 
 final class IpCountry
 {
@@ -37,6 +39,29 @@ final class IpCountry
             return '—';
         }
 
-        return Locale::getDisplayRegion('und_'.$code, 'zh_CN') ?: $code;
+        $name = Locale::getDisplayRegion('und_'.$code, 'zh_CN');
+
+        return $name && $name !== $code ? $name : '—';
+    }
+
+    public static function options(): array
+    {
+        static $options;
+
+        if ($options !== null) {
+            return $options;
+        }
+
+        $options = [];
+        $countries = ResourceBundle::create('zh_CN', 'ICUDATA-region')?->get('Countries');
+        foreach ($countries ?? [] as $code => $label) {
+            if (preg_match('/^[A-Z]{2}$/D', $code) && ! in_array($code, ['EU', 'EZ', 'QO', 'UN', 'XA', 'XB', 'ZZ'], true)) {
+                $options[$code] = $label;
+            }
+        }
+
+        (new Collator('zh_CN'))->asort($options);
+
+        return $options;
     }
 }

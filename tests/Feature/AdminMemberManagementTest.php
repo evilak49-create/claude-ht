@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\SweepFunds;
 use App\Filament\Pages\SweepDetails;
+use App\Filament\Resources\MemberResource;
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
 use App\Filament\Resources\MemberResource\Pages\AdjustMemberBalance;
 use App\Models\Administrator;
@@ -47,6 +48,9 @@ class AdminMemberManagementTest extends TestCase
             ->searchTable($member->phone)
             ->assertCanSeeTableRecords([$member])
             ->assertCanNotSeeTableRecords([$legacy]);
+
+        $this->get(MemberResource::getUrl('view', ['record' => $member]))
+            ->assertOk()->assertSee('注册国家')->assertSee('新加坡');
     }
 
     public function test_member_list_uses_a_collapsed_date_filter_with_utc_plus_eight_boundaries(): void
@@ -151,13 +155,17 @@ class AdminMemberManagementTest extends TestCase
     public function test_admin_edits_member_contact_details_and_revokes_sessions_when_login_phone_changes(): void
     {
         $this->signInAdministrator();
-        $member = User::factory()->create(['phone' => '+6581234567', 'telegram' => 'before']);
+        $member = User::factory()->create(['phone' => '+6581234567', 'phone_country' => 'MY', 'telegram' => 'before']);
         $token = $member->issueApiToken();
 
-        Livewire::test(ListMembers::class)
+        $editor = Livewire::test(ListMembers::class)
             ->mountAction(TestAction::make('edit')->table($member))
-            ->assertSchemaStateSet(['telegram' => 'before'])
-            ->setActionData([
+            ->assertSchemaStateSet(['telegram' => 'before', 'phone_country' => 'MY']);
+        $countries = $editor->invade()->getMountedActionSchema()->getComponent('phone_country')->getOptions();
+        $this->assertSame('马来西亚', $countries['MY']);
+        $this->assertSame('新加坡', $countries['SG']);
+
+        $editor->setActionData([
                 'name' => 'Updated member',
                 'phone' => '+6582345678',
                 'phone_country' => 'SG',
