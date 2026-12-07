@@ -107,6 +107,34 @@ class RentalAccountInventoryTest extends TestCase
         $this->assertSame('项目未配置订阅日期正则', $application->mail_review_reason);
     }
 
+    public function test_unconfigured_outlook_only_accepts_gmail_dot_com_for_mailbox_applications(): void
+    {
+        config(['rental-mail.outlook' => ['client_id' => 'incomplete', 'client_secret' => '']]);
+        Bus::fake();
+        $project = RentalProject::query()->create([
+            'name' => 'Mailbox rental', 'daily_cents' => 100, 'days' => 30, 'application_fields' => [],
+            'official_mail_domain' => 'example.test', 'is_open' => true,
+        ]);
+        $terms = app(ContentCatalog::class)->publish('rental.terms', 'Test terms');
+        $this->withToken(User::factory()->create()->issueApiToken())
+            ->getJson('/api/v1/rentals/projects/'.$project->id)->assertOk()->assertJsonPath('data.outlook_authorization', false);
+        $payload = [
+            'project_id' => $project->id, 'daily_cents' => 100, 'days' => 30, 'terms_version' => $terms->version,
+            'terms_accepted' => true,
+        ];
+        foreach (['outlook.com', 'googlemail.com', 'gmail.com.example.test'] as $domain) {
+            $this->withHeader('Idempotency-Key', 'mailbox-'.$domain)->postJson('/api/v1/rentals/applications', $payload + [
+                'account_data' => ['email' => 'member@'.$domain, 'app_password' => 'aaaa bbbb cccc dddd'],
+            ])->assertUnprocessable()->assertJsonValidationErrors('account_data.email')
+                ->assertJsonFragment(['account_data.email' => ['请使用 @gmail.com 邮箱。']]);
+        }
+        $this->assertDatabaseCount('rental_applications', 0);
+        $this->withHeader('Idempotency-Key', 'gmail-only')->postJson('/api/v1/rentals/applications', $payload + [
+            'account_data' => ['email' => 'member@GMAIL.COM', 'app_password' => 'aaaa bbbb cccc dddd'],
+        ])->assertCreated();
+        $this->assertDatabaseHas('rental_applications', ['account_email' => 'member@gmail.com', 'mailbox_provider' => 'gmail']);
+    }
+
     public function test_automatic_review_uses_latest_subscription_match_and_strict_threshold(): void
     {
         $this->travelTo(now()->parse('2026-12-07T01:00:00Z'));

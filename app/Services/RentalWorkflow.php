@@ -88,8 +88,12 @@ class RentalWorkflow
     {
         $email = is_string($values['email'] ?? null) ? strtolower(trim($values['email'])) : '';
         $provider = RentalMailRules::provider($email);
-        if (! filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254 || ! $provider) {
-            throw ValidationException::withMessages(['account_data.email' => '请填写 Gmail 或 Outlook 邮箱。']);
+        $outlookAvailable = $this->outlook->configured();
+        if (! filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254 || ! $provider
+            || (! $outlookAvailable && RentalMailRules::domain($email) !== 'gmail.com')) {
+            throw ValidationException::withMessages([
+                'account_data.email' => $outlookAvailable ? '请填写 Gmail 或 Outlook 邮箱。' : '请使用 @gmail.com 邮箱。',
+            ]);
         }
         $reservation = hash('sha256', $project->id.':'.$email);
         if (RentalApplication::query()->where('mailbox_reservation', $reservation)->exists()) {
