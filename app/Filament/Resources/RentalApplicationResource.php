@@ -177,8 +177,8 @@ class RentalApplicationResource extends AdminResource
             $values['email'] ??= $record->account_email;
         }
         if ($record->mailbox_provider === 'gmail') {
-            $fields['app_password'] = ['key' => 'app_password', 'label' => '应用专用密码', 'copyable' => false];
-            $values['app_password'] = '已提交';
+            $fields['app_password'] = ['key' => 'app_password', 'label' => '应用专用密码'];
+            $values['app_password'] = $record->mailbox_credentials['app_password'] ?? null;
         } elseif ($record->mailbox_provider === 'outlook') {
             $fields['outlook_authorization'] = ['key' => 'outlook_authorization', 'label' => 'Outlook 授权', 'copyable' => false];
             $values['outlook_authorization'] = '提交时已授权';

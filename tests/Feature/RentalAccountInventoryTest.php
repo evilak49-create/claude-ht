@@ -16,6 +16,7 @@ use App\Services\ContentCatalog;
 use App\Services\RentalMailbox;
 use App\Services\RentalOutlook;
 use App\Services\RentalWorkflow;
+use App\Support\AdminAccess;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -223,13 +224,13 @@ class RentalAccountInventoryTest extends TestCase
         $this->assertStringContainsString('Content-Security-Policy', RentalMailbox::preview(''));
     }
 
-    public function test_application_details_include_all_saved_fields_and_mailbox_submission_status(): void
+    public function test_application_details_show_and_copy_the_saved_gmail_application_password(): void
     {
         $operator = Administrator::query()->create(['name' => 'Ops', 'email' => 'ops@example.test', 'password' => 'password']);
         $this->actingAs($operator, 'admin');
         $application = $this->application([
             'account_email' => 'member@gmail.com', 'mailbox_provider' => 'gmail',
-            'mailbox_credentials' => ['app_password' => 'fixture-password'],
+            'mailbox_credentials' => ['app_password' => 'aaaabbbbccccdddd'],
             'account_data' => ['email' => 'member@gmail.com', 'legacy_note' => "first line\nsecond line"],
             'application_fields' => [['key' => 'email', 'label' => '邮箱', 'type' => 'email']],
         ]);
@@ -239,11 +240,30 @@ class RentalAccountInventoryTest extends TestCase
         $details = $component->invade()->getMountedActionSchema()->getComponent('account_details')->getState()->toHtml();
         $this->assertStringContainsString('member@gmail.com', $details);
         $this->assertStringContainsString('应用专用密码', $details);
-        $this->assertStringContainsString('已提交', $details);
+        $this->assertStringContainsString('>aaaabbbbccccdddd</bdi>', $details);
         $this->assertStringContainsString('legacy_note', $details);
         $this->assertStringContainsString("first line\nsecond line", $details);
-        $this->assertStringNotContainsString('fixture-password', $details);
-        $this->assertStringNotContainsString('复制应用专用密码', $details);
+        $this->assertStringContainsString('aria-label="复制应用专用密码"', $details);
+        $this->assertStringContainsString('navigator.clipboard.writeText(\'aaaabbbbccccdddd\')', $details);
+        $this->assertStringContainsString('已复制', $details);
+
+        $readOnly = Administrator::query()->create([
+            'name' => 'Support', 'email' => 'support@example.test', 'password' => 'password', 'role' => AdminAccess::CUSTOMER_SERVICE,
+        ]);
+        $this->actingAs($readOnly, 'admin');
+        $readOnlyComponent = Livewire::test(ListRentalApplications::class)
+            ->mountAction(TestAction::make('details')->table($application));
+        $this->assertNull($readOnlyComponent->invade()->getMountedActionSchema()->getComponent('account_details')?->getState());
+        $readOnlyComponent->assertDontSee('aaaabbbbccccdddd')->assertDontSee('复制应用专用密码');
+
+        $this->actingAs($operator, 'admin');
+        app(RentalWorkflow::class)->review($application->id, $operator->id, false, 'Test rejection');
+        $rejected = Livewire::test(ListRentalApplications::class)
+            ->mountAction(TestAction::make('details')->table($application->refresh()));
+        $rejectedDetails = $rejected->invade()->getMountedActionSchema()->getComponent('account_details')->getState()->toHtml();
+        $this->assertStringContainsString('<dt>应用专用密码</dt>', $rejectedDetails);
+        $this->assertStringNotContainsString('aaaabbbbccccdddd', $rejectedDetails);
+        $this->assertStringNotContainsString('复制应用专用密码', $rejectedDetails);
 
         Livewire::test(CreateRentalProject::class)->assertSee('链接正则')->assertSee('日期正则')
             ->assertDontSee('登录链接正则')->assertDontSee('订阅日期正则');
