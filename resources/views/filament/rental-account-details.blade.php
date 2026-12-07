@@ -5,7 +5,7 @@
             <dt>{{ $field['label'] }}</dt>
             <dd>
                 <bdi class="ops-rental-credential-value">{{ $value ?? '—' }}</bdi>
-                @if ($value !== null && $value !== '')
+                @if (($field['copyable'] ?? true) && $value !== null && $value !== '')
                     <span class="ops-rental-copy-control" x-data="{ feedback: '', timer: null }">
                         <button type="button" aria-label="复制{{ $field['label'] }}"
                             x-on:click.stop="clearTimeout(timer); try {

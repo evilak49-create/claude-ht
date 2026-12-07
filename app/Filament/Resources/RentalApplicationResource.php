@@ -164,13 +164,35 @@ class RentalApplicationResource extends AdminResource
 
     private static function accountFields(RentalApplication $record): ?HtmlString
     {
-        if (! self::canOperate() || blank($record->application_fields)) {
+        if (! self::canOperate()) {
+            return null;
+        }
+
+        $fields = collect($record->application_fields ?? [])->keyBy('key')->all();
+        $values = $record->account_data ?? [];
+
+        if ($record->mailbox_provider) {
+            $fields['email'] ??= ['key' => 'email', 'label' => '邮箱'];
+            $values['email'] ??= $record->account_email;
+        }
+        if ($record->mailbox_provider === 'gmail') {
+            $fields['app_password'] = ['key' => 'app_password', 'label' => '应用专用密码', 'copyable' => false];
+            $values['app_password'] = '已提交';
+        } elseif ($record->mailbox_provider === 'outlook') {
+            $fields['outlook_authorization'] = ['key' => 'outlook_authorization', 'label' => 'Outlook 授权', 'copyable' => false];
+            $values['outlook_authorization'] = '提交时已授权';
+        }
+
+        foreach (array_diff_key($values, $fields) as $key => $value) {
+            $fields[$key] = ['key' => $key, 'label' => $key];
+        }
+        if ($fields === []) {
             return null;
         }
 
         return new HtmlString(view('filament.rental-account-details', [
-            'fields' => $record->application_fields,
-            'values' => $record->account_data,
+            'fields' => $fields,
+            'values' => $values,
         ])->render());
     }
 

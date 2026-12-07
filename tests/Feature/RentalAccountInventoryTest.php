@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Filament\Pages\AuthorizationSettings;
 use App\Filament\Resources\RentalAccountResource\Pages\ListRentalAccounts;
+use App\Filament\Resources\RentalApplicationResource\Pages\ListRentalApplications;
+use App\Filament\Resources\RentalProjectResource\Pages\CreateRentalProject;
 use App\Jobs\ReviewRentalMailbox;
 use App\Models\Administrator;
 use App\Models\RentalAccount;
@@ -211,6 +213,32 @@ class RentalAccountInventoryTest extends TestCase
         $this->assertStringNotContainsString('Older official message', $modal);
         $this->assertStringNotContainsString('magic-link#private', $modal);
         $this->assertStringContainsString('Content-Security-Policy', RentalMailbox::preview(''));
+    }
+
+    public function test_application_details_include_all_saved_fields_and_mailbox_submission_status(): void
+    {
+        $operator = Administrator::query()->create(['name' => 'Ops', 'email' => 'ops@example.test', 'password' => 'password']);
+        $this->actingAs($operator, 'admin');
+        $application = $this->application([
+            'account_email' => 'member@gmail.com', 'mailbox_provider' => 'gmail',
+            'mailbox_credentials' => ['app_password' => 'fixture-password'],
+            'account_data' => ['email' => 'member@gmail.com', 'legacy_note' => "first line\nsecond line"],
+            'application_fields' => [['key' => 'email', 'label' => '邮箱', 'type' => 'email']],
+        ]);
+
+        $component = Livewire::test(ListRentalApplications::class)
+            ->mountAction(TestAction::make('details')->table($application));
+        $details = $component->invade()->getMountedActionSchema()->getComponent('account_details')->getState()->toHtml();
+        $this->assertStringContainsString('member@gmail.com', $details);
+        $this->assertStringContainsString('应用专用密码', $details);
+        $this->assertStringContainsString('已提交', $details);
+        $this->assertStringContainsString('legacy_note', $details);
+        $this->assertStringContainsString("first line\nsecond line", $details);
+        $this->assertStringNotContainsString('fixture-password', $details);
+        $this->assertStringNotContainsString('复制应用专用密码', $details);
+
+        Livewire::test(CreateRentalProject::class)->assertSee('链接正则')->assertSee('日期正则')
+            ->assertDontSee('登录链接正则')->assertDontSee('订阅日期正则');
     }
 
     private function application(array $attributes): RentalApplication
