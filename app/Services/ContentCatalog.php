@@ -163,7 +163,10 @@ class ContentCatalog
             return false;
         }
 
-        TranslateContent::dispatch($source->key, $language, $source->version)->afterCommit();
+        $job = TranslateContent::dispatch($source->key, $language, $source->version)->afterCommit();
+        if (str_starts_with($source->key, 'announcements.')) {
+            $job->onQueue(TranslateContent::ANNOUNCEMENTS_QUEUE);
+        }
 
         return true;
     }

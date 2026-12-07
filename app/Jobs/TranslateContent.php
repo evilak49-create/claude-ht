@@ -20,6 +20,8 @@ class TranslateContent implements ShouldBeUniqueUntilProcessing, ShouldQueue
 {
     use Queueable;
 
+    public const ANNOUNCEMENTS_QUEUE = 'announcement-translations';
+
     public $tries = 3;
 
     public $backoff = [30, 300];

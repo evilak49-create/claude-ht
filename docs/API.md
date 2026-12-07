@@ -25,7 +25,7 @@
 | GET | `/me` | 是 | 200 返回会员对象。 |
 | PUT | `/me/password` | 是 | `current_password`、`password`、`password_confirmation`。200 返回 `logged_out: true`。 |
 | GET | `/home` | 是 | 可传 `language`。200 返回 `balance_cents`、`currency`、`active_rental_count`、`today_income_cents`、`total_income_cents`、`tagline` 内容对象和 `business_date`。 |
-| GET | `/announcements` | 否 | 已发布的公告，按发布时间降序。可传 `language`，返回 `id`、`title`、`body`、`body_html` 和 `published_at`。 |
+| GET | `/announcements` | 否 | 已发布的公告，按发布时间降序。可传 `language`，返回 `id`、`title`、`body`、`body_html`、`published_at` 和 `translation_pending`。 |
 | GET | `/member/announcements` | 是 | 同上，排除当前会员已隐藏的公告。 |
 | POST | `/announcements/{announcement}/dismiss` | 是 | 在当前会员账号下隐藏该公告。空请求体，返回 `dismissed: true`。 |
 
@@ -33,7 +33,7 @@
 
 首页收益只统计钱包已入账的出租、投资发放、团队返佣及活动奖励。投资以单次实际入账全额计算。充值和提现退款计入余额及流水。清理缓存由前端清理设备上的站点缓存。
 
-公告优先显示当前版本的译文。标题或正文的译文尚未入库时，该字段显示中文原文。前端展示富文本时使用已清理的 `body_html`。
+公告优先显示当前版本的译文。标题或正文的译文尚未入库时，该字段显示中文原文。默认 AI 已启用且当前语言有未同步的字段时，`translation_pending` 为 `true`，打开的公告弹窗会定时重新读取。前端展示富文本时使用已清理的 `body_html`。
 
 ## 出租
 

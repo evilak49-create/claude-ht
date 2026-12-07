@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Announcement;
 use App\Models\HelpArticle;
+use App\Services\ContentAi;
 use App\Services\ContentCatalog;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 
 class AnnouncementController extends Controller
 {
-    public function index(Request $request, ContentCatalog $catalog): JsonResponse
+    public function index(Request $request, ContentCatalog $catalog, ContentAi $ai): JsonResponse
     {
         $locale = $request->validate(['language' => ['sometimes', 'nullable', 'string', 'max:16']]);
         $language = $catalog->language($locale['language'] ?? null);
@@ -26,12 +27,16 @@ class AnnouncementController extends Controller
             $announcement->contentKey('body') => $announcement->body,
         ])->all(), $language);
 
-        return response()->json(['data' => $announcements->map(function (Announcement $announcement) use ($texts): array {
+        $canTranslate = $language !== ContentCatalog::DEFAULT_LANGUAGE && $announcements->isNotEmpty() && $ai->configured();
+
+        return response()->json(['data' => $announcements->map(function (Announcement $announcement) use ($texts, $canTranslate): array {
+            $title = $texts[$announcement->contentKey('title')];
             $body = $texts[$announcement->contentKey('body')];
             $html = HelpArticle::bodyHtml($body['text']);
 
-            return [...$announcement->toArray(), 'title' => $texts[$announcement->contentKey('title')]['text'],
-                'body' => $body['translation_status'] === 'translated' ? $html : $body['text'], 'body_html' => $html];
+            return [...$announcement->toArray(), 'title' => $title['text'],
+                'body' => $body['translation_status'] === 'translated' ? $html : $body['text'], 'body_html' => $html,
+                'translation_pending' => $canTranslate && ($title['translation_status'] !== 'translated' || $body['translation_status'] !== 'translated')];
         })])->header('Cache-Control', 'no-store');
     }
 

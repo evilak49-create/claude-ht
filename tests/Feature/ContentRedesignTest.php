@@ -72,15 +72,19 @@ class ContentRedesignTest extends TestCase
         Livewire::test(CreateAnnouncement::class)->fillForm(['title' => '维护通知', 'body' => '<p>明天恢复。</p>'])
             ->call('create')->assertHasNoFormErrors();
         $announcement = Announcement::where('title', '维护通知')->firstOrFail();
-        $this->getJson('/api/v1/announcements?language=en')->assertOk()->assertJsonPath('data.0.title', '维护通知');
+        $this->getJson('/api/v1/announcements?language=en')->assertOk()
+            ->assertJsonPath('data.0.title', '维护通知')->assertJsonPath('data.0.translation_pending', true);
+        $this->getJson('/api/v1/announcements?language=zh-CN')->assertOk()->assertJsonPath('data.0.translation_pending', false);
         foreach (['title', 'body'] as $field) {
             $key = $announcement->contentKey($field);
-            Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $key && $job->language === 'en');
+            Queue::assertPushedOn(TranslateContent::ANNOUNCEMENTS_QUEUE, TranslateContent::class,
+                fn (TranslateContent $job) => $job->key === $key && $job->language === 'en');
             app()->call([new TranslateContent($key, 'en', ContentSource::findOrFail($key)->version), 'handle']);
         }
 
         $this->getJson('/api/v1/announcements?language=en')->assertOk()
-            ->assertJsonPath('data.0.title', 'Maintenance notice')->assertJsonPath('data.0.body_html', '<p>Back tomorrow.</p>');
+            ->assertJsonPath('data.0.title', 'Maintenance notice')->assertJsonPath('data.0.body_html', '<p>Back tomorrow.</p>')
+            ->assertJsonPath('data.0.translation_pending', false);
         $this->withToken(User::factory()->create()->issueApiToken())->getJson('/api/v1/member/announcements?language=en')
             ->assertOk()->assertJsonPath('data.0.title', 'Maintenance notice');
     }
