@@ -4,8 +4,8 @@
     @endif
     @forelse ($messages as $message)
         <x-filament::section>
-            <x-slot name="heading">{{ $message['subject'] ?: '无主题' }}</x-slot>
-            <div class="overflow-x-auto break-words">{!! $message['html'] !!}</div>
+            <x-slot name="heading"><span class="break-words">{{ $message['subject'] ?: '无主题' }}</span></x-slot>
+            @include('filament.rental-mail-body', ['message' => $message])
         </x-filament::section>
     @empty
         @unless ($failed)

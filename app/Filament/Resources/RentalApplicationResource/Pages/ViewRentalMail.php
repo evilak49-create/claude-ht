@@ -40,7 +40,7 @@ class ViewRentalMail extends Page
                 if ($index < ($page - 1) * 10) {
                     continue;
                 }
-                $messages[] = ['subject' => $message['subject'], 'html' => RentalMailbox::preview($message['html'])];
+                $messages[] = $message;
                 if (count($messages) > 10) {
                     break;
                 }

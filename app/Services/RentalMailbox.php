@@ -3,11 +3,11 @@
 namespace App\Services;
 
 use App\Models\RentalApplication;
+use DOMXPath;
 use Generator;
 use Illuminate\Support\Facades\Http;
+use Masterminds\HTML5;
 use RuntimeException;
-use Symfony\Component\HtmlSanitizer\HtmlSanitizer;
-use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
 use Webklex\PHPIMAP\ClientManager;
 
 class RentalMailbox
@@ -35,13 +35,40 @@ class RentalMailbox
 
     public static function preview(string $html): string
     {
-        $settings = (new HtmlSanitizerConfig)->allowSafeElements()
-            ->dropElement('img')->dropElement('picture')->dropElement('form')->dropElement('svg')
-            ->dropElement('iframe')->dropElement('style')->dropElement('script')
-            ->dropElement('video')->dropElement('audio')->dropElement('link')
-            ->dropAttribute('style', '*')->dropAttribute('href', '*')->dropAttribute('background', '*');
+        $parser = new HTML5(['disable_html_ns' => true]);
+        $document = $parser->loadHTML($html);
+        $xpath = new DOMXPath($document);
+        foreach ($xpath->query('//script | //iframe | //object | //embed | //base | //link | //meta | //comment()') as $node) {
+            $node->parentNode->removeChild($node);
+        }
+        foreach ($xpath->query('//@*') as $attribute) {
+            $name = strtolower($attribute->localName);
+            if (str_starts_with($name, 'on') || in_array($name, ['href', 'action', 'formaction', 'ping', 'srcdoc', 'srcset'], true)
+                || ($name === 'src' && ! preg_match('~\Adata:image/(?:png|jpeg|gif|webp);base64,~i', $attribute->value))) {
+                $attribute->ownerElement->removeAttributeNode($attribute);
+            }
+        }
 
-        return (new HtmlSanitizer($settings))->sanitize($html);
+        $head = $document->getElementsByTagName('head')->item(0);
+        if ($head === null) {
+            $head = $document->createElement('head');
+            $document->documentElement->insertBefore($head, $document->documentElement->firstChild);
+        }
+        $policy = $document->createElement('meta');
+        $policy->setAttribute('http-equiv', 'Content-Security-Policy');
+        $policy->setAttribute('content', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'");
+        $head->insertBefore($policy, $head->firstChild);
+
+        return preg_replace('~https?://[^\s"<>]+/magic-link[^\s"<>]*~i', '[登录链接]', $parser->saveHTML($document));
+    }
+
+    public function latest(RentalApplication $application): ?array
+    {
+        foreach ($this->messages($application) as $message) {
+            return $message;
+        }
+
+        return null;
     }
 
     public function invitation(RentalApplication $application): ?string

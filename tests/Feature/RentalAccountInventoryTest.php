@@ -183,6 +183,35 @@ class RentalAccountInventoryTest extends TestCase
         $this->assertSame('https://example.test/invite/team', $mailbox->invitation($application));
     }
 
+    public function test_mail_preview_preserves_full_subject_and_rich_text_in_both_admin_entries(): void
+    {
+        $operator = Administrator::query()->create(['name' => 'Ops', 'email' => 'ops@example.test', 'password' => 'password']);
+        $this->actingAs($operator, 'admin');
+        $application = $this->application(['account_email' => 'member@gmail.com', 'mailbox_provider' => 'gmail']);
+        $account = RentalAccount::register($application, null);
+        $subject = 'Complete official email subject with no abbreviation';
+        $html = '<style>.bill{color:#345678}</style><table class="bill"><tr><td style="padding:24px"><strong>完整正文</strong><a href="https://example.test/magic-link#private">Sign in</a></td></tr></table><script>window.fixtureUnsafeScript=true</script>';
+        $mail = $this->partialMock(RentalMailbox::class);
+        $mail->shouldReceive('messages')->andReturnUsing(function () use ($subject, $html) {
+            yield ['subject' => $subject, 'html' => $html];
+            yield ['subject' => 'Older official message', 'html' => '<p>Older body</p>'];
+        });
+
+        $details = $this->get(\App\Filament\Resources\RentalApplicationResource::getUrl('mail', ['record' => $application]));
+        $details->assertOk()->assertSee($subject)->assertSee('Older official message')->assertSee('完整正文')
+            ->assertSee('padding:24px')->assertSee('.bill{color:#345678}')->assertSee('sandbox=""', false)
+            ->assertDontSee('magic-link#private')->assertDontSee('fixtureUnsafeScript');
+
+        $testAction = TestAction::make('latestMail')->table($account);
+        $component = Livewire::test(ListRentalAccounts::class)->mountAction($testAction)->assertActionMounted($testAction);
+        $modal = $component->invade()->getMountedAction()->getModalContent()->render();
+        $this->assertStringContainsString($subject, $modal);
+        $this->assertStringContainsString('padding:24px', $modal);
+        $this->assertStringContainsString('sandbox=""', $modal);
+        $this->assertStringNotContainsString('Older official message', $modal);
+        $this->assertStringNotContainsString('magic-link#private', $modal);
+    }
+
     private function application(array $attributes): RentalApplication
     {
         $project = RentalProject::query()->create([

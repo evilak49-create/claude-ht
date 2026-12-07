@@ -11,6 +11,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Contracts\View\View;
 use Throwable;
 
 class RentalAccountResource extends AdminResource
@@ -46,7 +47,21 @@ class RentalAccountResource extends AdminResource
                 Action::make('expire')->label('标记为过期')->authorize('update')->requiresConfirmation()->color('danger')
                     ->visible(fn (RentalAccount $record) => $record->status !== 'expired')
                     ->action(fn (RentalAccount $record) => $record->markExpired()),
+                Action::make('latestMail')->label('最新邮件')->modalHeading('最新邮件')->modalWidth('4xl')
+                    ->authorize('update')->modalSubmitAction(false)->modalCancelActionLabel('关闭')
+                    ->modalContent(self::latestMail(...)),
             ]);
+    }
+
+    private static function latestMail(RentalAccount $record): View
+    {
+        try {
+            $message = app(RentalMailbox::class)->latest($record->application);
+        } catch (Throwable) {
+            return view('filament.rental-latest-mail', ['failed' => true, 'message' => null]);
+        }
+
+        return view('filament.rental-latest-mail', ['failed' => false, 'message' => $message]);
     }
 
     private static function invitation(RentalAccount $record): ?string
