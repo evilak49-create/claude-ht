@@ -16,6 +16,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class LanguageEntryResource extends AdminResource
 {
@@ -41,7 +42,11 @@ class LanguageEntryResource extends AdminResource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([
+        return $table->modifyQueryUsing(fn (Builder $query, ListLanguageEntries $livewire) => $query->addSelect([
+            'pack_sync_status' => DB::table('content_translations')->select('status')
+                ->whereColumn('content_key', 'content_sources.key')->whereColumn('source_version', 'content_sources.version')
+                ->where('language_code', $livewire->languageCode()),
+        ]))->columns([
             TextColumn::make('key')->label('文案位置')->searchable()->formatStateUsing(fn (string $state): string => substr($state, 5)),
             TextColumn::make('source_text')->label('简体中文')->searchable()->wrap(),
             TextColumn::make('translation')->label('译文')->wrap()->placeholder('—')
@@ -49,8 +54,13 @@ class LanguageEntryResource extends AdminResource
                 ->searchable(query: fn (Builder $query, string $search, ListLanguageEntries $livewire): Builder =>
                     $query->whereIn('key', $livewire->translationKeys($search))),
             TextColumn::make('status')->label('翻译状态')->badge()
-                ->state(fn (ContentSource $record, ListLanguageEntries $livewire): string => $livewire->languageCode() === ContentCatalog::DEFAULT_LANGUAGE
-                    ? '源文案' : ($livewire->translation($record->key) === null ? '回退中文' : '已翻译'))
+                ->state(fn (ContentSource $record, ListLanguageEntries $livewire): string => match (true) {
+                    $livewire->languageCode() === ($record->pack_source_locale ?? ContentCatalog::DEFAULT_LANGUAGE) => '源文案',
+                    $record->pack_source_locale !== null && $record->pack_sync_status === 'failed' => '翻译失败',
+                    $record->pack_source_locale !== null && $record->pack_sync_status !== 'translated' => '待同步',
+                    $livewire->translation($record->key) === null => '回退中文',
+                    default => '已翻译',
+                })
                 ->color(AdminStatus::color(...)),
         ])
             ->filters([

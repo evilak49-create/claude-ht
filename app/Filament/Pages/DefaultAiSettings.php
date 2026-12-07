@@ -5,7 +5,7 @@ namespace App\Filament\Pages;
 use App\Jobs\QueueLanguageTranslations;
 use App\Models\SystemConfiguration;
 use App\Services\ContentAi;
-use App\Services\ContentCatalog;
+use App\Models\ContentLanguage;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
@@ -66,10 +66,8 @@ class DefaultAiSettings extends SystemSettingsPage
 
         SystemConfiguration::write(ContentAi::CONFIGURATION_KEY, $settings);
         $this->data['key'] = null;
-        foreach (app(ContentCatalog::class)->languages()->pluck('code') as $language) {
-            if ($language !== ContentCatalog::DEFAULT_LANGUAGE) {
-                QueueLanguageTranslations::dispatch($language)->afterCommit();
-            }
+        foreach (ContentLanguage::query()->pluck('code') as $language) {
+            QueueLanguageTranslations::dispatch($language)->afterCommit();
         }
         Notification::make()->success()->title('连接测试通过，默认 AI 已启用')->send();
     }

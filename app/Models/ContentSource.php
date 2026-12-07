@@ -12,7 +12,7 @@ class ContentSource extends Model
 
     protected $keyType = 'string';
 
-    protected $fillable = ['key', 'source_text', 'version'];
+    protected $fillable = ['key', 'source_text', 'version', 'pack_source_locale', 'pack_source_text'];
 
     protected function casts(): array
     {

@@ -18,7 +18,7 @@ class FrontendCopy
         if ($this->isPack($record)) {
             $key = substr($record->key, strlen(self::PACK_PREFIX));
 
-            return $this->catalog->languages()->mapWithKeys(fn (ContentLanguage $language) => [
+            return ContentLanguage::query()->get()->mapWithKeys(fn (ContentLanguage $language) => [
                 $language->code => $language->pack[$key] ?? '',
             ])->all();
         }
@@ -65,6 +65,45 @@ class FrontendCopy
             }
 
             return $saved;
+        }, 3);
+    }
+
+    public function saveLinkedPack(ContentSource $record, string $code, string $text): ContentSource
+    {
+        return DB::transaction(function () use ($record, $code, $text): ContentSource {
+            $languages = ContentLanguage::query()->orderBy('code')->lockForUpdate()->get()->keyBy('code');
+            $language = $languages->get($code);
+            $record = ContentSource::query()->lockForUpdate()->findOrFail($record->key);
+            abort_unless($language && $this->isPack($record), 404);
+
+            if (blank($text) || ! self::preservesPlaceholders($record->source_text, $text)) {
+                throw ValidationException::withMessages(['data.text' => '请填写文案，并保留原文中的占位符。']);
+            }
+
+            $key = substr($record->key, strlen(self::PACK_PREFIX));
+            $pack = $language->pack;
+            if (($pack[$key] ?? null) !== $text) {
+                $pack[$key] = $text;
+                $language->update(['pack' => $pack, 'pack_version' => $language->pack_version + 1]);
+                if ($code === ContentCatalog::DEFAULT_LANGUAGE) {
+                    ContentLanguage::query()->whereKeyNot($code)->increment('pack_version');
+                }
+
+                $record->update([
+                    'source_text' => $code === ContentCatalog::DEFAULT_LANGUAGE ? $text : $record->source_text,
+                    'version' => $record->version + 1,
+                    'pack_source_locale' => $code,
+                    'pack_source_text' => $text,
+                ]);
+            }
+
+            if ($record->pack_source_locale !== null) {
+                foreach ($languages as $target) {
+                    $this->catalog->queueTranslation($record, $target->code);
+                }
+            }
+
+            return $record;
         }, 3);
     }
 

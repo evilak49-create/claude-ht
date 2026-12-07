@@ -133,17 +133,19 @@ class ContentCatalog
 
     public function queueTranslation(ContentSource $source, string $language, bool $refreshSeededPack = false, ?array $pack = null): bool
     {
-        if ($language === self::DEFAULT_LANGUAGE || $source->source_text === '' || in_array($source->key, self::SETTINGS, true)) {
+        $linkedPack = $source->pack_source_locale !== null;
+        $origin = $source->pack_source_locale ?? self::DEFAULT_LANGUAGE;
+        if ($language === $origin || ($source->pack_source_text ?? $source->source_text) === '' || in_array($source->key, self::SETTINGS, true)) {
             return false;
         }
 
         $current = DB::table('content_translations')->where('content_key', $source->key)->where('language_code', $language)->first();
-        if ($current && ($current->status === 'manual' || (int) $current->source_version > $source->version ||
+        if ($current && ((! $linkedPack && $current->status === 'manual') || (int) $current->source_version > $source->version ||
                 ((int) $current->source_version === $source->version && in_array($current->status, ['translated', 'source'], true)))) {
             return false;
         }
 
-        if ($current === null && str_starts_with($source->key, FrontendCopy::PACK_PREFIX)) {
+        if (! $linkedPack && $current === null && str_starts_with($source->key, FrontendCopy::PACK_PREFIX)) {
             $key = substr($source->key, strlen(FrontendCopy::PACK_PREFIX));
             $pack ??= ContentLanguage::find($language)?->pack ?? [];
             if (isset($pack[$key]) && (! $refreshSeededPack || $pack[$key] !== FrontendCopy::seededTranslation($language, $key))) {

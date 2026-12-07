@@ -138,7 +138,7 @@ class ContentRedesignTest extends TestCase
             ->assertJsonFragment(['id' => $announcement->id, 'body_html' => '<p><strong>正文</strong></p>']);
 
         Livewire::test(EditLanguageEntry::class, ['record' => 'pack.home'])
-            ->fillForm(['source_text' => '<p>首页</p>', 'translation' => '<p><strong>Start</strong></p>'])
+            ->fillForm(['text' => '<p><strong>Start</strong></p>'])
             ->call('save')->assertHasNoFormErrors();
         $this->getJson('/api/v1/languages/en/pack')->assertJsonPath('data.messages.home', 'Start');
 

@@ -11,6 +11,7 @@ use App\Filament\Resources\RentalProjectResource;
 use App\Filament\Resources\RentalProjectResource\Pages\EditRentalProject;
 use App\Filament\Resources\SiteContentResource\Pages\EditSiteContent;
 use App\Jobs\TranslateContent;
+use App\Jobs\QueueLanguageTranslations;
 use App\Models\Administrator;
 use App\Models\ContentLanguage;
 use App\Models\ContentSource;
@@ -287,9 +288,60 @@ class ContentSupportTest extends TestCase
         $this->assertSame($english->pack_version, $english->fresh()->pack_version);
 
         Livewire::withQueryParams(['language' => 'en'])->test(EditLanguageEntry::class, ['record' => 'pack.home'])
-            ->fillForm(['translation' => 'Start'])->call('save')->assertHasNoFormErrors();
+            ->fillForm(['text' => 'Start'])->call('save')->assertHasNoFormErrors();
         $this->getJson('/api/v1/languages/en/pack')->assertOk()
             ->assertJsonPath('data.messages.home', 'Start')->assertJsonPath('data.version', $english->pack_version + 1);
+    }
+
+    public function test_a_saved_pack_entry_syncs_all_other_languages_from_the_latest_edit(): void
+    {
+        $this->actingAs(Administrator::query()->create([
+            'name' => 'Pack Editor', 'email' => 'pack-sync@example.com', 'password' => 'test-admin-password',
+        ]), 'admin');
+        Queue::fake();
+        config(['content-ai.endpoint' => null, 'content-ai.model' => null]);
+        ContentLanguage::create(['code' => 'af', 'label' => 'Afrikaans', 'enabled' => false, 'pack' => [], 'pack_version' => 1]);
+        $source = ContentSource::findOrFail('pack.home');
+        app(FrontendCopy::class)->save($source, $source->source_text, ['es' => 'Old manual home']);
+
+        Livewire::withQueryParams(['language' => 'zh-CN'])->test(EditLanguageEntry::class, ['record' => $source->key])
+            ->fillForm(['text' => '门户'])->call('save')->assertHasNoFormErrors();
+        $chineseEdit = $source->fresh();
+        Queue::assertNothingPushed();
+        $this->getJson('/api/v1/languages/zh-CN/pack')->assertOk()->assertJsonPath('data.messages.home', '门户');
+
+        config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
+        app()->call([new QueueLanguageTranslations('es'), 'handle']);
+        app()->call([new QueueLanguageTranslations('af'), 'handle']);
+        foreach (['es', 'af'] as $language) {
+            Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) =>
+                $job->key === $source->key && $job->language === $language && $job->version === $chineseEdit->version);
+        }
+
+        Http::fake(['example.test/*' => Http::sequence()
+            ->push(['choices' => [['message' => ['content' => 'Portal ES']]]])
+            ->push(['choices' => [['message' => ['content' => '新入口']]]])
+            ->push(['choices' => [['message' => ['content' => 'Nieuwe ingang']]]])]);
+        app()->call([new TranslateContent($source->key, 'es', $chineseEdit->version), 'handle']);
+        $this->getJson('/api/v1/languages/es/pack')->assertOk()->assertJsonPath('data.messages.home', 'Portal ES');
+
+        Livewire::withQueryParams(['language' => 'en'])->test(EditLanguageEntry::class, ['record' => $source->key])
+            ->fillForm(['text' => 'New entry'])->call('save')->assertHasNoFormErrors();
+        $latest = $source->fresh();
+        $this->assertSame('en', $latest->pack_source_locale);
+        $this->assertSame('New entry', $latest->pack_source_text);
+        foreach (ContentLanguage::query()->whereKeyNot('en')->pluck('code') as $language) {
+            Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) =>
+                $job->key === $source->key && $job->language === $language && $job->version === $latest->version);
+        }
+        app()->call([new TranslateContent($source->key, 'af', $chineseEdit->version), 'handle']);
+        app()->call([new TranslateContent($source->key, 'zh-CN', $latest->version), 'handle']);
+        app()->call([new TranslateContent($source->key, 'af', $latest->version), 'handle']);
+        Http::assertSentCount(3);
+        $this->assertSame('Nieuwe ingang', ContentLanguage::findOrFail('af')->pack['home']);
+        $this->assertSame('新入口', $source->fresh()->source_text);
+        $this->getJson('/api/v1/languages/zh-CN/pack')->assertOk()->assertJsonPath('data.messages.home', '新入口');
+        $this->getJson('/api/v1/languages/en/pack')->assertOk()->assertJsonPath('data.messages.home', 'New entry');
     }
 
     public function test_article_center_classifies_articles_without_changing_active_rental_terms(): void
