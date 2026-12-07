@@ -32,6 +32,30 @@ class SystemConfigurationTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_deepseek_is_prefilled_and_requires_a_key_before_activation(): void
+    {
+        $this->authenticateAdmin();
+        Queue::fake();
+        config(['content-ai.endpoint' => null, 'content-ai.model' => null, 'content-ai.key' => null]);
+        $this->mock(PublicServiceEndpoint::class)->shouldReceive('requestOptions')
+            ->with(ContentAi::DEEPSEEK_ENDPOINT)->once()->andReturn([]);
+        Http::fake([ContentAi::DEEPSEEK_ENDPOINT => Http::response(['choices' => [['message' => ['content' => 'OK']]]])]);
+
+        $form = Livewire::test(DefaultAiSettings::class)->assertSet('data.provider', 'DeepSeek')
+            ->assertSet('data.endpoint', ContentAi::DEEPSEEK_ENDPOINT)->assertSet('data.model', ContentAi::DEEPSEEK_MODEL);
+        $this->assertFalse(app(ContentAi::class)->configured());
+        $form->call('save')->assertHasErrors('data.key');
+        Http::assertNothingSent();
+        Queue::assertNothingPushed();
+
+        $form->set('data.key', 'deepseek-test-key')->call('save')->assertHasNoErrors()->assertSet('data.key', null);
+        $this->assertTrue(app(ContentAi::class)->configured());
+        Http::assertSent(fn (Request $request) => $request->url() === ContentAi::DEEPSEEK_ENDPOINT
+            && $request->hasHeader('Authorization', 'Bearer deepseek-test-key')
+            && $request['model'] === ContentAi::DEEPSEEK_MODEL && $request['thinking'] === ['type' => 'disabled']);
+        Queue::assertPushed(QueueLanguageTranslations::class);
+    }
+
     public function test_only_successful_ai_configuration_activates_and_the_key_is_secret(): void
     {
         $this->authenticateAdmin();

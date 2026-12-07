@@ -92,4 +92,6 @@
 
 Filament 的「内容与客服」包含「站点文案」「帮助文章」「语言包」。运营编辑站点和文章的简体中文原文，并指定帮助排序、发布状态和收款地址文章。客服头像可填写 HTTPS 图片地址或站内绝对路径。界面语言键由语言包管理。
 
-服务端配置 `CONTENT_AI_ENDPOINT` 为支持 Chat Completions 请求、返回 `choices[0].message.content` 的完整地址，`CONTENT_AI_MODEL` 为模型名，`CONTENT_AI_KEY` 为服务凭据，`CONTENT_AI_TIMEOUT` 默认 15 秒。启用数据库队列或兼容队列，并运行 `php artisan queue:work`。保存原文后会为已启用的其他语言提交翻译任务；启用新语言后回补当前原文。首次接入 AI 或需要手动重新派发缺失及失败译文时运行 `php artisan content:translate`，也可加 `--language=en`。初始中英文语言包与站点内容随数据库迁移写入。
+后台「默认 AI」预填 DeepSeek 官方 Chat Completions 地址 `https://api.deepseek.com/chat/completions` 和模型 `deepseek-flash`。在后台填入 DeepSeek API 密钥并点击「测试并启用」，连接通过后会加密保存配置并安排补译。环境变量接入可填写 `CONTENT_AI_KEY`。使用其他兼容服务时可配置完整地址 `CONTENT_AI_ENDPOINT` 和模型 `CONTENT_AI_MODEL`，响应须包含 `choices[0].message.content`。`CONTENT_AI_TIMEOUT` 默认 15 秒。
+
+启用数据库队列或兼容队列，并运行 `php artisan queue:work`。保存原文后系统会安排翻译，启用新语言后会补译现有原文。需要重新派发缺失或失败的译文时可运行 `php artisan content:translate`，也可加 `--language=en`。初始中英文语言包与站点内容随数据库迁移写入。

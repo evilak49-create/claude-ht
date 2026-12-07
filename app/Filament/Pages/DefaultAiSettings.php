@@ -31,10 +31,10 @@ class DefaultAiSettings extends SystemSettingsPage
             Section::make('服务配置')->description('客服对话和语言包翻译使用此配置。')->schema([
                 TextInput::make('provider')->label('服务商')->required()->maxLength(80),
                 TextInput::make('endpoint')->label('聊天接口地址')->url()->required()->maxLength(500)
-                    ->placeholder('https://api.example.com/v1/chat/completions'),
+                    ->placeholder(ContentAi::DEEPSEEK_ENDPOINT),
                 TextInput::make('model')->label('模型')->required()->maxLength(120),
                 TextInput::make('key')->label('API 密钥')->password()->maxLength(2048)
-                    ->helperText('留空时继续使用已保存的密钥。'),
+                    ->helperText('首次接入 DeepSeek 时填写 API 密钥。已保存密钥时可留空。'),
                 TextInput::make('timeout')->label('超时（秒）')->integer()->required()->minValue(1)->maxValue(120),
             ])->columns(2),
         ]);
@@ -56,6 +56,9 @@ class DefaultAiSettings extends SystemSettingsPage
                 throw ValidationException::withMessages(['data.key' => '更换服务域名时，请输入该服务的 API 密钥。']);
             }
             $settings['key'] = $current['key'];
+        }
+        if (ContentAi::isDeepSeekEndpoint($settings['endpoint']) && blank($settings['key'] ?? null)) {
+            throw ValidationException::withMessages(['data.key' => '请输入 DeepSeek API 密钥。']);
         }
         try {
             $ai->test($settings);
