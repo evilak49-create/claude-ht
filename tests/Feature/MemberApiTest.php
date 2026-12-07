@@ -90,12 +90,16 @@ class MemberApiTest extends TestCase
         $this->postJson('/api/v1/auth/register', $payload)->assertUnprocessable()->assertJsonValidationErrors('captcha_id');
 
         $captcha = $this->captcha();
-        $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha, 'captcha_answer' => 'WRONG'])
+        $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha, 'captcha_answer' => 'NOPE'])
             ->assertUnprocessable()->assertJsonValidationErrors('captcha_answer');
         $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha])
             ->assertUnprocessable()->assertJsonValidationErrors('captcha_answer');
 
         $captcha = $this->captcha();
+        foreach (['A7F', 'A7F9K'] as $invalidLength) {
+            $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha, 'captcha_answer' => $invalidLength])
+                ->assertUnprocessable()->assertJsonValidationErrors('captcha_answer');
+        }
         $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha])->assertCreated();
         $this->postJson('/api/v1/auth/register', [...$payload, ...$captcha, 'phone' => '+6588889999'])
             ->assertUnprocessable()->assertJsonValidationErrors('captcha_answer');
@@ -119,7 +123,7 @@ class MemberApiTest extends TestCase
 
     private function captcha(): array
     {
-        Str::createRandomStringsUsing(fn () => 'A7F9K');
+        Str::createRandomStringsUsing(fn (int $length) => substr('A7F9', 0, $length));
         try {
             $response = $this->getJson('/api/v1/auth/register/captcha')->assertOk()->assertJsonMissingPath('data.answer');
         } finally {
@@ -127,7 +131,7 @@ class MemberApiTest extends TestCase
         }
         $this->assertStringStartsWith('data:image/png;base64,', $response->json('data.image'));
 
-        return ['captcha_id' => $response->json('data.id'), 'captcha_answer' => 'a7f9k'];
+        return ['captcha_id' => $response->json('data.id'), 'captcha_answer' => 'a7f9'];
     }
 
     public function test_home_income_uses_credit_timestamp_in_singapore_and_excludes_deposits(): void

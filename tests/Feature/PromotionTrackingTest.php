@@ -69,7 +69,7 @@ class PromotionTrackingTest extends TestCase
         $visitor = (string) Str::uuid();
         $this->withHeader('User-Agent', 'TestAgent')->postJson('/api/v1/promotion/visit', ['channel' => $channel->id, 'visitor' => $visitor])->assertOk();
 
-        Str::createRandomStringsUsing(fn () => 'A7F9K');
+        Str::createRandomStringsUsing(fn () => 'A7F9');
         try {
             $captcha = $this->getJson('/api/v1/auth/register/captcha')->assertOk()->json('data.id');
         } finally {
@@ -77,7 +77,7 @@ class PromotionTrackingTest extends TestCase
         }
         $memberId = $this->postJson('/api/v1/auth/register', [
             'phone' => '+6589992222', 'password' => 'member-password', 'password_confirmation' => 'member-password',
-            'promotion_visitor' => $visitor, 'captcha_id' => $captcha, 'captcha_answer' => 'a7f9k',
+            'promotion_visitor' => $visitor, 'captcha_id' => $captcha, 'captcha_answer' => 'a7f9',
         ])->assertCreated()->json('data.member.id');
         $owner = User::query()->findOrFail($memberId);
         $project = \App\Models\RentalProject::query()->create([

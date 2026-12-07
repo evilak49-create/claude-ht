@@ -8,12 +8,14 @@ use Illuminate\Validation\ValidationException;
 
 class RegistrationCaptcha
 {
+    public const LENGTH = 4;
+
     private const TTL = 300;
 
     public function issue(): array
     {
         $id = (string) Str::uuid();
-        $answer = strtr(strtoupper(Str::random(5)), ['0' => '7', 'O' => 'X', 'I' => 'K', '1' => '4', 'L' => 'N']);
+        $answer = strtr(strtoupper(Str::random(self::LENGTH)), ['0' => '7', 'O' => 'X', 'I' => 'K', '1' => '4', 'L' => 'N']);
         $image = $this->image($answer);
         Cache::put($this->key($id), $this->digest($id, $answer), self::TTL);
 
@@ -55,8 +57,15 @@ class RegistrationCaptcha
             $transparent = imagecolorallocatealpha($glyph, 0, 0, 0, 127);
             imagefill($glyph, 0, 0, $transparent);
             imagechar($glyph, 5, 2, 1, $letter, imagecolorallocate($glyph, random_int(18, 52), 62, 42));
-            $rotated = imagerotate($glyph, random_int(-19, 19), $transparent);
-            imagecopyresampled($image, $rotated, 6 + $index * 22, random_int(3, 11), 0, 0, 19, 27, imagesx($rotated), imagesy($rotated));
+            $large = imagecreatetruecolor(26, 38);
+            imagealphablending($large, false);
+            imagesavealpha($large, true);
+            imagecopyresized($large, $glyph, 0, 0, 0, 0, 26, 38, 13, 19);
+
+            $rotated = imagerotate($large, random_int(-12, 12), $transparent);
+            $width = imagesx($rotated);
+            $height = imagesy($rotated);
+            imagecopy($image, $rotated, 15 + $index * 24 - intdiv($width, 2), 21 + random_int(-2, 2) - intdiv($height, 2), 0, 0, $width, $height);
         }
         ob_start();
         imagepng($image);

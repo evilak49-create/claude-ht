@@ -59,7 +59,7 @@ class MemberAccountController extends Controller
             'whatsapp' => ['nullable', 'string', self::PHONE_RULE],
             'promotion_visitor' => ['nullable', 'uuid'],
             'captcha_id' => ['required', 'uuid'],
-            'captcha_answer' => ['required', 'string', 'regex:/^[A-Za-z0-9]{5}$/D'],
+            'captcha_answer' => ['required', 'string', 'size:'.RegistrationCaptcha::LENGTH, 'alpha_num:ascii'],
         ]);
         $captcha->consume($data['captcha_id'], $data['captcha_answer']);
         $avatar = isset($data['avatar']) ? $this->storeAvatar($data['avatar']) : null;
