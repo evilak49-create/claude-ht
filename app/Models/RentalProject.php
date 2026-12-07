@@ -39,6 +39,7 @@ class RentalProject extends Model
             'pickup_fee_cents' => 'integer',
             'daily_cents' => 'integer',
             'days' => 'integer',
+            'minimum_subscription_days' => 'integer',
             'application_fields' => 'array',
             'is_open' => 'boolean',
             'show_on_home' => 'boolean',

@@ -1,6 +1,8 @@
 <?php
 
 use App\Models\RentalApplication;
+use App\Models\RentalAccount;
+use App\Services\BusinessCalendar;
 use App\Services\RentalWorkflow;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -34,12 +36,19 @@ Artisan::command('member:prune-tokens', function (): void {
     DB::table('member_api_tokens')->where('expires_at', '<=', now())->delete();
 })->purpose('Prune expired member API tokens');
 
+Artisan::command('rental:expire-accounts', function (): void {
+    $today = now(BusinessCalendar::TIMEZONE)->toDateString();
+    RentalAccount::query()->whereIn('status', ['idle', 'rented'])->where('subscription_ends_on', '<', $today)
+        ->eachById(fn (RentalAccount $account) => $account->markExpired());
+})->purpose('Expire accounts past their subscription date');
+
 Artisan::command('promotion:deliver', function (\App\Services\PromotionTracking $tracking): void {
     $tracking->deliverPending();
 })->purpose('Deliver pending channel tracking events');
 
 Schedule::command('promotion:deliver')->everyMinute()->withoutOverlapping();
 Schedule::command('rental:settle')->everyMinute()->withoutOverlapping();
+Schedule::command('rental:expire-accounts')->everyMinute()->withoutOverlapping();
 Schedule::command('promotions:settle-contests')->everyMinute()->withoutOverlapping();
 Schedule::command('payments:dispatch')->everyMinute()->withoutOverlapping();
 Schedule::command('member:prune-tokens')->daily()->withoutOverlapping();

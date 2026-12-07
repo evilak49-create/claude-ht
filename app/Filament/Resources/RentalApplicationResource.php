@@ -6,6 +6,7 @@ use App\Filament\AdminResource;
 use App\Filament\AdminStatus;
 use App\Filament\Resources\RentalApplicationResource\Pages\ListRentalApplications;
 use App\Filament\Resources\RentalApplicationResource\Pages\RejectRentalApplication;
+use App\Filament\Resources\RentalApplicationResource\Pages\ViewRentalMail;
 use App\Models\Administrator;
 use App\Models\RentalApplication;
 use App\Services\BusinessRule;
@@ -101,8 +102,16 @@ class RentalApplicationResource extends AdminResource
                     Section::make('账号资料')->visible(fn (): bool => self::canOperate())->schema([
                         TextEntry::make('account_details')->hiddenLabel()->state(self::accountFields(...))
                             ->placeholder('无申请字段'),
+                        TextEntry::make('mail_review_result')->label('AI 审核结果')->badge()
+                            ->state(fn (RentalApplication $record) => match ($record->mail_review_result) {
+                                'success' => '成功', 'failed' => '失败', default => '待审核',
+                            })->visible(fn (RentalApplication $record) => filled($record->mailbox_provider)),
+                        TextEntry::make('mail_review_reason')->label('审核说明')->visible(fn (RentalApplication $record) => filled($record->mail_review_reason)),
                     ]),
                 ])->modal()->modalSubmitAction(false)->extraModalFooterActions([
+                    Action::make('mail')->label('查看邮件详情')
+                        ->visible(fn (RentalApplication $record) => self::canOperate() && filled($record->mailbox_provider))
+                        ->url(fn (RentalApplication $record) => self::getUrl('mail', ['record' => $record])),
                     Action::make('approve')->label('通过')->color('success')->requiresConfirmation()
                         ->visible(fn (RentalApplication $record) => $record->status === 'pending')
                         ->authorize(fn (): bool => self::canOperate())
@@ -178,6 +187,7 @@ class RentalApplicationResource extends AdminResource
 
     public static function getPages(): array
     {
-        return ['index' => ListRentalApplications::route('/'), 'reject' => RejectRentalApplication::route('/{record}/reject')];
+        return ['index' => ListRentalApplications::route('/'), 'reject' => RejectRentalApplication::route('/{record}/reject'),
+            'mail' => ViewRentalMail::route('/{record}/mail')];
     }
 }

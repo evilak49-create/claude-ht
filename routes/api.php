@@ -4,6 +4,7 @@ use App\Http\Controllers\MemberAccountController;
 use App\Http\Controllers\MemberProjectsController;
 use App\Http\Controllers\MemberShopController;
 use App\Http\Controllers\MemberWalletController;
+use App\Http\Controllers\RentalOutlookController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
@@ -15,6 +16,7 @@ Route::prefix('v1')->group(function (): void {
 
     require __DIR__.'/content-public.php';
     Route::get('rentals/showcase', [MemberProjectsController::class, 'rentalShowcase']);
+    Route::get('rentals/outlook/callback', [RentalOutlookController::class, 'callback']);
     require __DIR__.'/payment-callbacks.php';
 
     Route::middleware('member')->group(function (): void {
@@ -35,6 +37,8 @@ Route::prefix('v1')->group(function (): void {
         Route::get('rentals/applications', [MemberProjectsController::class, 'rentals']);
         Route::get('rentals/applications/{application}', [MemberProjectsController::class, 'rental'])->whereNumber('application');
         Route::post('rentals/applications', [MemberProjectsController::class, 'apply'])->middleware('member.idempotent');
+        Route::post('rentals/outlook/authorize', [RentalOutlookController::class, 'authorizeMailbox']);
+        Route::get('rentals/outlook/status', [RentalOutlookController::class, 'status']);
 
         Route::prefix('shop')->controller(MemberShopController::class)->group(function (): void {
             Route::get('products', 'products');

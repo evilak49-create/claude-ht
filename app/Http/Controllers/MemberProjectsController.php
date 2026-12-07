@@ -61,6 +61,10 @@ class MemberProjectsController extends Controller
         ]);
         $language = $this->language($request);
         $record = $workflow->apply($request->user(), $data, $language, $request->ip())->load('rentalProject:id,icon_url');
+        if ($record->mailbox_provider) {
+            \App\Jobs\ReviewRentalMailbox::dispatch($record->id);
+            $record->refresh()->load('rentalProject:id,icon_url');
+        }
 
         return response()->json(['data' => $this->rentalRecord($record, $language)], 201);
     }
@@ -143,6 +147,8 @@ class MemberProjectsController extends Controller
 
         return [
             ...$this->projectSummary($project, $texts),
+            'mailbox_application' => filled($project->official_mail_domain),
+            'outlook_authorization' => filled($project->official_mail_domain) && app(\App\Services\RentalOutlook::class)->configured(),
             ...($project instanceof RentalProject ? ['application_fields' => array_map(function (array $field) use ($texts, $prefix): array {
                 $label = $texts[$prefix.'.fields.'.$field['key']];
                 $field['label'] = $label['text'];

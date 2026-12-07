@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\RentalApplication;
+use App\Models\RentalAccount;
 use App\Models\RentalProject;
 use App\Models\User;
 use DateTimeInterface;
@@ -16,6 +17,7 @@ class RentalWorkflow
         private readonly Wallet $wallet,
         private readonly ContentCatalog $content,
         private readonly Promotions $promotions,
+        private readonly RentalOutlook $outlook,
     ) {}
 
     public function apply(User $member, array $data, string $language, ?string $submissionIp = null): RentalApplication
@@ -40,8 +42,10 @@ class RentalWorkflow
                 throw new BusinessRule('rental_terms_changed', '租赁条款已更新，请重新阅读并确认。', $terms);
             }
 
+            $mailbox = $project->official_mail_domain ? $this->mailbox($member, $project, $data['account_data']) : [];
+            $fields = $mailbox ? [['key' => 'email', 'label' => '邮箱', 'type' => 'email', 'required' => true]] : $project->application_fields;
             $rules = [];
-            foreach ($project->application_fields as $field) {
+            foreach ($fields as $field) {
                 $rules[$field['key']] = [
                     ($field['required'] ?? false) ? 'required' : 'nullable',
                     'string',
@@ -54,7 +58,7 @@ class RentalWorkflow
                 ];
             }
 
-            if (array_diff_key($data['account_data'], $rules)) {
+            if (! $mailbox && array_diff_key($data['account_data'], $rules)) {
                 throw ValidationException::withMessages(['account_data' => '申请包含当前项目未配置的字段。']);
             }
 
@@ -72,14 +76,44 @@ class RentalWorkflow
                 'daily_cents' => $project->daily_cents,
                 'days' => $project->days,
                 'account_data' => $details['account_data'] ?? [],
-                'application_fields' => $project->application_fields,
+                'application_fields' => $fields,
                 'terms_version' => $terms['version'],
                 'terms_snapshot' => $terms['text'],
-            ])->refresh();
+            ] + $mailbox)->refresh();
         }, 3);
     }
 
-    public function review(int $id, int $administratorId, bool $approve, ?string $reason = null): void
+    private function mailbox(User $member, RentalProject $project, array $values): array
+    {
+        $email = is_string($values['email'] ?? null) ? strtolower(trim($values['email'])) : '';
+        $provider = RentalMailRules::provider($email);
+        if (! filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254 || ! $provider) {
+            throw ValidationException::withMessages(['account_data.email' => '请填写 Gmail 或 Outlook 邮箱。']);
+        }
+        $reservation = hash('sha256', $project->id.':'.$email);
+        if (RentalApplication::query()->where('mailbox_reservation', $reservation)->exists()) {
+            throw new BusinessRule('rental_mailbox_in_use', '该邮箱已在本项目提交申请或入库。');
+        }
+        if ($provider === 'gmail') {
+            $password = is_string($values['app_password'] ?? null) ? str_replace(' ', '', $values['app_password']) : '';
+            if (! preg_match('/\A[a-zA-Z0-9]{16}\z/', $password)) {
+                throw ValidationException::withMessages(['account_data.app_password' => '请填写 16 位 Google 应用专用密码。']);
+            }
+            $credential = ['app_password' => $password];
+        } else {
+            $credential = $this->outlook->credential($member->id, $project->id, $email);
+            if (! $credential) {
+                throw ValidationException::withMessages(['account_data.email' => '请先授权该 Outlook 邮箱。']);
+            }
+        }
+
+        return [
+            'account_email' => $email, 'mailbox_provider' => $provider, 'mailbox_credentials' => $credential,
+            'mailbox_reservation' => $reservation,
+        ];
+    }
+
+    public function review(int $id, ?int $administratorId, bool $approve, ?string $reason = null): void
     {
         if (! $approve && blank($reason)) {
             throw ValidationException::withMessages(['reason' => '请填写审核未通过的原因。']);
@@ -108,9 +142,15 @@ class RentalWorkflow
                     'next_payout_at' => $firstPayout,
                     'expires_at' => $firstPayout->addDays($application->days - 1),
                 ]);
+            } else {
+                $application->mailbox_reservation = null;
+                $application->mailbox_credentials = null;
             }
 
             $application->save();
+            if ($approve && $application->account_email && $application->mailbox_provider) {
+                RentalAccount::register($application, $application->subscription_ends_on);
+            }
             if ($approve && $user->first_rental_at === null) {
                 $user->forceFill(['first_rental_at' => $now])->save();
                 app(PromotionTracking::class)->member($user, 'first_rental');

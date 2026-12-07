@@ -17,12 +17,13 @@ class RentalApplication extends Model
 
     protected $guarded = [];
 
-    protected $hidden = ['account_data', 'terms_snapshot', 'submission_ip', 'submission_country'];
+    protected $hidden = ['account_data', 'terms_snapshot', 'submission_ip', 'submission_country', 'mailbox_reservation', 'mailbox_credentials'];
 
     protected function casts(): array
     {
         return [
             'account_data' => 'encrypted:array',
+            'mailbox_credentials' => 'encrypted:array',
             'application_fields' => 'array',
             'approved_at' => 'immutable_datetime',
             'reviewed_at' => 'immutable_datetime',
@@ -46,5 +47,10 @@ class RentalApplication extends Model
     public function shopItem(): HasOne
     {
         return $this->hasOne(ShopItem::class);
+    }
+
+    public function rentalAccount(): HasOne
+    {
+        return $this->hasOne(RentalAccount::class);
     }
 }

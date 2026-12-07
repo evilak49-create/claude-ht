@@ -21,6 +21,7 @@ use App\Models\PromotionChannel;
 use App\Models\PromotionDomain;
 use App\Models\PromotionSetting;
 use App\Models\RentalApplication;
+use App\Models\RentalAccount;
 use App\Models\RentalProject;
 use App\Models\ShopItem;
 use App\Models\ShopOrder;
@@ -76,6 +77,7 @@ final class AdminAccess
         WithdrawalSetting::class => ['funds.configure', 'funds.configure'],
         RentalProject::class => ['projects.manage', 'projects.manage'],
         RentalApplication::class => ['orders.view', 'rentals.manage'],
+        RentalAccount::class => ['rentals.manage', 'rentals.manage'],
         ShopItem::class => ['orders.view', 'rentals.manage'],
         ShopOrder::class => ['orders.view', 'rentals.manage'],
         AgentContest::class => ['promotions.view', 'promotions.manage'],

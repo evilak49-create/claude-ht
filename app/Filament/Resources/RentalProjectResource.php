@@ -11,6 +11,7 @@ use App\Models\HelpArticle;
 use App\Models\Administrator;
 use App\Models\RentalProject;
 use App\Services\ContentCatalog;
+use App\Services\RentalMailRules;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Facades\Filament;
@@ -60,6 +61,23 @@ class RentalProjectResource extends AdminResource
                 ->helperText('免费提货请填写 0。'),
             self::usd('daily_cents', '每日佣金', 0.01)->required(),
             TextInput::make('days')->label('发放天数')->integer()->minValue(1)->maxValue(3650)->default(30)->required(),
+            TextInput::make('minimum_subscription_days')->label('最低有效天数')->integer()->minValue(0)->maxValue(3650)->default(0)->required(),
+            TextInput::make('official_mail_domain')->label('官方邮件')->maxLength(253)
+                ->rule('regex:/\A(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,63}\z/i')
+                ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? strtolower(trim($state)) : null)
+                ->helperText('填写官方发件域名，例如 example.com。配置后，自带账号申请使用邮箱流程。'),
+            TextInput::make('subscription_date_pattern')->label('订阅日期正则')->maxLength(1000)
+                ->rules([fn (): \Closure => function ($attribute, $value, $fail): void {
+                    if (@preg_match(RentalMailRules::pattern($value), '') === false) {
+                        $fail('订阅日期正则格式无效。');
+                    }
+                }])->helperText('填写正则表达式正文，用第一个捕获组提取日期。'),
+            TextInput::make('official_invitation_pattern')->label('登录链接正则')->maxLength(1000)
+                ->rules([fn (): \Closure => function ($attribute, $value, $fail): void {
+                    if (@preg_match(RentalMailRules::pattern($value), '') === false) {
+                        $fail('登录链接正则格式无效。');
+                    }
+                }])->helperText('填写官方邀请或委托授权链接的正则表达式。'),
             TextInput::make('sort_order')->label('排序')->integer()->minValue(0)->maxValue(1000000)->default(0)->required(),
             Toggle::make('is_open')->label('开放申请')->default(true),
             Toggle::make('show_on_home')->label('在首页展示')->default(true),
