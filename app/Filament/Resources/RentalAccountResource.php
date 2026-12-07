@@ -7,6 +7,7 @@ use App\Filament\Resources\RentalAccountResource\Pages\ListRentalAccounts;
 use App\Models\RentalAccount;
 use App\Services\RentalMailbox;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -36,20 +37,22 @@ class RentalAccountResource extends AdminResource
                 TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn ($state) => RentalAccount::STATUSES[$state]),
             ])->filters([SelectFilter::make('status')->label('状态')->options(RentalAccount::STATUSES)])
             ->recordActions([
-                Action::make('invitation')->label('提取登录链接')->modalHeading('登录链接')->modalSubmitAction(false)
-                    ->authorize('update')->visible(fn (RentalAccount $record) => $record->status !== 'expired')
-                    ->modalContent(fn (RentalAccount $record) => view('filament.rental-invitation', [
-                        'email' => $record->email, 'url' => self::invitation($record),
-                    ])),
-                Action::make('rent')->label('标记已出租')->authorize('update')->requiresConfirmation()
-                    ->visible(fn (RentalAccount $record) => $record->status === 'idle')
-                    ->action(fn (RentalAccount $record) => $record->markRented()),
-                Action::make('expire')->label('标记为过期')->authorize('update')->requiresConfirmation()->color('danger')
-                    ->visible(fn (RentalAccount $record) => $record->status !== 'expired')
-                    ->action(fn (RentalAccount $record) => $record->markExpired()),
-                Action::make('latestMail')->label('最新邮件')->modalHeading('最新邮件')->modalWidth('4xl')
-                    ->authorize('update')->modalSubmitAction(false)->modalCancelActionLabel('关闭')
-                    ->modalContent(self::latestMail(...)),
+                ActionGroup::make([
+                    Action::make('invitation')->label('提取链接')->modalHeading('登录链接')->modalSubmitAction(false)
+                        ->authorize('update')->visible(fn (RentalAccount $record) => $record->status !== 'expired')
+                        ->modalContent(fn (RentalAccount $record) => view('filament.rental-invitation', [
+                            'email' => $record->email, 'url' => self::invitation($record),
+                        ])),
+                    Action::make('rent')->label('标记已出租')->authorize('update')->requiresConfirmation()
+                        ->visible(fn (RentalAccount $record) => $record->status === 'idle')
+                        ->action(fn (RentalAccount $record) => $record->markRented()),
+                    Action::make('expire')->label('标记为过期')->authorize('update')->requiresConfirmation()->color('danger')
+                        ->visible(fn (RentalAccount $record) => $record->status !== 'expired')
+                        ->action(fn (RentalAccount $record) => $record->markExpired()),
+                    Action::make('latestMail')->label('最新邮件')->modalHeading('最新邮件')->modalWidth('4xl')
+                        ->authorize('update')->modalSubmitAction(false)->modalCancelActionLabel('关闭')
+                        ->modalContent(self::latestMail(...)),
+                ])->label('操作')->button()->color('gray'),
             ]);
     }
 

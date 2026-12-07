@@ -163,7 +163,15 @@ class RentalAccountInventoryTest extends TestCase
         $application = $this->application(['account_email' => 'member@gmail.com', 'mailbox_provider' => 'gmail']);
         $record = RentalAccount::register($application, null);
         $this->mock(RentalMailbox::class)->shouldReceive('invitation')->atLeast()->once()->andReturn('https://example.test/invite/team');
-        $component = Livewire::test(ListRentalAccounts::class)->mountAction(TestAction::make('invitation')->table($record))
+        $component = Livewire::test(ListRentalAccounts::class);
+        $actions = $component->instance()->getTable()->getRecordActions();
+        $this->assertCount(1, $actions);
+        $this->assertInstanceOf(\Filament\Actions\ActionGroup::class, $actions[0]);
+        $this->assertSame('操作', $actions[0]->getLabel());
+        $this->assertSame(['提取链接', '标记已出租', '标记为过期', '最新邮件'], array_values(array_map(
+            fn ($action) => $action->getLabel(), $actions[0]->getActions(),
+        )));
+        $component->mountAction(TestAction::make('invitation')->table($record))
             ->assertActionMounted(TestAction::make('invitation')->table($record));
         $modal = $component->invade()->getMountedAction()->getModalContent()->render();
         $this->assertStringContainsString('member@gmail.com', $modal);
