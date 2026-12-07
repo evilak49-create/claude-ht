@@ -84,9 +84,12 @@ class RentalMailbox
         ]);
         $client->connect();
         try {
-            $folder = $client->getFolderByPath('[Gmail]/All Mail', soft_fail: true)
-                ?? $client->getFolderByPath('[Google Mail]/All Mail', soft_fail: true)
-                ?? $client->getFolderByPath('INBOX');
+            $folders = $client->getConnection()->folders()->validatedData();
+            $allMail = collect($folders)->search(fn (array $folder): bool => in_array('\\all', array_map('strtolower', $folder['flags']), true));
+            $folder = $client->getFolderByPath($allMail === false ? 'INBOX' : $allMail, utf7: true);
+            if (! $folder) {
+                throw new RuntimeException('Gmail mailbox folder is unavailable.');
+            }
             for ($page = 1; ; $page++) {
                 $messages = $folder->query()->whereFrom($domain)->setFetchOrderDesc()->leaveUnread()->limit(20, $page)->get();
                 foreach ($messages as $message) {
