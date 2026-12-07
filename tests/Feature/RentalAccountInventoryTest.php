@@ -210,6 +210,7 @@ class RentalAccountInventoryTest extends TestCase
         $this->assertStringContainsString('sandbox=""', $modal);
         $this->assertStringNotContainsString('Older official message', $modal);
         $this->assertStringNotContainsString('magic-link#private', $modal);
+        $this->assertStringContainsString('Content-Security-Policy', RentalMailbox::preview(''));
     }
 
     private function application(array $attributes): RentalApplication

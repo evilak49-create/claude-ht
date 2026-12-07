@@ -51,8 +51,9 @@ class RentalMailbox
 
         $head = $document->getElementsByTagName('head')->item(0);
         if ($head === null) {
+            $root = $document->documentElement ?? $document->appendChild($document->createElement('html'));
             $head = $document->createElement('head');
-            $document->documentElement->insertBefore($head, $document->documentElement->firstChild);
+            $root->insertBefore($head, $root->firstChild);
         }
         $policy = $document->createElement('meta');
         $policy->setAttribute('http-equiv', 'Content-Security-Policy');
