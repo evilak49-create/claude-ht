@@ -42,7 +42,8 @@ class RentalWorkflow
                 throw new BusinessRule('rental_terms_changed', '租赁条款已更新，请重新阅读并确认。', $terms);
             }
 
-            $mailbox = $project->official_mail_domain ? $this->mailbox($member, $project, $data['account_data']) : [];
+            $usesMailbox = filled($project->official_mail_domain) || ($data['mailbox_submission'] ?? false);
+            $mailbox = $usesMailbox ? $this->mailbox($member, $project, $data['account_data']) : [];
             $fields = $mailbox ? [['key' => 'email', 'label' => '邮箱', 'type' => 'email', 'required' => true]] : $project->application_fields;
             $rules = [];
             foreach ($fields as $field) {

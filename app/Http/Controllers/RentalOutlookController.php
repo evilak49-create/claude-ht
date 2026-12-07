@@ -50,7 +50,7 @@ class RentalOutlookController
     private function details(Request $request): array
     {
         $data = $request->validate(['project_id' => ['required', 'integer'], 'email' => ['required', 'email', 'max:254']]);
-        $project = RentalProject::query()->where('is_open', true)->whereNotNull('official_mail_domain')->findOrFail($data['project_id']);
+        $project = RentalProject::query()->where('is_open', true)->findOrFail($data['project_id']);
         $email = strtolower($data['email']);
         if (RentalMailRules::provider($email) !== 'outlook') {
             throw ValidationException::withMessages(['email' => '请填写 Outlook 邮箱。']);

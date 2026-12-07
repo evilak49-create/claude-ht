@@ -83,6 +83,27 @@ class RentalAccountInventoryTest extends TestCase
         $this->assertDatabaseCount('rental_applications', 2);
     }
 
+    public function test_mailbox_submission_is_supported_before_a_project_configures_automatic_review(): void
+    {
+        $project = RentalProject::query()->create([
+            'name' => 'Manual review', 'daily_cents' => 100, 'days' => 30, 'is_open' => true,
+            'application_fields' => RentalProject::DEFAULT_FIELDS,
+        ]);
+        $terms = app(ContentCatalog::class)->publish('rental.terms', 'Test terms');
+        $user = User::factory()->create();
+        $id = $this->withToken($user->issueApiToken())->withHeader('Idempotency-Key', 'mail-unconfigured')
+            ->postJson('/api/v1/rentals/applications', [
+                'project_id' => $project->id, 'daily_cents' => 100, 'days' => 30, 'terms_version' => $terms->version,
+                'terms_accepted' => true, 'mailbox_submission' => true,
+                'account_data' => ['email' => 'member@gmail.com', 'app_password' => 'aaaa bbbb cccc dddd'],
+            ])->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
+
+        $application = RentalApplication::query()->findOrFail($id);
+        $this->assertSame('gmail', $application->mailbox_provider);
+        $this->assertSame('failed', $application->mail_review_result);
+        $this->assertSame('项目未配置订阅日期正则', $application->mail_review_reason);
+    }
+
     public function test_automatic_review_uses_latest_subscription_match_and_strict_threshold(): void
     {
         $this->travelTo(now()->parse('2026-12-07T01:00:00Z'));

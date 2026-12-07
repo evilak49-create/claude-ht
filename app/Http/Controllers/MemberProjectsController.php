@@ -57,6 +57,7 @@ class MemberProjectsController extends Controller
             'days' => ['required', 'integer', 'between:1,3650'],
             'terms_version' => ['required', 'integer', 'min:0'],
             'terms_accepted' => ['required', 'accepted'],
+            'mailbox_submission' => ['sometimes', 'boolean'],
             'account_data' => ['present', 'array', 'max:50'],
         ]);
         $language = $this->language($request);
@@ -148,7 +149,7 @@ class MemberProjectsController extends Controller
         return [
             ...$this->projectSummary($project, $texts),
             'mailbox_application' => filled($project->official_mail_domain),
-            'outlook_authorization' => filled($project->official_mail_domain) && app(\App\Services\RentalOutlook::class)->configured(),
+            'outlook_authorization' => app(\App\Services\RentalOutlook::class)->configured(),
             ...($project instanceof RentalProject ? ['application_fields' => array_map(function (array $field) use ($texts, $prefix): array {
                 $label = $texts[$prefix.'.fields.'.$field['key']];
                 $field['label'] = $label['text'];
