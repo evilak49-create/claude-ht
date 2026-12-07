@@ -84,9 +84,22 @@ class MemberApiTest extends TestCase
         $this->withToken($otherMember->issueApiToken())->putJson($path, $password)->assertOk();
     }
 
+    public function test_registration_requires_at_least_one_contact_method(): void
+    {
+        $url = '/api/v1/auth/register';
+        $passwords = ['password' => 'member-password', 'password_confirmation' => 'member-password'];
+        $payload = $passwords + ['phone' => '+6583334444'] + $this->captcha();
+        $this->postJson($url, $payload + ['telegram' => ' ', 'whatsapp' => null])
+            ->assertUnprocessable()->assertJsonValidationErrors(['telegram', 'whatsapp']);
+        $this->postJson($url, $payload + ['telegram' => '@member2026'])->assertCreated();
+        $this->postJson($url, $passwords + ['phone' => '+6583334445', 'whatsapp' => '+6585556666'] + $this->captcha())->assertCreated();
+        $this->assertDatabaseHas('users', ['phone' => '+6583334444', 'telegram' => 'member2026', 'whatsapp' => null]);
+        $this->assertDatabaseHas('users', ['phone' => '+6583334445', 'telegram' => null, 'whatsapp' => '+6585556666']);
+    }
+
     public function test_registration_requires_a_fresh_and_correct_image_code(): void
     {
-        $payload = ['phone' => '+6583334444', 'password' => 'member-password', 'password_confirmation' => 'member-password'];
+        $payload = ['phone' => '+6583334444', 'password' => 'member-password', 'password_confirmation' => 'member-password', 'telegram' => 'captcha_test'];
         $this->postJson('/api/v1/auth/register', $payload)->assertUnprocessable()->assertJsonValidationErrors('captcha_id');
 
         $captcha = $this->captcha();
@@ -199,7 +212,7 @@ class MemberApiTest extends TestCase
     public function test_registration_accepts_an_avatar_preset_or_an_uploaded_photo(): void
     {
         $disk = Storage::fake('public');
-        $credentials = ['password' => 'avatar-password', 'password_confirmation' => 'avatar-password'];
+        $credentials = ['password' => 'avatar-password', 'password_confirmation' => 'avatar-password', 'telegram' => 'avatar_test'];
         $this->postJson('/api/v1/auth/register', $credentials + $this->captcha() + [
             'phone' => '+819012345678', 'phone_country' => 'JP', 'avatar_country' => 'SG', 'avatar_preset' => 2, 'avatar_preset_country' => 'BR',
         ])->assertCreated()->assertJsonPath('data.member.avatar_country', 'SG')->assertJsonPath('data.member.avatar_preset', 2)

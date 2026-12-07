@@ -55,11 +55,14 @@ class MemberAccountController extends Controller
             'avatar_preset' => ['nullable', 'required_with:avatar_preset_country', 'integer', $this->avatarPresetRange($request), 'prohibits:avatar'],
             'avatar_preset_country' => ['nullable', 'string', Rule::in(self::AVATAR_PRESET_COUNTRIES)],
             'avatar' => ['nullable', ...self::AVATAR_FILE_RULES],
-            'telegram' => ['nullable', 'string', 'regex:/^@?[A-Za-z0-9_]{1,32}$/D'],
-            'whatsapp' => ['nullable', 'string', self::PHONE_RULE],
+            'telegram' => ['required_without:whatsapp', 'nullable', 'string', 'regex:/^@?[A-Za-z0-9_]{1,32}$/D'],
+            'whatsapp' => ['required_without:telegram', 'nullable', 'string', self::PHONE_RULE],
             'promotion_visitor' => ['nullable', 'uuid'],
             'captcha_id' => ['required', 'uuid'],
             'captcha_answer' => ['required', 'string', 'size:'.RegistrationCaptcha::LENGTH, 'alpha_num:ascii'],
+        ], [
+            'telegram.required_without' => '请至少填写 Telegram 或 WhatsApp 其中一项。',
+            'whatsapp.required_without' => '请至少填写 Telegram 或 WhatsApp 其中一项。',
         ]);
         $captcha->consume($data['captcha_id'], $data['captcha_answer']);
         $avatar = isset($data['avatar']) ? $this->storeAvatar($data['avatar']) : null;

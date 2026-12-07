@@ -77,7 +77,7 @@ class PromotionTrackingTest extends TestCase
         }
         $memberId = $this->postJson('/api/v1/auth/register', [
             'phone' => '+6589992222', 'password' => 'member-password', 'password_confirmation' => 'member-password',
-            'promotion_visitor' => $visitor, 'captcha_id' => $captcha, 'captcha_answer' => 'a7f9',
+            'promotion_visitor' => $visitor, 'captcha_id' => $captcha, 'captcha_answer' => 'a7f9', 'telegram' => 'tracking_test',
         ])->assertCreated()->json('data.member.id');
         $owner = User::query()->findOrFail($memberId);
         $project = \App\Models\RentalProject::query()->create([
