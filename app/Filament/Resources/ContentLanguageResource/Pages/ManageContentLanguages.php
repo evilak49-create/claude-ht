@@ -12,6 +12,6 @@ class ManageContentLanguages extends ManageRecords
 
     protected function getHeaderActions(): array
     {
-        return [CreateAction::make()->using(fn (array $data) => ContentLanguageResource::save($data, $this))];
+        return [CreateAction::make()->using(fn (array $data) => ContentLanguageResource::save($data))];
     }
 }

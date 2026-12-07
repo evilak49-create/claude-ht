@@ -4,8 +4,6 @@ namespace App\Services;
 
 use App\Models\ContentLanguage;
 use App\Models\ContentSource;
-use App\Models\HelpArticle;
-use App\Models\RentalProject;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -48,7 +46,6 @@ class FrontendCopy
 
             $record = ContentSource::query()->lockForUpdate()->findOrFail($record->key);
             $previous = $this->values($record);
-            $this->syncEntity($record->key, trim($text ?? ''));
             $saved = $this->catalog->publish($record->key, $text, retryMissingTranslations: true);
             foreach ($this->catalog->languages() as $language) {
                 $code = $language->code;
@@ -91,24 +88,6 @@ class FrontendCopy
         }
 
         return $language === 'en' ? ($packs[$language][$key][1] ?? null) : ($packs[$language][$key] ?? null);
-    }
-
-    public function syncPackIndex(ContentLanguage $language, array $previousPack): void
-    {
-        $pack = $language->pack;
-        $changed = array_diff_assoc($pack, $previousPack);
-        foreach (array_keys($changed + array_diff_key($previousPack, $pack)) as $key) {
-            $contentKey = self::PACK_PREFIX.$key;
-            if ($language->code === ContentCatalog::DEFAULT_LANGUAGE) {
-                $this->catalog->publish($contentKey, $pack[$key] ?? '');
-                continue;
-            }
-
-            $source = ContentSource::query()->lockForUpdate()->find($contentKey);
-            if ($source !== null) {
-                $this->savePackOverride($source, $language->code, $pack[$key] ?? null);
-            }
-        }
     }
 
     private function isPack(ContentSource $record): bool
@@ -162,27 +141,5 @@ class FrontendCopy
             'source_version' => $source->version, 'status' => 'manual', 'translation' => $translation,
             'created_at' => now(), 'updated_at' => now(),
         ]], ['content_key', 'language_code'], ['source_version', 'status', 'translation', 'updated_at']);
-    }
-
-    private function syncEntity(string $key, string $text): void
-    {
-        if (preg_match('/^help\.([a-z0-9-]+)\.(title|body)$/D', $key, $matches)) {
-            HelpArticle::query()->where('slug', $matches[1])->lockForUpdate()->firstOrFail()->update([$matches[2] => $text]);
-        } elseif (preg_match('/^rental_projects\.(\d+)\.(name|description|fields\.([a-z0-9_]+))$/D', $key, $matches)) {
-            $project = RentalProject::query()->lockForUpdate()->findOrFail($matches[1]);
-            if (in_array($matches[2], ['name', 'description'], true)) {
-                $project->update([$matches[2] => $text]);
-
-                return;
-            }
-            $fields = $project->application_fields;
-            $index = array_search($matches[3], array_column($fields, 'key'), true);
-            if ($index === false) {
-                throw ValidationException::withMessages(['source_text' => '该申请字段已移除。']);
-            }
-            // Application fields are row-ordered JSON arrays.
-            $fields[$index]['label'] = $text;
-            $project->update(['application_fields' => $fields]);
-        }
     }
 }

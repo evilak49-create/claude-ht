@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\RentalProjectResource\Pages\CreateRentalProject;
 use App\Filament\Resources\RentalProjectResource\Pages\EditRentalProject;
 use App\Filament\Resources\RentalProjectResource\Pages\ManageRentalProjects;
-use App\Filament\Resources\SiteContentResource\Pages\EditSiteContent;
+use App\Filament\Pages\SupportSettings;
 use App\Models\Administrator;
 use App\Models\ContentSource;
 use App\Models\RentalProject;
@@ -46,9 +46,9 @@ class AdminImageUploadTest extends TestCase
             ->assertJsonPath('data.0.description.html', '<p><strong>Project description</strong></p>');
 
         $avatar = ContentSource::findOrFail('support.avatar_url');
-        Livewire::test(EditSiteContent::class, ['record' => $avatar->getRouteKey()])
+        Livewire::test(SupportSettings::class)
             ->fillForm([
-                'source_text' => [UploadedFile::fake()->image('avatar.png')],
+                'avatar_url' => [UploadedFile::fake()->image('avatar.png')],
             ])->call('save')->assertHasNoFormErrors();
         $this->assertStoredImage($avatar->refresh()->source_text, 'support');
         $this->getJson('/api/v1/content')->assertJsonPath('data.support.avatar_url.text', $avatar->source_text);

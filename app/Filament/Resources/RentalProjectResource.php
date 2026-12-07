@@ -46,7 +46,8 @@ class RentalProjectResource extends AdminResource
         return $schema->components([
             TextInput::make('name')->label('项目名称（简体中文）')->required()->maxLength(255),
             PublicImageUpload::make('icon_url')->label('项目图标')->directory('images/rental-projects'),
-            RichEditor::make('description')->label('商品描述')->maxLength(4000)->columnSpanFull()
+            RichEditor::make('description')->label('商品描述（简体中文）')->maxLength(4000)->columnSpanFull()
+                ->helperText('保存中文后，系统会为已启用的语言安排自动翻译。')
                 ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
                 ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]),
             Select::make('registration_tutorial_id')->label('账号注册教程')

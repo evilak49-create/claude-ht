@@ -6,6 +6,9 @@ use App\Filament\Pages\SupportSettings;
 use App\Filament\Resources\ContentLanguageResource\Pages\ManageContentLanguages;
 use App\Filament\Resources\HelpArticleResource\Pages\CreateHelpArticle;
 use App\Filament\Resources\HelpArticleResource\Pages\EditHelpArticle;
+use App\Filament\Resources\LanguageEntryResource\Pages\EditLanguageEntry;
+use App\Filament\Resources\RentalProjectResource;
+use App\Filament\Resources\RentalProjectResource\Pages\EditRentalProject;
 use App\Filament\Resources\SiteContentResource\Pages\EditSiteContent;
 use App\Jobs\TranslateContent;
 use App\Models\Administrator;
@@ -278,12 +281,15 @@ class ContentSupportTest extends TestCase
 
         $english = ContentLanguage::findOrFail('en');
         Livewire::test(ManageContentLanguages::class)
-            ->callAction(TestAction::make('edit')->table($english), ['pack' => array_replace($english->pack, [
-                'home' => 'Start', 'account.changePassword' => 'Update password',
-            ])])
+            ->callAction(TestAction::make('edit')->table($english), ['label' => 'English'])
             ->assertHasNoActionErrors();
-        $this->getJson('/api/v1/languages/en/pack')->assertOk()->assertJsonPath('data.messages.home', 'Start')->assertJsonPath('data.version', $english->pack_version + 1)
-            ->assertJson(['data' => ['messages' => ['account.changePassword' => 'Update password']]]);
+        $this->assertSame($english->pack, $english->fresh()->pack);
+        $this->assertSame($english->pack_version, $english->fresh()->pack_version);
+
+        Livewire::withQueryParams(['language' => 'en'])->test(EditLanguageEntry::class, ['record' => 'pack.home'])
+            ->fillForm(['translation' => 'Start'])->call('save')->assertHasNoFormErrors();
+        $this->getJson('/api/v1/languages/en/pack')->assertOk()
+            ->assertJsonPath('data.messages.home', 'Start')->assertJsonPath('data.version', $english->pack_version + 1);
     }
 
     public function test_article_center_classifies_articles_without_changing_active_rental_terms(): void
@@ -308,46 +314,45 @@ class ContentSupportTest extends TestCase
         $this->getJson('/api/v1/content')->assertJsonPath('data.rental.terms', $terms);
     }
 
-    public function test_copy_management_edits_both_interface_languages_and_project_fields(): void
+    public function test_business_copy_is_edited_from_its_owner_and_project_saves_queue_translations(): void
     {
-        $administrator = Administrator::query()->create([
+        $this->actingAs(Administrator::query()->create([
             'name' => 'Copy Editor', 'email' => 'copy-editor@example.com', 'password' => 'test-admin-password',
-        ]);
-        $this->actingAs($administrator, 'admin');
-        $this->get('/admin/site-contents')->assertOk()->assertSee('文案管理');
-
-        $copy = ContentSource::findOrFail('pack.rental.agreeToTerms');
-        Livewire::test(EditSiteContent::class, ['record' => $copy->getRouteKey()])
-            ->fillForm([
-                'source_text' => '我同意条款', 'translations' => ['en' => 'I agree to the terms'],
-            ])->call('save')->assertHasNoFormErrors();
-
-        $this->getJson('/api/v1/languages/zh-CN/pack')->assertOk()
-            ->assertJson(['data' => ['messages' => ['rental.agreeToTerms' => '我同意条款']]]);
-        $this->getJson('/api/v1/languages/en/pack')->assertOk()
-            ->assertJson(['data' => ['messages' => ['rental.agreeToTerms' => 'I agree to the terms']]]);
-
-        $article = HelpArticle::query()->where('slug', 'rental')->firstOrFail();
-        Livewire::test(EditSiteContent::class, ['record' => $article->contentKey('title')])
-            ->fillForm([
-                'source_text' => '出租操作指南', 'translations' => ['en' => 'Rental guide'],
-            ])->call('save')->assertHasNoFormErrors();
-        $this->assertSame('出租操作指南', $article->refresh()->title);
-        $this->getJson('/api/v1/help/articles/rental?language=en')->assertOk()->assertJsonPath('data.title.text', 'Rental guide');
-
+        ]), 'admin');
         $project = \App\Models\RentalProject::query()->create([
             'name' => '账号项目', 'cost_cents' => 1000, 'daily_cents' => 100, 'days' => 7,
+            'description' => '<p>原商品描述</p>',
             'application_fields' => [['key' => 'account', 'label' => '账号', 'type' => 'text', 'required' => true]],
         ]);
-        \App\Filament\Resources\RentalProjectResource::publish($project);
-        $field = ContentSource::findOrFail("rental_projects.{$project->id}.fields.account");
-        Livewire::test(EditSiteContent::class, ['record' => $field->getRouteKey()])
-            ->fillForm([
-                'source_text' => '游戏平台账号', 'translations' => ['en' => 'Game platform account'],
-            ])->call('save')->assertHasNoFormErrors();
-        $this->assertSame('游戏平台账号', $project->refresh()->application_fields[0]['label']);
+        RentalProjectResource::publish($project);
+
+        $description = "rental_projects.{$project->id}.description";
+        $source = ContentSource::findOrFail($description);
+        app(FrontendCopy::class)->save($source, $source->source_text, ['es' => 'Descripción revisada']);
+        $duplicateKeys = [$description, "rental_projects.{$project->id}.name", "rental_projects.{$project->id}.fields.account",
+            'help.rental.title', 'support.name', 'support.greeting', 'support.avatar_url', 'pack.home'];
+        $list = $this->get('/admin/site-contents')->assertOk()->assertSee('文案管理');
+        foreach ($duplicateKeys as $key) {
+            $list->assertDontSee('/admin/site-contents/'.$key.'/edit');
+            $this->get('/admin/site-contents/'.$key.'/edit')->assertNotFound();
+        }
+
+        Queue::fake();
+        config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
+        Http::fake(['example.test/*' => Http::response(['choices' => [['message' => ['content' => 'Project introduction']]]])]);
+        Livewire::test(EditRentalProject::class, ['record' => $project->id])
+            ->fillForm(['description' => '<p>新的商品描述</p>'])->call('save')->assertHasNoFormErrors();
+
+        $source = ContentSource::findOrFail($description);
+        $this->assertSame('<p>新的商品描述</p>', $project->refresh()->description);
+        $this->assertSame($project->description, $source->source_text);
+        Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $description && $job->language === 'en');
+        Queue::assertNotPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $description && $job->language === 'es');
+        app()->call([new TranslateContent($description, 'en', $source->version), 'handle']);
         $this->withToken(User::factory()->create()->issueApiToken())->getJson("/api/v1/rentals/projects/{$project->id}?language=en")
-            ->assertOk()->assertJsonPath('data.application_fields.0.label', 'Game platform account');
+            ->assertOk()->assertJsonPath('data.description.text', 'Project introduction');
+        $this->getJson("/api/v1/rentals/projects/{$project->id}?language=es")
+            ->assertOk()->assertJsonPath('data.description.text', 'Descripción revisada');
     }
 
     public function test_editing_site_prose_preserves_safe_formatting_and_plain_text_compatibility(): void

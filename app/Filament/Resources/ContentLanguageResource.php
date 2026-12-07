@@ -8,20 +8,15 @@ use App\Jobs\QueueLanguageTranslations;
 use App\Models\ContentLanguage;
 use App\Services\ContentAi;
 use App\Services\ContentCatalog;
-use App\Services\FrontendCopy;
 use Filament\Actions\EditAction;
 use Filament\Actions\Action;
-use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use UnitEnum;
 
 class ContentLanguageResource extends AdminResource
@@ -43,11 +38,6 @@ class ContentLanguageResource extends AdminResource
             TextInput::make('sort_order')->label('排序')->required()->integer()->minValue(0)->default(0),
             Toggle::make('enabled')->label('启用')->default(true)
                 ->disabled(fn (?ContentLanguage $record) => $record?->code === ContentCatalog::DEFAULT_LANGUAGE),
-            Section::make('界面文案')->schema([
-                KeyValue::make('pack')->hiddenLabel()->keyLabel('语言键')->valueLabel('界面文案')->columnSpanFull(),
-            ])->description('启用语言后，系统会根据中文补译缺少的文案。')
-                ->collapsible()->collapsed(fn (?ContentLanguage $record) => $record?->code !== ContentCatalog::DEFAULT_LANGUAGE)
-                ->columnSpanFull(),
         ]);
     }
 
@@ -69,41 +59,26 @@ class ContentLanguageResource extends AdminResource
                 TextColumn::make('updated_at')->label('更新时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
             ])
             ->recordActions([
-                Action::make('entries')->label('管理文案')->url(fn (ContentLanguage $record): string =>
-                    LanguageEntryResource::getUrl('index', ['tableFilters' => ['language' => ['value' => $record->code]]])),
-                EditAction::make()->using(fn (ContentLanguage $record, array $data, ManageContentLanguages $livewire) => self::save($data, $livewire, $record)),
+                Action::make('entries')->label('管理界面文案')->url(fn (ContentLanguage $record): string =>
+                    LanguageEntryResource::getUrl('index', ['filters' => ['language' => ['value' => $record->code]]])),
+                EditAction::make()->using(fn (ContentLanguage $record, array $data) => self::save($data, $record)),
             ]);
     }
 
-    public static function save(array $data, ManageContentLanguages $livewire, ?ContentLanguage $record = null): ContentLanguage
+    public static function save(array $data, ?ContentLanguage $record = null): ContentLanguage
     {
-        return DB::transaction(function () use ($data, $livewire, $record) {
+        return DB::transaction(function () use ($data, $record) {
             $language = $record === null ? new ContentLanguage : ContentLanguage::query()->lockForUpdate()->findOrFail($record->code);
-            $version = $language->pack_version;
-            $previousPack = $language->pack ?? [];
-            $data['pack'] = Arr::dot($data['pack'] ?? $previousPack);
-            $source = $language->code === ContentCatalog::DEFAULT_LANGUAGE
-                ? ($language->pack ?? [])
-                : (ContentLanguage::find(ContentCatalog::DEFAULT_LANGUAGE)?->pack ?? []);
-            foreach ($data['pack'] as $key => $value) {
-                if (preg_match('/^[A-Za-z][A-Za-z0-9_.-]{0,119}$/D', (string) $key) !== 1 || ! is_string($value) || trim($value) === '' ||
-                    (isset($source[$key]) && ! FrontendCopy::preservesPlaceholders($source[$key], $value))) {
-                    $path = $livewire->getSchema($livewire->getMountedActionSchemaName())->getStatePath();
-                    throw ValidationException::withMessages(["{$path}.pack" => '请填写有效的语言键和文案，并保留占位符。']);
-                }
+            if ($record === null) {
+                $language->fill(['code' => $data['code'], 'pack' => [], 'pack_version' => 1]);
             }
 
-            $language->fill($data);
+            $language->fill(array_intersect_key($data, array_flip(['label', 'sort_order', 'enabled'])));
             if ($language->code === ContentCatalog::DEFAULT_LANGUAGE) {
                 $language->enabled = true;
             }
-            $language->pack_version = $version === null ? 1 : $version + (int) $language->isDirty('pack');
-            $sourceChanged = $language->code === ContentCatalog::DEFAULT_LANGUAGE && $language->isDirty('pack');
             $language->save();
-            if ($sourceChanged) {
-                ContentLanguage::whereKeyNot($language->code)->increment('pack_version');
-            }
-            app(FrontendCopy::class)->syncPackIndex($language, $previousPack);
+
             if ($language->enabled && $language->code !== ContentCatalog::DEFAULT_LANGUAGE && app(ContentAi::class)->configured()) {
                 QueueLanguageTranslations::dispatch($language->code)->afterCommit();
             }

@@ -3,8 +3,6 @@
 namespace App\Filament\Resources;
 
 use App\Filament\AdminResource;
-use App\Filament\Forms\ProseEditor;
-use App\Filament\Forms\PublicImageUpload;
 use App\Filament\Resources\SiteContentResource\Pages\EditSiteContent;
 use App\Filament\Resources\SiteContentResource\Pages\ManageSiteContent;
 use App\Models\ContentLanguage;
@@ -19,9 +17,9 @@ use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use UnitEnum;
 
 class SiteContentResource extends AdminResource
@@ -30,17 +28,7 @@ class SiteContentResource extends AdminResource
         'home.tagline' => '首页一句话介绍',
         'rental.terms' => '全站租赁条款',
         'about.body' => '关于我们',
-        'support.name' => '客服名称',
-        'support.greeting' => '客服欢迎语',
-        'support.avatar_url' => '客服头像',
         'help.payout_slug' => '收款地址帮助文章',
-    ];
-
-    private const GROUPS = [
-        'site' => '站点与客服',
-        'pack.' => '界面文案',
-        'help.' => '帮助文章',
-        'rental_projects.' => '出租项目',
     ];
 
     protected static ?string $model = ContentSource::class;
@@ -53,14 +41,12 @@ class SiteContentResource extends AdminResource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->where('key', 'not like', 'pack.invest%')->where('key', 'not like', 'help.investment.%')->where(function (Builder $query): void {
-            $query->whereIn('key', array_keys(self::LABELS));
-            foreach (array_keys(self::GROUPS) as $group) {
-                if ($group !== 'site') {
-                    $query->orWhere('key', 'like', $group.'%');
-                }
-            }
-        });
+        return parent::getEloquentQuery()->whereKey(array_keys(self::LABELS));
+    }
+
+    public static function canEdit(Model $record): bool
+    {
+        return isset(self::LABELS[$record->getKey()]) && parent::canEdit($record);
     }
 
     public static function form(Schema $schema): Schema
@@ -72,25 +58,14 @@ class SiteContentResource extends AdminResource
                     ->options(fn () => HelpArticle::query()->where('published', true)
                         ->where('type', HelpArticle::HELP_CENTER)->orderBy('sort_order')->pluck('title', 'slug'))];
             }
-            if ($key === 'support.avatar_url') {
-                return [PublicImageUpload::make('source_text')->label(self::LABELS[$key])->directory('images/support')->required()];
-            }
-
-            $limit = match (true) {
-                str_contains($key, '.fields.') && str_starts_with($key, 'rental_projects.') => 100,
-                str_ends_with($key, '.name'), str_ends_with($key, '.title'), $key === 'home.tagline' => 255,
-                str_starts_with($key, 'rental_projects.') && str_ends_with($key, '.description') => 4000,
-                default => 12000,
-            };
-            $label = self::LABELS[$key] ?? '简体中文';
-            $source = self::editor('source_text', $key, $limit)->label($label)->required($key !== 'home.tagline');
+            $source = self::editor('source_text', $key)->label(self::LABELS[$key])->required($key !== 'home.tagline');
             if ($key === 'home.tagline') {
                 $source->helperText('留空时显示「按月签约，按天结算租金」。');
             }
 
             $translations = app(ContentCatalog::class)->languages()
                 ->reject(fn (ContentLanguage $language) => $language->code === ContentCatalog::DEFAULT_LANGUAGE)
-                ->map(fn (ContentLanguage $language) => self::editor('translations.'.$language->code, $key, 12000)
+                ->map(fn (ContentLanguage $language) => self::editor('translations.'.$language->code, $key)
                     ->label($language->label));
 
             return [$source, Section::make('人工校对（可选）')
@@ -99,22 +74,16 @@ class SiteContentResource extends AdminResource
         });
     }
 
-    private static function editor(string $name, string $key, int $limit): Field
+    private static function editor(string $name, string $key): Field
     {
-        if (in_array($key, ContentCatalog::RICH_SITE_KEYS, true)
-            || preg_match('/^(?:help\.[a-z0-9-]+\.body|rental_projects\.\d+\.description)$/D', $key)) {
-            return RichEditor::make($name)->maxLength($limit)->columnSpanFull()
-                ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
-                ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
-                ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]);
+        if ($key === 'home.tagline') {
+            return TextInput::make($name)->maxLength($name === 'source_text' ? 255 : 12000);
         }
 
-        if ($key === 'home.tagline' || str_ends_with($key, '.name') || str_ends_with($key, '.title')
-            || (str_starts_with($key, 'rental_projects.') && str_contains($key, '.fields.'))) {
-            return TextInput::make($name)->maxLength($limit);
-        }
-
-        return ProseEditor::plain($name, $limit)->columnSpanFull();
+        return RichEditor::make($name)->maxLength(12000)->columnSpanFull()
+            ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
+            ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
+            ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]);
     }
 
     public static function table(Table $table): Table
@@ -125,18 +94,6 @@ class SiteContentResource extends AdminResource
                     ->formatStateUsing(fn (string $state) => self::LABELS[$state] ?? $state),
                 TextColumn::make('source_text')->label('简体中文 / 当前值')->searchable()->wrap()->limit(100),
                 TextColumn::make('updated_at')->label('更新时间')->dateTime()->sortable(),
-            ])
-            ->filters([
-                SelectFilter::make('group')->label('文案范围')->options(self::GROUPS)
-                    ->query(function (Builder $query, array $data): Builder {
-                        $group = $data['value'] ?? '';
-
-                        return match (true) {
-                            $group === 'site' => $query->whereIn('key', array_keys(self::LABELS)),
-                            isset(self::GROUPS[$group]) => $query->where('key', 'like', $group.'%'),
-                            default => $query,
-                        };
-                    }),
             ])
             ->recordActions([
                 EditAction::make()->url(fn (ContentSource $record) => static::getUrl('edit', ['record' => $record])),
