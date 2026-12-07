@@ -35,7 +35,9 @@ class ShopItemResource extends AdminResource
         return $table->columns([
             TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
             TextColumn::make('shopOrder.order_no')->label('购买单号')->searchable()->copyable()->toggleable(),
-            TextColumn::make('shopOrder.user.phone')->label('会员手机')->searchable(),
+            TextColumn::make('shopOrder.user.phone')->label('会员账号')->searchable(['phone', 'name'])
+                ->state(fn (ShopItem $record): ?string => $record->shopOrder?->user?->phone ?: $record->shopOrder?->user?->name)
+                ->url(fn (ShopItem $record): ?string => MemberResource::detailUrl($record->shopOrder?->user)),
             TextColumn::make('shopOrder.project_name')->label('商品')->searchable(),
             TextColumn::make('shopOrder.unit_price_cents')->label('成交单价')->money('USD', divideBy: 100),
             TextColumn::make('shopOrder.pickup_fee_cents')->label('提货费')->money('USD', divideBy: 100),

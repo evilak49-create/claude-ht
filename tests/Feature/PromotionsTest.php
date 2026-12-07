@@ -385,6 +385,7 @@ class PromotionsTest extends TestCase
         $this->assertSame('invitees', $inviteList->instance()->getMountedAction()?->getName());
         $inviteContent = $inviteList->instance()->getMountedAction()->getModalContent()->render();
         $this->assertStringContainsString($friend->phone, $inviteContent);
+        $this->assertStringContainsString('/admin/members/'.$friend->id.'"', $inviteContent);
         $this->assertStringContainsString('1 位好友', $inviteContent);
         $this->assertStringContainsString('注册时间（UTC+8）', $inviteContent);
         $smashList = Livewire::test(ListGoldenEggRounds::class)->mountAction(TestAction::make('smashes')->table($round));
@@ -392,6 +393,7 @@ class PromotionsTest extends TestCase
         $this->assertStringContainsString('USD 9.00', $smashContent);
         $this->assertStringContainsString('1 次砸蛋', $smashContent);
         $this->assertStringContainsString('奖励流水 ID', $smashContent);
+        $this->assertStringContainsString('/admin/members/'.$inviter->id.'"', $smashContent);
         $this->assertStringContainsString('实际入账', $smashContent);
         Livewire::test(CreateAgentContest::class)->fillForm([
             'number' => '50',

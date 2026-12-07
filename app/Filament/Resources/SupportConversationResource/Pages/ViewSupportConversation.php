@@ -54,9 +54,7 @@ class ViewSupportConversation extends ViewRecord
             'conversation' => $conversation,
             'contacts' => $contacts,
             'events' => $events,
-            'memberUrl' => $conversation->member && MemberResource::canAccess()
-                ? MemberResource::getUrl('index', ['tableSearch' => $conversation->member->phone ?? $conversation->user_id])
-                : null,
+            'memberUrl' => MemberResource::detailUrl($conversation->member),
         ];
     }
 }

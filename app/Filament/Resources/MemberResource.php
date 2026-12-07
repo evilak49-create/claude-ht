@@ -47,6 +47,15 @@ class MemberResource extends AdminResource
 
     private const PHONE_PATTERN = '/^\+[1-9][0-9]{6,14}$/D';
 
+    public static function detailUrl(?User $member): ?string
+    {
+        if ($member === null || ! static::canView($member)) {
+            return null;
+        }
+
+        return static::getUrl('view', ['record' => $member]);
+    }
+
     public static function table(Table $table): Table
     {
         return $table->searchPlaceholder('搜索会员编号或账号')
@@ -57,7 +66,7 @@ class MemberResource extends AdminResource
             TextColumn::make('id')->label('编号')->searchable()->formatStateUsing(fn ($state) => '#'.$state),
             TextColumn::make('phone')->label('会员账号')->state(fn (User $record) => $record->phone ?: $record->name)
                 ->searchable(['phone', 'name'])->weight('semibold')
-                ->url(fn (User $record) => static::getUrl('view', ['record' => $record])),
+                ->url(fn (User $record) => static::detailUrl($record)),
             TextColumn::make('registration_origin')->label('IP / 国家')
                 ->state(fn (User $record): string => ($record->registration_ip ?: '—').' / '.IpCountry::name($record->registration_country)),
             TextColumn::make('member_types')->label('会员类型')->badge()->state(fn (User $record) => self::types($record)),
@@ -66,7 +75,9 @@ class MemberResource extends AdminResource
             TextColumn::make('telegram')->label('Telegram')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('whatsapp')->label('WhatsApp')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             TextColumn::make('promotionChannel.name')->label('渠道')->placeholder('—'),
-            TextColumn::make('inviter.phone')->label('上级手机号')->placeholder('—')->url(fn (User $record) => $record->inviter_id ? static::getUrl('view', ['record' => $record->inviter_id]) : null),
+            TextColumn::make('inviter.phone')->label('上级手机号')->placeholder('—')
+                ->state(fn (User $record): ?string => $record->inviter?->phone ?: $record->inviter?->name)
+                ->url(fn (User $record) => static::detailUrl($record->inviter)),
             TextColumn::make('invitation_counts')->label('邀请人数 / 有效人数')
                 ->state(fn (User $record): string => $record->invitees_count.' / '.$record->effective_invitees_count),
             TextColumn::make('balance_cents')->label('当前余额')->money('USD', divideBy: 100)->visible(fn () => Filament::auth()->user()?->allows('funds.view') ?? false),
@@ -161,7 +172,9 @@ class MemberResource extends AdminResource
             ])->columns(2),
             Section::make('来源与邀请')->icon('heroicon-o-user-group')->schema([
                 TextEntry::make('promotionChannel.name')->label('来源渠道'),
-                TextEntry::make('inviter.phone')->label('上级手机号')->url(fn (User $record) => $record->inviter_id ? static::getUrl('view', ['record' => $record->inviter_id]) : null),
+                TextEntry::make('inviter.phone')->label('上级手机号')
+                    ->state(fn (User $record): ?string => $record->inviter?->phone ?: $record->inviter?->name)
+                    ->url(fn (User $record) => static::detailUrl($record->inviter)),
                 TextEntry::make('invitees_count')->label('邀请人数')->state(fn (User $record) => $record->invitees()->count()),
                 TextEntry::make('effective_invitees')->label('有效人数')->state(fn (User $record) => $record->invitees()->whereNotNull('first_rental_at')->count()),
             ])->columns(['default' => 2, 'lg' => 4])->columnSpanFull(),

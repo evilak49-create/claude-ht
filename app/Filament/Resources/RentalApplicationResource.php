@@ -43,7 +43,9 @@ class RentalApplicationResource extends AdminResource
     {
         return $table->modifyQueryUsing(fn (Builder $query) => $query->with(['user', 'shopItem']))->columns([
             TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
-            TextColumn::make('user.phone')->label('会员手机')->searchable(),
+            TextColumn::make('user.phone')->label('会员账号')->searchable(['phone', 'name'])
+                ->state(fn (RentalApplication $record): ?string => $record->user?->phone ?: $record->user?->name)
+                ->url(fn (RentalApplication $record): ?string => MemberResource::detailUrl($record->user)),
             TextColumn::make('project_name')->label('项目')->searchable(),
             TextColumn::make('contacts')->label('联系方式')->state(self::contacts(...)),
             TextColumn::make('source')->label('来源')->state(fn (RentalApplication $record): string => $record->shopItem ? '商城托管' : '自带账号'),
@@ -88,8 +90,7 @@ class RentalApplicationResource extends AdminResource
                     Section::make('会员与来源')->columns(['sm' => 2])->schema([
                         TextEntry::make('applicant')->label('提交会员')->columnSpanFull()
                             ->state(fn (RentalApplication $record): ?string => $record->user?->phone ?: $record->user?->name)
-                            ->url(fn (RentalApplication $record): ?string => $record->user && MemberResource::canView($record->user)
-                                ? MemberResource::getUrl('view', ['record' => $record->user]) : null)
+                            ->url(fn (RentalApplication $record): ?string => MemberResource::detailUrl($record->user))
                             ->placeholder('—'),
                         TextEntry::make('registration_origin')->label('注册 IP / 国家')
                             ->state(fn (RentalApplication $record): ?string => self::ipOrigin(

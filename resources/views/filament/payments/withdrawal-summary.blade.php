@@ -17,7 +17,11 @@
     </dl>
     <dl class="ops-review-meta">
         <div><dt>订单状态</dt><dd><x-filament::badge :color="\App\Filament\AdminStatus::color($status)">{{ $status }}</x-filament::badge></dd></div>
-        <div><dt>会员</dt><dd>{{ $record->user?->name ?? '—' }} <span>{{ $record->user?->phone }}</span></dd></div>
+        <div><dt>会员</dt><dd>
+            <x-admin-member-link :member="$record->user">
+                {{ $record->user?->name ?? '—' }} <span>{{ $record->user?->phone }}</span>
+            </x-admin-member-link>
+        </dd></div>
         <div><dt>币种与网络</dt><dd>{{ $record->token }} / {{ $record->network }}</dd></div>
         <div class="ops-review-address"><dt>订单收款地址</dt><dd><bdi>{{ $record->address }}</bdi></dd></div>
         @if ($record->transaction_hash)

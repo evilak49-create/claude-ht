@@ -1,10 +1,13 @@
 @php
     $icon = $isInviteList ? 'heroicon-o-user-group' : 'heroicon-o-sparkles';
-    $context = '第 '.$round->number.' 轮 · '.($round->user?->phone ?: '会员 #'.$round->user_id);
 @endphp
 
-<x-admin-records :icon="$icon" :context="$context" :summary="$records->count().($isInviteList ? ' 位好友' : ' 次砸蛋')"
+<x-admin-records :icon="$icon" :summary="$records->count().($isInviteList ? ' 位好友' : ' 次砸蛋')"
     :records="$records" :empty="$isInviteList ? '本轮暂无好友注册' : '本轮暂无砸蛋记录'">
+    <x-slot:context>
+        第 {{ $round->number }} 轮 ·
+        <x-admin-member-link :member="$round->user">{{ $round->user?->phone ?: ($round->user?->name ?: '会员 #'.$round->user_id) }}</x-admin-member-link>
+    </x-slot:context>
     @unless ($isInviteList)
         <x-slot:metrics>
             <div><dt>奖励流水 ID</dt><dd>{{ $walletEntryId ? '#'.$walletEntryId : '暂无流水' }}</dd></div>
@@ -19,10 +22,12 @@
                 <div class="admin-records-member">
                     <span class="admin-records-avatar" aria-hidden="true"><x-filament::icon icon="heroicon-o-user" /></span>
                     <div>
-                        <strong>{{ $entry->name ?: ($entry->phone ?: '会员 #'.$entry->id) }}</strong>
-                        @if ($entry->name && $entry->phone)
-                            <span><bdi>{{ $entry->phone }}</bdi></span>
-                        @endif
+                        <x-admin-member-link :member="$entry">
+                            <strong>{{ $entry->name ?: ($entry->phone ?: '会员 #'.$entry->id) }}</strong>
+                            @if ($entry->name && $entry->phone)
+                                <span><bdi>{{ $entry->phone }}</bdi></span>
+                            @endif
+                        </x-admin-member-link>
                     </div>
                 </div>
                 <x-admin-record-time :value="$entry->pivot->created_at" />

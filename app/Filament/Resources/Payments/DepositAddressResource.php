@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Payments;
 
 use App\Filament\AdminResource;
+use App\Filament\Resources\MemberResource;
 use App\Filament\AdminStatus;
 use App\Filament\Resources\Payments\Pages\ManageDepositAddresses;
 use App\Models\DepositAddress;
@@ -27,8 +28,10 @@ class DepositAddressResource extends AdminResource
             'deposits' => fn ($deposits) => $deposits->select(['id', 'deposit_address_id', 'deposit_method_id', 'amount', 'sweep_status'])
                 ->whereIn('status', ['credited', 'below_precision'])->with('method:id,token'),
         ]))->columns([
-            TextColumn::make('user.name')->label('会员')->searchable(),
-            TextColumn::make('user_id')->label('会员编号')->searchable(),
+            TextColumn::make('user.name')->label('会员')->searchable()
+                ->url(fn (DepositAddress $record): ?string => MemberResource::detailUrl($record->user)),
+            TextColumn::make('user_id')->label('会员编号')->searchable()
+                ->url(fn (DepositAddress $record): ?string => MemberResource::detailUrl($record->user)),
             TextColumn::make('network')->label('网络'),
             TextColumn::make('address')->label('充值地址')->searchable()->copyable(),
             TextColumn::make('address_balance')->label('地址余额')->placeholder('—')->listWithLineBreaks()->weight('semibold')

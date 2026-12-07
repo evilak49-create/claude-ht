@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Payments;
 
 use App\Filament\AdminResource;
+use App\Filament\Resources\MemberResource;
 use App\Filament\AdminStatus;
 use App\Filament\Pages\DepositQuerySettings;
 use App\Filament\Resources\Payments\Pages\ManageDeposits;
@@ -49,8 +50,10 @@ class DepositResource extends AdminResource
     {
         return $table->columns([
             TextColumn::make('order_no')->label('订单编号')->searchable()->copyable(),
-            TextColumn::make('user.name')->label('会员')->searchable(),
-            TextColumn::make('user.phone')->label('手机号')->searchable(),
+            TextColumn::make('user.name')->label('会员')->searchable()
+                ->url(fn (Deposit $record): ?string => MemberResource::detailUrl($record->user)),
+            TextColumn::make('user.phone')->label('手机号')->searchable()
+                ->url(fn (Deposit $record): ?string => MemberResource::detailUrl($record->user)),
             TextColumn::make('method.token')->label('代币'),
             TextColumn::make('network')->label('网络'),
             TextColumn::make('amount')->label('链上金额'),

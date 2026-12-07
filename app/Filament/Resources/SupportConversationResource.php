@@ -57,7 +57,8 @@ class SupportConversationResource extends AdminResource
                 ->state(fn (SupportConversation $record): string => $record->member ? '会员' : '游客'),
             TextColumn::make('identity')->label('会员号 / 匿名号')->wrap()
                 ->state(fn (SupportConversation $record): string => $record->member
-                    ? '#'.$record->user_id.' · '.($record->member->phone ?? '—') : $record->guest_id)
+                    ? '#'.$record->user_id.' · '.($record->member->phone ?: $record->member->name) : $record->guest_id)
+                ->url(fn (SupportConversation $record): ?string => MemberResource::detailUrl($record->member))
                 ->searchable(query: fn (Builder $query, string $search) => $query
                     ->where('guest_id', 'like', '%'.$search.'%')
                     ->orWhereHas('member', fn (Builder $member) => $member->where('phone', 'like', '%'.$search.'%')

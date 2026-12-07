@@ -7,6 +7,7 @@ use App\Filament\Pages\SweepDetails;
 use App\Filament\Resources\MemberResource;
 use App\Filament\Resources\MemberResource\Pages\ListMembers;
 use App\Filament\Resources\MemberResource\Pages\AdjustMemberBalance;
+use App\Filament\Resources\WalletEntryResource\Pages\ListWalletEntries;
 use App\Models\Administrator;
 use App\Models\DepositMethod;
 use App\Models\User;
@@ -17,6 +18,7 @@ use Filament\Facades\Filament;
 use Filament\Tables\Enums\FiltersLayout;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Tests\TestCase;
@@ -24,6 +26,29 @@ use Tests\TestCase;
 class AdminMemberManagementTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_wallet_entries_link_to_the_corresponding_member_only_when_viewable(): void
+    {
+        $this->signInAdministrator();
+        $member = User::factory()->create(['phone' => '+6581234567']);
+        $legacy = User::factory()->create(['name' => 'Legacy account', 'phone' => null]);
+        foreach ([$member, $legacy] as $account) {
+            WalletEntry::create([
+                'user_id' => $account->id, 'type' => 'manual_adjustment', 'reference' => 'member-link-test',
+                'amount_cents' => 100, 'balance_after_cents' => 100,
+            ]);
+        }
+
+        $memberLink = 'href="'.MemberResource::getUrl('view', ['record' => $member]).'"';
+        $legacyLink = 'href="'.MemberResource::getUrl('view', ['record' => $legacy]).'"';
+        Livewire::test(ListWalletEntries::class)->assertSee($memberLink, false)->assertSee($legacyLink, false)
+            ->searchTable($legacy->name)->assertSee($legacyLink, false)->assertDontSee($memberLink, false);
+
+        Gate::before(fn ($admin, string $ability, array $arguments) => $ability === 'view' && ($arguments[0] ?? null) instanceof User ? false : null);
+        Livewire::test(ListWalletEntries::class)->assertSee($member->phone)->assertSee($legacy->name)
+            ->assertDontSee($memberLink, false)->assertDontSee($legacyLink, false);
+        $this->get(MemberResource::getUrl('view', ['record' => $member]))->assertForbidden();
+    }
 
     public function test_member_list_merges_the_account_and_shows_registration_origin(): void
     {

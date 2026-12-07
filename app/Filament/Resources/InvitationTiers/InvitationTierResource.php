@@ -8,6 +8,7 @@ use App\Filament\Resources\InvitationTiers\Pages\CreateInvitationTier;
 use App\Filament\Resources\InvitationTiers\Pages\EditInvitationTier;
 use App\Filament\Resources\InvitationTiers\Pages\ListInvitationTiers;
 use App\Models\InvitationTier;
+use App\Models\User;
 use App\Services\Promotions;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -71,9 +72,9 @@ class InvitationTierResource extends AdminResource
                 ->modalContent(fn (InvitationTier $record) => view('filament.invitation-tier-progress', [
                     'tier' => $record,
                     'task' => self::TASK_LABELS[static::KIND],
-                    'members' => app(Promotions::class)->completedInvitationTier($record)
-                        ->join('users', 'users.id', '=', 'progress.user_id')->orderBy('progress.user_id')
-                        ->get(['users.phone', 'users.name', 'progress.*']),
+                    'members' => User::query()->joinSub(app(Promotions::class)->completedInvitationTier($record),
+                        'tier_progress', 'users.id', '=', 'tier_progress.user_id')->orderBy('users.id')
+                        ->get(['users.id', 'users.phone', 'users.name', 'tier_progress.created_at as claimed_at', 'tier_progress.credited_cents']),
                 ])),
             EditAction::make(),
         ]);

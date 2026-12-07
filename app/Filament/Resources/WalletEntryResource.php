@@ -46,7 +46,9 @@ class WalletEntryResource extends AdminResource
     {
         return $table->columns([
             TextColumn::make('id')->label('流水编号')->searchable(),
-            TextColumn::make('user.phone')->label('会员手机')->searchable(),
+            TextColumn::make('user.phone')->label('会员账号')->searchable(['phone', 'name'])
+                ->state(fn (WalletEntry $record): ?string => $record->user?->phone ?: $record->user?->name)
+                ->url(fn (WalletEntry $record): ?string => MemberResource::detailUrl($record->user)),
             TextColumn::make('type')->label('类型')->badge()->formatStateUsing(fn (string $state) => self::TYPES[$state] ?? $state),
             TextColumn::make('reference')->label('关联订单')->searchable()
                 ->state(fn (WalletEntry $record) => app(WalletBusinessReference::class)->resolve($record)['label'])

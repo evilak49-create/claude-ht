@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Payments;
 
 use App\Filament\AdminResource;
+use App\Filament\Resources\MemberResource;
 use App\Filament\AdminStatus;
 use App\Filament\Resources\Payments\Pages\ManageWithdrawals;
 use App\Filament\Resources\Payments\Pages\ViewWithdrawal;
@@ -52,8 +53,10 @@ class WithdrawalResource extends AdminResource
     {
         return $table->searchPlaceholder('搜索订单号、会员、地址或哈希')->columns([
             TextColumn::make('order_no')->label('订单号')->searchable()->copyable()->weight('semibold')->color('primary'),
-            TextColumn::make('user.name')->label('会员')->searchable()->description(fn (Withdrawal $record) => $record->user?->phone),
-            TextColumn::make('user.phone')->label('手机号')->searchable()->toggleable(isToggledHiddenByDefault: true),
+            TextColumn::make('user.name')->label('会员')->searchable()->description(fn (Withdrawal $record) => $record->user?->phone)
+                ->url(fn (Withdrawal $record): ?string => MemberResource::detailUrl($record->user)),
+            TextColumn::make('user.phone')->label('手机号')->searchable()->toggleable(isToggledHiddenByDefault: true)
+                ->url(fn (Withdrawal $record): ?string => MemberResource::detailUrl($record->user)),
             TextColumn::make('token')->label('币种／网络')->badge()->color('gray')->formatStateUsing(fn (string $state, Withdrawal $record) => $state.' · '.$record->network),
             TextColumn::make('address')->label('收款地址')->searchable()->copyable()->formatStateUsing(fn (string $state) => strlen($state) > 16 ? substr($state, 0, 7).'…'.substr($state, -6) : $state),
             TextColumn::make('amount_cents')->label('预计到账')->weight('semibold')->formatStateUsing(fn (int $state, Withdrawal $record) => number_format($state / 100, 2).' '.$record->token),

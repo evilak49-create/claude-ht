@@ -152,7 +152,8 @@ class ContentRedesignTest extends TestCase
         $response = $this->get($guestUrl)->assertOk()->assertSee('对话联系人')
             ->assertSee('访客编号')->assertSee($conversation->guest_id)->assertSee('2 条消息')->assertSee($memberUrl);
         $this->get($memberUrl)->assertOk()->assertSee('会员账号')->assertSee('+6581234567')
-            ->assertSee('1 条消息')->assertSee('会员咨询内容')->assertSee($guestUrl);
+            ->assertSee('1 条消息')->assertSee('会员咨询内容')->assertSee($guestUrl)
+            ->assertSee('/admin/members/'.$member->id)->assertDontSee('tableSearch=');
         $transcript = $response->getContent();
         $this->assertStringContainsString('ops-conversation-message is-visitor', $transcript);
         $this->assertStringContainsString('ops-conversation-message is-reply', $transcript);

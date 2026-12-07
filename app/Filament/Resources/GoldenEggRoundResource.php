@@ -34,7 +34,9 @@ class GoldenEggRoundResource extends AdminResource
                 ->oldest('id')->limit(1)->select('awarded_cents'),
         ]))->columns([
             TextColumn::make('number')->label('轮次')->sortable(),
-            TextColumn::make('user.phone')->label('会员')->searchable(),
+            TextColumn::make('user.phone')->label('会员')->searchable(['phone', 'name'])
+                ->state(fn (GoldenEggRound $record): ?string => $record->user?->phone ?: $record->user?->name)
+                ->url(fn (GoldenEggRound $record): ?string => MemberResource::detailUrl($record->user)),
             TextColumn::make('target_cents')->label('目标')->money('USD', divideBy: 100),
             TextColumn::make('first_smash_cents')->label('首砸金额')->money('USD', divideBy: 100)->placeholder('—'),
             TextColumn::make('progress_cents')->label('累计金额')->money('USD', divideBy: 100),
