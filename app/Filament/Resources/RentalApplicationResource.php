@@ -7,6 +7,7 @@ use App\Filament\AdminStatus;
 use App\Filament\Resources\RentalApplicationResource\Pages\ListRentalApplications;
 use App\Filament\Resources\RentalApplicationResource\Pages\RejectRentalApplication;
 use App\Filament\Resources\RentalApplicationResource\Pages\ViewRentalMail;
+use App\Filament\Resources\RentalApplicationResource\Pages\ViewRentalPayoutProgress;
 use App\Models\Administrator;
 use App\Models\RentalApplication;
 use App\Services\BusinessRule;
@@ -52,7 +53,11 @@ class RentalApplicationResource extends AdminResource
             TextColumn::make('status')->label('状态')->badge()->formatStateUsing(fn (string $state) => RentalApplication::STATUSES[$state] ?? $state)
                 ->color(fn (string $state) => AdminStatus::color(RentalApplication::STATUSES[$state] ?? $state)),
             TextColumn::make('daily_cents')->label('每日租金')->money('USD', divideBy: 100),
-            TextColumn::make('paid_days')->label('发放进度')->formatStateUsing(fn (int $state, RentalApplication $record) => "$state / $record->days"),
+            TextColumn::make('paid_days')->label('发放进度')
+                ->state(fn (RentalApplication $record): string => $record->processedPayoutDays()." / $record->days")
+                ->color('primary')
+                ->description(fn (RentalApplication $record): ?string => $record->commission_paused_at ? '佣金已暂停' : null)
+                ->url(fn (RentalApplication $record): string => static::getUrl('payout-progress', ['record' => $record])),
             TextColumn::make('review_reason')->label('拒绝原因')->limit(35)->toggleable(),
             TextColumn::make('created_at')->label('提交时间')->dateTime(timezone: 'Asia/Singapore')->sortable(),
         ])->filters([
@@ -211,6 +216,6 @@ class RentalApplicationResource extends AdminResource
     public static function getPages(): array
     {
         return ['index' => ListRentalApplications::route('/'), 'reject' => RejectRentalApplication::route('/{record}/reject'),
-            'mail' => ViewRentalMail::route('/{record}/mail')];
+            'mail' => ViewRentalMail::route('/{record}/mail'), 'payout-progress' => ViewRentalPayoutProgress::route('/{record}/payout-progress')];
     }
 }

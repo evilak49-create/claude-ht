@@ -31,7 +31,14 @@ class RentalApplication extends Model
             'next_payout_at' => 'immutable_datetime',
             'completed_at' => 'immutable_datetime',
             'cancelled_at' => 'immutable_datetime',
+            'commission_paused_at' => 'immutable_datetime',
+            'skipped_payout_days' => 'array',
         ];
+    }
+
+    public function processedPayoutDays(): int
+    {
+        return $this->paid_days + count($this->skipped_payout_days ?? []);
     }
 
     public function user(): BelongsTo

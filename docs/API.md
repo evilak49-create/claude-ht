@@ -61,7 +61,9 @@
 }
 ```
 
-记录包含 `id`、`project_id`、`name`、`icon_url`、`status`、`review_reason`、`cost_cents`、`daily_cents`、`days`、`paid_days`、`received_cents`、`created_at`。`icon_url` 读取出租项目当前的图标，未上传时为 `null`。状态为 `pending` 待审核、`active` 出租中、`expired` 已到期、`rejected` 审核未通过。审核通过次日新加坡时间 12:00 发放首笔，使用申请时保存的租金和天数。出租申请无需支付参考成本。账号资料由后台审核页查看，会员记录接口省略该字段。
+记录包含 `id`、`project_id`、`name`、`icon_url`、`status`、`review_reason`、`cost_cents`、`daily_cents`、`days`、`paid_days`、`received_cents`、`created_at`。`icon_url` 读取出租项目当前的图标，未上传时为 `null`。状态为 `pending` 待审核、`active` 出租中、`expired` 已到期、`rejected` 审核未通过、`cancelled` 已取消。审核通过次日新加坡时间 12:00 发放首笔，使用申请时保存的租金和天数。出租申请无需支付参考成本。账号资料由后台审核页查看，会员记录接口省略该字段。
+
+`commission_paused` 表示当前暂停状态，`skipped_days` 为已跳过的结算天数，`processed_days` 等于 `paid_days + skipped_days`。暂停期间跨过的结算日不入账且不顺延，恢复后从下一次结算起继续发放。`meta.active_daily_cents` 排除当前暂停的订单。
 
 ## 商城
 

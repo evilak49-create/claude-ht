@@ -164,13 +164,37 @@ class RentalWorkflow
         }, 3);
     }
 
-    public function settle(RentalApplication $record): bool
+    public function settle(RentalApplication $record): string|false
     {
-        return DB::transaction(function () use ($record): bool {
+        return DB::transaction(function () use ($record): string|false {
             User::query()->lockForUpdate()->findOrFail($record->user_id);
             $record = $record->newQuery()->lockForUpdate()->findOrFail($record->id);
 
             return $this->settleThrough($record, now());
+        }, 3);
+    }
+
+    public function setCommissionPaused(RentalApplication $record, bool $paused): bool
+    {
+        return DB::transaction(function () use ($record, $paused): bool {
+            User::query()->lockForUpdate()->findOrFail($record->user_id);
+            $record = $record->newQuery()->lockForUpdate()->findOrFail($record->id);
+            if ($record->status !== 'active' || $record->next_payout_at === null) {
+                return false;
+            }
+
+            $cutoff = now()->toImmutable();
+            // Due days use the state in effect before the administrator's change.
+            while ($this->settleThrough($record, $cutoff)) {
+            }
+            if ($record->status !== 'active') {
+                return false;
+            }
+            if ($paused !== ($record->commission_paused_at !== null)) {
+                $record->update(['commission_paused_at' => $paused ? $cutoff : null]);
+            }
+
+            return true;
         }, 3);
     }
 
@@ -189,7 +213,7 @@ class RentalWorkflow
             }
 
             while ($this->settleThrough($record, $cutoff)) {
-                // Each due day retains its own wallet entry and commission.
+                // Finish prior due days under the current pause state.
             }
 
             $record->update([
@@ -198,32 +222,38 @@ class RentalWorkflow
                 'cancelled_by' => $administratorId,
                 'completed_at' => $cutoff,
                 'next_payout_at' => null,
+                'commission_paused_at' => null,
             ]);
         }, 3);
     }
 
-    private function settleThrough(RentalApplication $record, DateTimeInterface $cutoff): bool
+    private function settleThrough(RentalApplication $record, DateTimeInterface $cutoff): string|false
     {
         if ($record->status !== 'active' || $record->next_payout_at === null || $record->next_payout_at->gt($cutoff)) {
             return false;
         }
 
-        $amount = $record->daily_cents;
-        $day = $record->paid_days + 1;
-        $entry = $this->wallet->credit($record->user_id, $amount, 'rental', "$record->id:$day", [
-            'payout_day' => $day,
-            'scheduled_at' => $record->next_payout_at->toISOString(),
-        ]);
-        $this->promotions->accrueCommission($entry);
+        $day = $record->processedPayoutDays() + 1;
+        $paused = $record->commission_paused_at !== null && $record->next_payout_at->gte($record->commission_paused_at);
+        if ($paused) {
+            $payout = ['skipped_payout_days' => [...($record->skipped_payout_days ?? []), $day]];
+        } else {
+            $amount = $record->daily_cents;
+            $entry = $this->wallet->credit($record->user_id, $amount, 'rental', "$record->id:$day", [
+                'payout_day' => $day,
+                'scheduled_at' => $record->next_payout_at->toISOString(),
+            ]);
+            $this->promotions->accrueCommission($entry);
+            $payout = ['paid_days' => $record->paid_days + 1, 'received_cents' => $record->received_cents + $amount];
+        }
         $completed = $day >= $record->days;
-        $record->update([
-            'paid_days' => $day,
-            'received_cents' => $record->received_cents + $amount,
+        $record->update($payout + [
             'status' => $completed ? 'expired' : 'active',
             'completed_at' => $completed ? now() : null,
             'next_payout_at' => $completed ? null : $record->next_payout_at->addDay(),
+            'commission_paused_at' => $completed ? null : $record->commission_paused_at,
         ]);
 
-        return true;
+        return $paused ? 'paused' : 'paid';
     }
 }

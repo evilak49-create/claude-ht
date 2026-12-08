@@ -10,14 +10,16 @@ use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('rental:settle', function (RentalWorkflow $workflow): int {
     $settled = 0;
+    $skipped = 0;
     $failed = false;
 
     RentalApplication::query()->where('status', 'active')->where('next_payout_at', '<=', now())
-        ->chunkById(100, function ($records) use ($workflow, &$settled, &$failed): void {
+        ->chunkById(100, function ($records) use ($workflow, &$settled, &$skipped, &$failed): void {
             foreach ($records as $record) {
                 try {
-                    while ($workflow->settle($record)) {
-                        $settled++;
+                    while ($result = $workflow->settle($record)) {
+                        $settled += (int) ($result === 'paid');
+                        $skipped += (int) ($result === 'paused');
                     }
                 } catch (Throwable $exception) {
                     report($exception);
@@ -28,6 +30,9 @@ Artisan::command('rental:settle', function (RentalWorkflow $workflow): int {
         });
 
     $this->info("$settled payouts posted.");
+    if ($skipped > 0) {
+        $this->info("$skipped paused payout days skipped.");
+    }
 
     return $failed ? 1 : 0;
 })->purpose('Post due rental payouts');

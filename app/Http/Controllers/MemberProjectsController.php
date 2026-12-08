@@ -86,7 +86,7 @@ class MemberProjectsController extends Controller
             $query->where('created_at', '>=', BusinessCalendar::dayStart($filters['date_from']))
                 ->where('created_at', '<', BusinessCalendar::dayStart($filters['date_to'])->addDay());
         }
-        $totals = (clone $query)->selectRaw('status, COUNT(*) AS order_count, SUM(daily_cents) AS daily_cents, SUM(received_cents) AS received_cents')
+        $totals = (clone $query)->selectRaw('status, COUNT(*) AS order_count, SUM(CASE WHEN commission_paused_at IS NULL THEN daily_cents ELSE 0 END) AS daily_cents, SUM(received_cents) AS received_cents')
             ->groupBy('status')->toBase()->get()->keyBy('status');
         $counts = array_fill_keys(array_keys(RentalApplication::STATUSES), 0);
         foreach ($totals as $state => $total) {
@@ -174,6 +174,9 @@ class MemberProjectsController extends Controller
             'daily_cents' => $record->daily_cents,
             'days' => $record->days,
             'paid_days' => $record->paid_days,
+            'processed_days' => $record->processedPayoutDays(),
+            'skipped_days' => count($record->skipped_payout_days ?? []),
+            'commission_paused' => $record->commission_paused_at !== null,
             'received_cents' => $record->received_cents,
             'expires_at' => $record->expires_at?->toISOString(),
             'created_at' => $record->created_at->toISOString(),
