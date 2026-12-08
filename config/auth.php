@@ -72,7 +72,7 @@ return [
             'model' => env('AUTH_MODEL', User::class),
         ],
         'administrators' => [
-            'driver' => 'eloquent',
+            'driver' => 'administrators',
             'model' => Administrator::class,
         ],
 

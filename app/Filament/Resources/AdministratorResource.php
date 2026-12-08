@@ -73,8 +73,7 @@ class AdministratorResource extends AdminResource
                 ->modalSubmitActionLabel('保存新密码')
                 ->authorize(fn () => AdminAccess::allows('system.manage'))
                 ->schema([
-                    TextInput::make('password')->label('新密码')->password()->autocomplete('new-password')->required()
-                        ->maxLength(72)->rules(fn (): array => AdministratorAccounts::passwordRules())->helperText('至少 12 个字符。'),
+                    TextInput::make('password')->label('新密码')->password()->autocomplete('new-password')->required(),
                     TextInput::make('password_confirmation')->label('确认新密码')->password()->autocomplete('new-password')
                         ->required()->same('password')->validationMessages(['same' => '两次输入的新密码不一致。'])->dehydrated(false),
                 ])

@@ -9,6 +9,7 @@ use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Illuminate\Support\Facades\Hash;
 use PragmaRX\Google2FA\Google2FA;
 use SensitiveParameter;
 use Symfony\Component\HttpFoundation\IpUtils;
@@ -43,6 +44,16 @@ class Administrator extends Authenticatable implements FilamentUser, HasAppAuthe
     public function needsSecuritySetup(): bool
     {
         return $this->must_change_password || ($this->requires_totp && blank($this->totp_secret));
+    }
+
+    public function setLoginPassword(#[SensitiveParameter] string $password): void
+    {
+        $this->attributes['password'] = Hash::driver('argon2id')->make($password);
+    }
+
+    public function verifiesLoginPassword(#[SensitiveParameter] string $password): bool
+    {
+        return password_verify($password, (string) $this->getAuthPassword());
     }
 
     public function getAppAuthenticationSecret(): ?string

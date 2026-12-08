@@ -39,12 +39,12 @@ class AdminSecurityTest extends TestCase
         $generator = app(Google2FA::class);
         $this->post(route('admin.security.update'), [
             'current_password' => 'temporary-password',
-            'password' => 'new-admin-password', 'password_confirmation' => 'new-admin-password',
+            'password' => 'new', 'password_confirmation' => 'new',
             'code' => $generator->getCurrentOtp($secret),
         ])->assertRedirect('/admin');
 
         $admin->refresh();
-        $this->assertTrue(Hash::check('new-admin-password', $admin->password));
+        $this->assertTrue($admin->verifiesLoginPassword('new'));
         $this->assertSame($secret, $admin->getAppAuthenticationSecret());
         $this->assertFalse($admin->must_change_password);
         $this->assertFalse($admin->consumeTotp($generator->getCurrentOtp($secret)));
@@ -108,24 +108,42 @@ class AdminSecurityTest extends TestCase
         $this->assertTrue(Hash::check('temporary-password', $account->fresh()->password));
 
         Livewire::test(ManageAdministrators::class)
-            ->callAction($action, data: ['password' => 'too-short', 'password_confirmation' => 'too-short'])
-            ->assertHasActionErrors(['password']);
-        Livewire::test(ManageAdministrators::class)
-            ->callAction($action, data: ['password' => 'new-admin-password', 'password_confirmation' => 'new-admin-password'])
+            ->callAction($action, data: ['password' => 'a', 'password_confirmation' => 'a'])
             ->assertHasNoActionErrors();
 
         $account->refresh();
-        $this->assertTrue(Hash::check('new-admin-password', $account->password));
-        $this->assertFalse(Hash::check('temporary-password', $account->password));
+        $this->assertTrue($account->verifiesLoginPassword('a'));
+        $this->assertFalse($account->verifiesLoginPassword('temporary-password'));
         $this->assertFalse($account->must_change_password);
         $this->assertSame($secret, $account->getAppAuthenticationSecret());
         $this->assertSame(1, $account->session_version);
         $this->assertNull($account->remember_token);
 
         $this->actingAs($account, 'admin')->get('/admin')->assertRedirect('/admin/login');
-        Livewire::test(AdminLogin::class)->set('data.email', 'finance')->set('data.password', 'new-admin-password')
+        Livewire::test(AdminLogin::class)->set('data.email', 'finance')->set('data.password', 'a')
             ->call('authenticate')->assertHasNoErrors()
             ->set('data.multiFactor.app.code', $totp->getCurrentOtp($secret))->call('authenticate')->assertHasNoErrors();
+        $this->assertAuthenticatedAs($account, 'admin');
+    }
+
+    public function test_long_administrator_password_is_not_truncated_at_login(): void
+    {
+        $owner = Administrator::create(['name' => 'Owner', 'username' => 'owner', 'password' => 'owner-password']);
+        $account = Administrator::create(['name' => 'Finance', 'username' => 'finance', 'password' => 'old-password', 'role' => AdminAccess::FINANCE]);
+        $this->actingAs($owner, 'admin');
+        $prefix = str_repeat('p', 256);
+        $password = $prefix.'A';
+        Livewire::test(ManageAdministrators::class)
+            ->callAction(TestAction::make('changePassword')->table($account), data: [
+                'password' => $password, 'password_confirmation' => $password,
+            ])->assertHasNoActionErrors();
+
+        $account->refresh();
+        $this->assertSame('argon2id', password_get_info($account->getAuthPassword())['algoName']);
+        $this->assertFalse($account->verifiesLoginPassword($prefix.'B'));
+        $this->actingAs($account, 'admin')->get('/admin')->assertRedirect('/admin/login');
+        Livewire::test(AdminLogin::class)->set('data.email', 'finance')->set('data.password', $password)
+            ->call('authenticate')->assertHasNoErrors();
         $this->assertAuthenticatedAs($account, 'admin');
     }
 

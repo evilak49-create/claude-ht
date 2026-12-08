@@ -4,12 +4,8 @@ namespace App\Services;
 
 use App\Models\Administrator;
 use App\Support\AdminAccess;
-use Closure;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
 
@@ -37,19 +33,7 @@ class AdministratorAccounts
 
     public function changePassword(Administrator $actor, Administrator $account, #[SensitiveParameter] string $password): void
     {
-        abort_unless($actor->allows('system.manage'), 403);
-        Validator::make(['password' => $password], ['password' => self::passwordRules()])->validate();
-
-        $this->change($actor, $account, ['password' => Hash::make($password), 'must_change_password' => false]);
-    }
-
-    public static function passwordRules(): array
-    {
-        return ['bail', 'required', 'string', Password::min(12), function (string $attribute, string $value, Closure $fail): void {
-            if (strlen($value) > 72 || str_contains($value, "\0")) {
-                $fail('密码最多允许 72 字节，且不能包含空字符。');
-            }
-        }];
+        $this->change($actor, $account, ['must_change_password' => false], password: $password);
     }
 
     public function resetTotp(Administrator $actor, Administrator $account): void
@@ -62,11 +46,15 @@ class AdministratorAccounts
         $this->change($actor, $account, ['enabled' => $enabled]);
     }
 
-    private function change(Administrator $actor, Administrator $account, array $attributes, bool $revoke = false): void
+    private function change(Administrator $actor, Administrator $account, array $attributes, bool $revoke = false, #[SensitiveParameter] ?string $password = null): void
     {
         abort_unless($actor->allows('system.manage'), 403);
 
-        $account->getConnection()->transaction(function () use ($actor, $account, $attributes, $revoke): void {
+        if ($password !== null && blank($password)) {
+            throw ValidationException::withMessages(['password' => '请输入新密码。']);
+        }
+
+        $account->getConnection()->transaction(function () use ($actor, $account, $attributes, $revoke, $password): void {
             // Lock the enabled administrator set in a consistent order before editing one account.
             $administrators = Administrator::query()->where('role', AdminAccess::ADMINISTRATOR)->where('enabled', true)
                 ->orderBy('id')->lockForUpdate()->get();
@@ -78,6 +66,9 @@ class AdministratorAccounts
             }
 
             $locked->forceFill($attributes);
+            if ($password !== null) {
+                $locked->setLoginPassword($password);
+            }
             if ($revoke || $locked->isDirty(['username', 'email', 'role', 'enabled', 'password', 'requires_totp', 'totp_secret', 'ip_allowlist'])) {
                 if ($locked->is($actor) && $locked->isDirty('ip_allowlist') && ! $locked->canSignInFrom(request()->ip())) {
                     throw ValidationException::withMessages(['account' => '自己的白名单必须包含当前登录 IP。']);

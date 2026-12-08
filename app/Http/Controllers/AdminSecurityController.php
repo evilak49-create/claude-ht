@@ -7,8 +7,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use PragmaRX\Google2FA\Google2FA;
 use PragmaRX\Google2FAQRCode\Google2FA as QrCode;
@@ -41,15 +39,15 @@ class AdminSecurityController extends Controller
         $admin = $this->current();
         $needsBinding = blank($admin->getAppAuthenticationSecret());
         $data = $request->validate([
-            'current_password' => ['required', 'string', 'max:255'],
-            'password' => [$admin->must_change_password || ! $needsBinding ? 'required' : 'nullable', 'string', 'max:72', 'confirmed', 'different:current_password', Password::min(12)],
+            'current_password' => ['required', 'string'],
+            'password' => [$admin->must_change_password || ! $needsBinding ? 'required' : 'nullable', 'string', 'confirmed', 'different:current_password'],
             'code' => ['required', 'regex:/\A[0-9]{6}\z/'],
         ]);
 
         $admin->getConnection()->transaction(function () use ($admin, $data, $needsBinding, $request, $totp): void {
             $locked = Administrator::query()->lockForUpdate()->findOrFail($admin->getKey());
             abort_unless($locked->enabled && $locked->session_version === $admin->session_version, 403);
-            if (! Hash::check($data['current_password'], $locked->password)) {
+            if (! $locked->verifiesLoginPassword($data['current_password'])) {
                 throw ValidationException::withMessages(['current_password' => '当前密码不正确。']);
             }
 
@@ -67,7 +65,7 @@ class AdminSecurityController extends Controller
             }
 
             if (filled($data['password'] ?? null)) {
-                $locked->password = $data['password'];
+                $locked->setLoginPassword($data['password']);
                 $locked->must_change_password = false;
             }
             $locked->session_version++;

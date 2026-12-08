@@ -38,9 +38,9 @@
         <input id="current-password" name="current_password" type="password" autocomplete="current-password" required>
         @if ($admin->must_change_password || !$secret)
             <label for="password">新密码</label>
-            <input id="password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="72" required>
+            <input id="password" name="password" type="password" autocomplete="new-password" required>
             <label for="password-confirmation">确认新密码</label>
-            <input id="password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="72" required>
+            <input id="password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" required>
         @endif
         <label for="code">六位验证码</label>
         <input id="code" name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" maxlength="6" required>
