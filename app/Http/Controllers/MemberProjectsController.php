@@ -73,7 +73,7 @@ class MemberProjectsController extends Controller
     public function rentals(Request $request): JsonResponse
     {
         $filters = $request->validate([
-            'status' => ['nullable', Rule::in(array_keys(RentalApplication::STATUSES))],
+            'status' => ['nullable', Rule::in([...array_keys(RentalApplication::STATUSES), 'paused'])],
             'order_no' => ['sometimes', 'nullable', 'string', 'max:16'],
             'date_from' => ['required_with:date_to', 'nullable', 'date_format:Y-m-d'],
             'date_to' => ['required_with:date_from', 'nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
@@ -86,13 +86,19 @@ class MemberProjectsController extends Controller
             $query->where('created_at', '>=', BusinessCalendar::dayStart($filters['date_from']))
                 ->where('created_at', '<', BusinessCalendar::dayStart($filters['date_to'])->addDay());
         }
-        $totals = (clone $query)->selectRaw('status, COUNT(*) AS order_count, SUM(CASE WHEN commission_paused_at IS NULL THEN daily_cents ELSE 0 END) AS daily_cents, SUM(received_cents) AS received_cents')
+        $totals = (clone $query)->selectRaw('status, COUNT(*) AS order_count, SUM(CASE WHEN commission_paused_at IS NOT NULL THEN 1 ELSE 0 END) AS paused_count, SUM(CASE WHEN commission_paused_at IS NULL THEN daily_cents ELSE 0 END) AS daily_cents, SUM(received_cents) AS received_cents')
             ->groupBy('status')->toBase()->get()->keyBy('status');
         $counts = array_fill_keys(array_keys(RentalApplication::STATUSES), 0);
         foreach ($totals as $state => $total) {
             $counts[$state] = (int) $total->order_count;
         }
-        $query->when($filters['status'] ?? null, fn (Builder $q, string $status) => $q->where('status', $status))
+        $counts['paused'] = (int) ($totals->get('active')->paused_count ?? 0);
+        $counts['active'] -= $counts['paused'];
+        $query->when($filters['status'] ?? null, fn (Builder $q, string $status) => match ($status) {
+            'paused' => $q->where('status', 'active')->whereNotNull('commission_paused_at'),
+            'active' => $q->where('status', 'active')->whereNull('commission_paused_at'),
+            default => $q->where('status', $status),
+        })
             ->with('rentalProject:id,icon_url')
             ->latest('id');
 

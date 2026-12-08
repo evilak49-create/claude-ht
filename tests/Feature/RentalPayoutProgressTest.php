@@ -43,7 +43,11 @@ class RentalPayoutProgressTest extends TestCase
         Livewire::test(ViewRentalPayoutProgress::class, ['record' => $application->id])->callAction('pauseCommission')->assertHasNoActionErrors();
         $this->assertNotNull($application->fresh()->commission_paused_at);
         $this->withToken($member->issueApiToken())->getJson('/api/v1/rentals/applications')
-            ->assertOk()->assertJsonPath('data.0.commission_paused', true)->assertJsonPath('meta.active_daily_cents', 0);
+            ->assertOk()->assertJsonPath('data.0.commission_paused', true)->assertJsonPath('meta.active_daily_cents', 0)
+            ->assertJsonPath('meta.status_counts.paused', 1)->assertJsonPath('meta.status_counts.active', 0);
+        $this->getJson('/api/v1/rentals/applications?status=paused')->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/rentals/applications?status=active')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/languages/es/pack')->assertOk()->assertJsonFragment(['rental.paused' => 'En pausa']);
 
         $this->travelTo($first->addDays(2));
         $this->artisan('rental:settle')->expectsOutput('0 payouts posted.')->expectsOutput('2 paused payout days skipped.')->assertSuccessful();
@@ -59,6 +63,8 @@ class RentalPayoutProgressTest extends TestCase
         $this->actingAs($operator, 'admin');
         Livewire::test(ViewRentalPayoutProgress::class, ['record' => $application->id])->callAction('resumeCommission')->assertHasNoActionErrors();
         $this->assertNull($application->fresh()->commission_paused_at);
+        $this->getJson('/api/v1/rentals/applications?status=active')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.commission_paused', false)->assertJsonPath('meta.status_counts.paused', 0);
 
         $this->travelTo($first->addDays(3));
         $this->artisan('rental:settle')->expectsOutput('1 payouts posted.')->assertSuccessful();
