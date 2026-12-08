@@ -4,9 +4,14 @@ namespace App\Services;
 
 use App\Models\Administrator;
 use App\Support\AdminAccess;
+use Closure;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 
 class AdministratorAccounts
 {
@@ -30,12 +35,21 @@ class AdministratorAccounts
         $this->change($actor, $account, $this->attributes($data));
     }
 
-    public function resetPassword(Administrator $actor, Administrator $account): string
+    public function changePassword(Administrator $actor, Administrator $account, #[SensitiveParameter] string $password): void
     {
-        $password = Str::password(24, symbols: false);
-        $this->change($actor, $account, ['password' => $password, 'must_change_password' => true]);
+        abort_unless($actor->allows('system.manage'), 403);
+        Validator::make(['password' => $password], ['password' => self::passwordRules()])->validate();
 
-        return $password;
+        $this->change($actor, $account, ['password' => Hash::make($password), 'must_change_password' => false]);
+    }
+
+    public static function passwordRules(): array
+    {
+        return ['bail', 'required', 'string', Password::min(12), function (string $attribute, string $value, Closure $fail): void {
+            if (strlen($value) > 72 || str_contains($value, "\0")) {
+                $fail('密码最多允许 72 字节，且不能包含空字符。');
+            }
+        }];
     }
 
     public function resetTotp(Administrator $actor, Administrator $account): void

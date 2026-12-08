@@ -68,9 +68,20 @@ class AdministratorResource extends AdminResource
                     app(AdministratorAccounts::class)->edit(static::actor(), $record, $data);
                     Notification::make()->success()->title('后台账号已更新')->send();
                 }),
-            Action::make('resetPassword')->label('重置密码')->requiresConfirmation()
+            Action::make('changePassword')->label('修改账号密码')->modalHeading('修改账号密码')
+                ->modalDescription(fn (Administrator $record): string => '正在修改 '.($record->username ?: $record->name).' 的登录密码。保存后，该账号需要重新登录。')
+                ->modalSubmitActionLabel('保存新密码')
                 ->authorize(fn () => AdminAccess::allows('system.manage'))
-                ->action(fn (Administrator $record) => static::showTemporaryPassword(app(AdministratorAccounts::class)->resetPassword(static::actor(), $record))),
+                ->schema([
+                    TextInput::make('password')->label('新密码')->password()->autocomplete('new-password')->required()
+                        ->maxLength(72)->rules(fn (): array => AdministratorAccounts::passwordRules())->helperText('至少 12 个字符。'),
+                    TextInput::make('password_confirmation')->label('确认新密码')->password()->autocomplete('new-password')
+                        ->required()->same('password')->validationMessages(['same' => '两次输入的新密码不一致。'])->dehydrated(false),
+                ])
+                ->action(function (Administrator $record, array $data): void {
+                    app(AdministratorAccounts::class)->changePassword(static::actor(), $record, $data['password']);
+                    Notification::make()->success()->title('后台账号密码已修改')->send();
+                }),
             Action::make('resetTotp')->label('重置验证器')->requiresConfirmation()
                 ->authorize(fn () => AdminAccess::allows('system.manage'))
                 ->action(function (Administrator $record): void {

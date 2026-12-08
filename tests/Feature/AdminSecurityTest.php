@@ -88,6 +88,47 @@ class AdminSecurityTest extends TestCase
         $this->get(AdministratorResource::getUrl())->assertForbidden();
     }
 
+    public function test_administrator_can_set_a_confirmed_password_and_revoke_old_sessions(): void
+    {
+        $owner = Administrator::create(['name' => 'Owner', 'username' => 'owner', 'password' => 'owner-password']);
+        $account = Administrator::create([
+            'name' => 'Finance', 'username' => 'finance', 'password' => 'temporary-password',
+            'role' => AdminAccess::FINANCE, 'must_change_password' => true, 'requires_totp' => true,
+        ]);
+        $totp = app(Google2FA::class);
+        $secret = $totp->generateSecretKey();
+        $account->saveAppAuthenticationSecret($secret);
+        $account->forceFill(['remember_token' => 'previous-remember-token'])->save();
+        $this->actingAs($owner, 'admin');
+
+        $action = TestAction::make('changePassword')->table($account);
+        Livewire::test(ManageAdministrators::class)->assertSee('修改账号密码')
+            ->callAction($action, data: ['password' => 'new-admin-password', 'password_confirmation' => 'different-password'])
+            ->assertHasActionErrors(['password_confirmation' => 'same']);
+        $this->assertTrue(Hash::check('temporary-password', $account->fresh()->password));
+
+        Livewire::test(ManageAdministrators::class)
+            ->callAction($action, data: ['password' => 'too-short', 'password_confirmation' => 'too-short'])
+            ->assertHasActionErrors(['password']);
+        Livewire::test(ManageAdministrators::class)
+            ->callAction($action, data: ['password' => 'new-admin-password', 'password_confirmation' => 'new-admin-password'])
+            ->assertHasNoActionErrors();
+
+        $account->refresh();
+        $this->assertTrue(Hash::check('new-admin-password', $account->password));
+        $this->assertFalse(Hash::check('temporary-password', $account->password));
+        $this->assertFalse($account->must_change_password);
+        $this->assertSame($secret, $account->getAppAuthenticationSecret());
+        $this->assertSame(1, $account->session_version);
+        $this->assertNull($account->remember_token);
+
+        $this->actingAs($account, 'admin')->get('/admin')->assertRedirect('/admin/login');
+        Livewire::test(AdminLogin::class)->set('data.email', 'finance')->set('data.password', 'new-admin-password')
+            ->call('authenticate')->assertHasNoErrors()
+            ->set('data.multiFactor.app.code', $totp->getCurrentOtp($secret))->call('authenticate')->assertHasNoErrors();
+        $this->assertAuthenticatedAs($account, 'admin');
+    }
+
     public function test_enrolled_login_rejects_replayed_totp(): void
     {
         $account = Administrator::create(['name' => 'Owner', 'username' => 'owner', 'password' => 'correct-password']);
