@@ -18,7 +18,7 @@
         "egg": "砸金蛋",
         "help": "帮助中心",
         "support": "在线客服",
-        "projects": "出租项目",
+        "projects": "出租账号",
         "daily": "每日收益",
         "cost": "账号成本",
         "days": "收益周期",
@@ -270,7 +270,7 @@
         "egg": "Golden egg",
         "help": "Help center",
         "support": "Live support",
-        "projects": "Rental projects",
+        "projects": "Rental accounts",
         "daily": "Daily earnings",
         "cost": "Reference cost",
         "days": "Rental period",
@@ -515,8 +515,8 @@
       "Members provide accounts that can be used normally and retain ownership.\n\nEach application uses the agreed daily rent and term. Daily payments begin at noon Singapore time the day after approval.\n\nRent is paid during the term even while the account is vacant. The reference cost is for display."
     ],
     "about.body": [
-      "租赁网为会员提供账号出租、投资和收益明细。出租项目按月签约，审核通过后按天结算租金。",
-      "RentHub gives members an overview of account rentals, investments and earnings. Rental projects use monthly contracts with daily payouts after approval."
+      "租赁网为会员提供账号出租、投资和收益明细。出租账号按月签约，审核通过后按天结算租金。",
+      "RentHub gives members an overview of account rentals, investments and earnings. Account rentals use monthly contracts with daily payouts after approval."
     ],
     "support.name": [
       "在线客服",
@@ -543,8 +543,8 @@
         "How do I rent out an account?"
       ],
       "body": [
-        "在首页选择出租项目，填写账号资料，阅读租赁条款并提交。审核通过后的次日新加坡时间 12:00 发放首笔租金，之后每日发放。",
-        "Choose a project on Home, fill in the account details, read the rental terms and submit. The first rent is paid at noon Singapore time the day after approval."
+        "在首页选择要出租的账号，填写账号资料，阅读租赁条款并提交。审核通过后的次日新加坡时间 12:00 发放首笔租金，之后每日发放。",
+        "Choose an account type on Home, fill in the account details, read the rental terms and submit. The first rent is paid at noon Singapore time the day after approval."
       ],
       "sort_order": 10
     },

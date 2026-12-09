@@ -32,6 +32,21 @@ class ContentSupportTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_member_language_packs_use_rental_account_wording(): void
+    {
+        $chinese = $this->getJson('/api/v1/languages/zh-CN/pack')->assertOk()->json('data.messages');
+        $this->assertSame('出租账号', $chinese['projects']);
+        $this->assertSame('暂无出租账号', $chinese['homepage.noRentalProjectsToDisplay']);
+        $this->assertSame('查看出租账号', $chinese['rental.browseRentalAccounts']);
+
+        $english = $this->getJson('/api/v1/languages/en/pack')->assertOk()->json('data.messages');
+        $this->assertSame('Rental accounts', $english['projects']);
+        $this->assertSame('Browse rental accounts', $english['rental.browseRentalAccounts']);
+
+        $article = $this->getJson('/api/v1/help/articles/rental?language=zh-CN')->assertOk()->json('data.body.text');
+        $this->assertStringContainsString('选择要出租的账号', $article);
+    }
+
     public function test_public_language_pack_and_ordered_help_are_available(): void
     {
         $this->getJson('/api/v1/languages')->assertOk()->assertJsonPath('data.default', 'zh-CN')
@@ -396,7 +411,7 @@ class ContentSupportTest extends TestCase
             ->fillForm(['description' => '<p>新的商品描述</p>'])->call('save')->assertHasNoFormErrors();
 
         $source = ContentSource::findOrFail($description);
-        $this->assertSame('<p>新的商品描述</p>', $project->refresh()->description);
+        $this->assertSame('新的商品描述', $project->refresh()->description);
         $this->assertSame($project->description, $source->source_text);
         Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $description && $job->language === 'en');
         Queue::assertNotPushed(TranslateContent::class, fn (TranslateContent $job) => $job->key === $description && $job->language === 'es');

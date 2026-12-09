@@ -14,7 +14,7 @@ class ProseEditor
             ->toolbarButtons([['bold', 'italic'], ['bulletList', 'orderedList'], ['undo', 'redo']])
             ->helperText('保存为纯文字，保留换行。')
             ->maxLength($maxLength)
-            ->formatStateUsing(fn (?string $state): ?string => blank($state) ? null : '<p>'.nl2br(e($state), false).'</p>')
+            ->formatStateUsing(fn (?string $state): ?string => blank($state) ? null : '<p>'.nl2br(e(self::toPlain($state)), false).'</p>')
             ->mutateStateForValidationUsing(self::toPlain(...))
             ->dehydrateStateUsing(self::toPlain(...));
     }

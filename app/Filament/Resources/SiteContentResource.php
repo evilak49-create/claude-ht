@@ -82,7 +82,7 @@ class SiteContentResource extends AdminResource
 
         return RichEditor::make($name)->maxLength(12000)->columnSpanFull()
             ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
-            ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
+            ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyForStorage($state) : null)
             ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]);
     }
 
@@ -92,7 +92,8 @@ class SiteContentResource extends AdminResource
             ->columns([
                 TextColumn::make('key')->label('文案位置 / 键')->searchable()
                     ->formatStateUsing(fn (string $state) => self::LABELS[$state] ?? $state),
-                TextColumn::make('source_text')->label('简体中文 / 当前值')->searchable()->wrap()->limit(100),
+                TextColumn::make('source_text')->label('简体中文 / 当前值')->searchable()->wrap()->limit(100)
+                    ->formatStateUsing(fn (string $state): string => HelpArticle::displayBody($state)['text']),
                 TextColumn::make('updated_at')->label('更新时间')->dateTime()->sortable(),
             ])
             ->recordActions([

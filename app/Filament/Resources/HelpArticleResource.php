@@ -95,7 +95,7 @@ class HelpArticleResource extends AdminResource
             $payoutArticle = ContentSource::query()->lockForUpdate()->findOrFail('help.payout_slug');
             $article = $record === null ? new HelpArticle : HelpArticle::query()->lockForUpdate()->findOrFail($record->id);
             unset($data['slug']);
-            $data['body'] = HelpArticle::bodyHtml($data['body']);
+            $data['body'] = HelpArticle::bodyForStorage($data['body']);
             $article->fill($record === null ? ['published' => true] + $data : $data);
             $reference = self::reference($article, $payoutArticle->source_text);
             if ($reference !== null) {

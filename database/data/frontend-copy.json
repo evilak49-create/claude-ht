@@ -124,8 +124,8 @@
     "Register"
   ],
   "account.renthubGivesMembersAnOverviewOfAccountRentals": [
-    "租赁网为会员提供账号出租、投资和收益明细。出租项目按月签约，审核通过后按天结算租金。",
-    "RentHub gives members an overview of account rentals, investments and earnings. Rental projects use monthly contracts with daily payouts after approval."
+    "租赁网为会员提供账号出租、投资和收益明细。出租账号按月签约，审核通过后按天结算租金。",
+    "RentHub gives members an overview of account rentals, investments and earnings. Account rentals use monthly contracts with daily payouts after approval."
   ],
   "account.save": [
     "保存",
@@ -884,8 +884,8 @@
     "Main navigation"
   ],
   "homepage.noRentalProjectsToDisplay": [
-    "暂无出租项目",
-    "No rental projects to display"
+    "暂无出租账号",
+    "No accounts to rent out"
   ],
   "homepage.previewOnly": [
     "仅展示",
@@ -1088,8 +1088,12 @@
     "Return rate"
   ],
   "projects": [
-    "出租项目",
-    "Rental projects"
+    "出租账号",
+    "Rental accounts"
+  ],
+  "rental.browseRentalAccounts": [
+    "查看出租账号",
+    "Browse rental accounts"
   ],
   "projectTotal": [
     "总收益",

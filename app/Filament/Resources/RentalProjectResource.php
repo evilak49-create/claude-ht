@@ -156,7 +156,7 @@ class RentalProjectResource extends AdminResource
     public static function normalize(array $data): array
     {
         $data['cost_cents'] ??= 0;
-        $data['description'] = filled($data['description'] ?? null) ? HelpArticle::bodyHtml($data['description']) : null;
+        $data['description'] = filled($data['description'] ?? null) ? HelpArticle::bodyForStorage($data['description']) : null;
         if (isset($data['sale_price_cents']) && ! isset($data['pickup_fee_cents'])) {
             throw ValidationException::withMessages(['data.pickup_fee_cents' => '设置商城售价后，请填写每个账号的提货费。']);
         }

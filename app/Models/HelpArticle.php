@@ -55,6 +55,19 @@ class HelpArticle extends Model
         return $sanitizer->sanitize($body);
     }
 
+    public static function bodyForStorage(string $body): string
+    {
+        $html = self::bodyHtml($body);
+
+        if (preg_match('~\A<p>((?:[^<]|<br\s*/?>)*)</p>\z~i', $html, $paragraph) === 1) {
+            $text = preg_replace('~<br\s*/?>~i', "\n", $paragraph[1]);
+
+            return trim(html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+        }
+
+        return $html;
+    }
+
     public static function displayBody(string $body): array
     {
         $html = blank($body) ? '' : self::bodyHtml($body);

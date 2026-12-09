@@ -72,6 +72,7 @@ class ContentRedesignTest extends TestCase
         Livewire::test(CreateAnnouncement::class)->fillForm(['title' => '维护通知', 'body' => '<p>明天恢复。</p>'])
             ->call('create')->assertHasNoFormErrors();
         $announcement = Announcement::where('title', '维护通知')->firstOrFail();
+        $this->assertSame('明天恢复。', $announcement->body);
         $this->getJson('/api/v1/announcements?language=en')->assertOk()
             ->assertJsonPath('data.0.title', '维护通知')->assertJsonPath('data.0.translation_pending', true);
         $this->getJson('/api/v1/announcements?language=zh-CN')->assertOk()->assertJsonPath('data.0.translation_pending', false);

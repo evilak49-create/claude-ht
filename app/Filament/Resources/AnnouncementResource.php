@@ -47,7 +47,7 @@ class AnnouncementResource extends AdminResource
             RichEditor::make('body')->label('中文正文')->required()->maxLength(12000)->columnSpanFull()
                 ->helperText('保存后，系统会为已启用的语言安排自动翻译。')
                 ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
-                ->dehydrateStateUsing(fn (string $state): string => HelpArticle::bodyHtml($state))
+                ->dehydrateStateUsing(fn (string $state): string => HelpArticle::bodyForStorage($state))
                 ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]),
         ]);
     }
