@@ -1,0 +1,197 @@
+[
+  {
+    "key": "rental",
+    "type": "help_center",
+    "sort_order": 10,
+    "title": [
+      "如何出租账号",
+      "How to rent out an account"
+    ],
+    "body": [
+      "1. **选择账号类型。** 在首页选择你要出租的账号类型。\n2. **查看出租收益。** 提交前，先确认每日收益和整个出租周期的总收益。\n3. **填写账号资料。** 按页面要求填写资料。目前默认仅接受使用 Google 邮箱注册的账号。\n4. **确认出租。** 核对账号资料和收益，确认后提交出租申请。\n5. **等待每日结算。** 审核通过后，首笔收益于次日中午 12:00（新加坡时间）结算，之后每天同一时间结算。",
+      "1. **Choose an account type.** On the home page, select the type of account you want to rent out.\n2. **Review the earnings.** Before submitting, check the daily earnings and the total for the full rental term.\n3. **Enter the account details.** Follow the form instructions. By default, only accounts registered with a Google email address are accepted.\n4. **Confirm the rental.** Review the account details and earnings, then submit the rental application.\n5. **Wait for daily settlement.** Once approved, the first payment is settled at noon Singapore time the following day, with subsequent payments settled at the same time each day."
+    ]
+  },
+  {
+    "key": "shop",
+    "type": "help_center",
+    "sort_order": 40,
+    "title": [
+      "购买后如何出租或提货？",
+      "How do I rent out or pick up a purchase?"
+    ],
+    "body": [
+      "付款后 30 天内，打开「购买记录」，找到要操作的账号，然后选择「出租」或「提货」。\n\n- **出租**：提交后立即生效，收益按该项目的完整出租周期结算。\n- **提货**：提货费按账号收取。支付后，平台会为你分配并交付账号。",
+      "Within 30 days of payment, open **Purchases**, find the account, and choose **Rent out** or **Pick up**.\n\n- **Rent out.** The rental starts when you submit it. Earnings are settled over the project's full rental term.\n- **Pick up.** The pickup fee applies per account. Once paid, the platform assigns and delivers the account."
+    ]
+  },
+  {
+    "key": "bep20",
+    "type": "help_center",
+    "sort_order": 20,
+    "title": [
+      "如何获得 BEP20 地址？",
+      "How do I find a BEP20 address?"
+    ],
+    "body": [
+      "以**币安英文版 App** 为例，按以下步骤找到并复制 **USDT · BEP20** 充值地址。 [下载币安官方 App](https://www.binance.com/en/download)\n\n1. **打开链上充值。** 登录币安 App，点击 **Add Funds**，再选 **On-Chain Deposit**。部分版本的入口显示为 **Deposit → Deposit Crypto**。\n2. **选择币种。** 在币种列表搜索并选择 **USDT**。\n3. **选择网络。** 在网络列表选择 **BNB Smart Chain (BEP20)**。币安也会用 **BSC** 指代这个网络。\n4. **复制地址。** 在显示二维码的页面，核对币种为 **USDT**、网络为 **BEP20**，再点击充值地址旁的复制图标。\n\n多个网络的地址都可能以 `0x` 开头，请以币安充值页显示的**网络名称**为准。若当前没有可用的 BEP20 选项，请等 BEP20 恢复可用后再获取地址。\n\n![币安英文版操作示意图，①打开链上充值，②选择 USDT，③选择 BEP20，④复制地址](/help/binance-bep20-en.png)\n\n[查看币安官方英文教程和 App 截图](https://www.binance.com/en/support/faq/detail/85a1c394ac1d489fb0bfac0ef2fceafd)",
+      "These steps show how to copy a **USDT on BEP20** deposit address in the English version of the Binance app. [Download the official Binance app](https://www.binance.com/en/download)\n\n1. **Open on-chain deposits.** Sign in to Binance, select **Add Funds**, then **On-Chain Deposit**. Some versions use **Deposit → Deposit Crypto**.\n2. **Choose the asset.** Search for and select **USDT**.\n3. **Choose the network.** Select **BNB Smart Chain (BEP20)**, also called **BSC**.\n4. **Copy the address.** On the page with the QR code, verify that the asset is **USDT** and the network is **BEP20**, then tap the copy icon next to the deposit address.\n\nSeveral networks use addresses starting with `0x`. Check the network shown on the Binance deposit page. If BEP20 is unavailable, wait until it is available again.\n\n![English Binance walkthrough showing the deposit menu, asset, network and copy action](/help/binance-bep20-en.png)\n\n[Binance official guide and app screenshots](https://www.binance.com/en/support/faq/detail/85a1c394ac1d489fb0bfac0ef2fceafd)"
+    ]
+  },
+  {
+    "key": "deposit",
+    "type": "help_center",
+    "sort_order": 30,
+    "title": [
+      "如何充值？",
+      "How do I deposit?"
+    ],
+    "body": [
+      "1. 点击「充值」，选择你要使用的充值网络。转账时，请确认转出网络与充值页面显示的网络一致。\n2. 完成转账后，返回充值页面，点击「我已转账」。系统会自动查询转账，确认后将充值金额计入你的平台余额。\n3. 点击「我已转账」后，如果超过 **5 分钟**仍未到账，请联系在线客服处理充值订单。",
+      "1. Select **Deposit** and choose the network you want to use. Make sure the sending network matches the one shown on the deposit page.\n2. After sending the transfer, return to the deposit page and select **I've transferred**. The system checks the transfer and credits your platform balance once it is confirmed.\n3. If the deposit has not arrived within **5 minutes** of selecting **I've transferred**, contact online support for help with the deposit order."
+    ]
+  },
+  {
+    "key": "withdrawal",
+    "type": "help_center",
+    "sort_order": 31,
+    "title": [
+      "如何提现？",
+      "How do I withdraw?"
+    ],
+    "body": [
+      "1. 绑定你的 **BEP20 收款地址**，并核对地址是否正确。\n2. 输入要提现的金额，确认后提交。\n3. 提交后，款项将在 **5–30 分钟内**转入你的收款钱包。如果超过 **30 分钟**仍未到账，请联系在线客服。\n\n**请在提交前仔细核对收款地址。因绑定错误地址造成的资产损失，由用户自行承担。**",
+      "1. Add your **BEP20 payout address** and check it carefully.\n2. Enter the amount you want to withdraw and confirm the request.\n3. The funds will reach your wallet within **5–30 minutes** after submission. Contact online support if the funds have not arrived after **30 minutes**.\n\n**Double-check your payout address before submitting. You are responsible for any loss caused by saving the wrong address.**"
+    ]
+  },
+  {
+    "key": "investment",
+    "type": "help_center",
+    "sort_order": 50,
+    "title": [
+      "投资到账包含本金吗？",
+      "Do investment payouts include principal?"
+    ],
+    "body": [
+      "此说明适用于历史投资订单。\n\n包含。整个投资周期的总到账金额由**本金和投资收益**两部分组成。\n\n投资成功后，首笔款项将于**次日中午 12:00（新加坡时间）**发放。此后每天在同一时间发放，直至投资周期结束。",
+      "This article is for historical investment orders.\n\nYes. The total amount paid over the full investment term includes both **principal and investment earnings**.\n\nThe first payment is made at **noon Singapore time on the day after the investment succeeds**. Payments continue at the same time each day until the end of the term."
+    ]
+  },
+  {
+    "key": "claude-registration",
+    "type": "registration_tutorial",
+    "sort_order": 10,
+    "title": [
+      "Claude 账号注册教程",
+      "Claude account registration guide"
+    ],
+    "body": [
+      "1. **打开 Claude 官网。** 在浏览器进入 Claude。 [Claude 官网](https://claude.ai/)\n2. **使用 Google 邮箱注册。** 选择「Continue with Google」，选中你要使用的 Gmail 账号，按页面提示完成验证和注册。\n3. **添加信用卡并订阅。** 登录后，打开「Settings → Billing」，点击「Upgrade plan」，选择项目要求的套餐。以 **Claude Pro** 为例，点击「Get Pro plan」，选择计费周期，填写信用卡信息，核对金额后点击「Subscribe」。 [Claude 官方订阅说明](https://support.claude.com/en/articles/8325609-how-do-i-sign-up-for-the-pro-plan)",
+      "1. **Open Claude.** [Claude official website](https://claude.ai/)\n2. **Sign up with Google.** Select **Continue with Google**, choose your Gmail account, and follow the verification and registration prompts.\n3. **Add your card and subscribe.** Open **Settings → Billing**, select **Upgrade plan**, and choose the plan required for the project. For Claude Pro, choose **Get Pro plan**, select a billing cycle, enter your credit-card details, and verify the amount before selecting **Subscribe**. [Claude subscription instructions](https://support.claude.com/en/articles/8325609-how-do-i-sign-up-for-the-pro-plan)"
+    ]
+  },
+  {
+    "key": "chatgpt-registration",
+    "type": "registration_tutorial",
+    "sort_order": 20,
+    "title": [
+      "ChatGPT 账号注册教程",
+      "ChatGPT account registration guide"
+    ],
+    "body": [
+      "1. **打开 ChatGPT 官网。** 在浏览器进入 ChatGPT，点击「Sign up for free」。 [ChatGPT 官网](https://chatgpt.com/)\n2. **使用 Google 邮箱注册。** 选择「Continue with Google」，选中你要使用的 Gmail 账号，按页面提示完成注册。\n3. **添加信用卡并订阅。** 登录后，打开头像菜单，点击「Upgrade Plan」，选择项目要求的套餐。以 **ChatGPT Plus** 为例，点击「Get Plus」，在结账页填写信用卡信息，核对套餐和金额后确认订阅。 [ChatGPT Plus 官方订阅说明](https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus)",
+      "1. **Open ChatGPT.** Select **Sign up for free**. [ChatGPT official website](https://chatgpt.com/)\n2. **Sign up with Google.** Select **Continue with Google**, choose your Gmail account, and follow the prompts to complete registration.\n3. **Add your card and subscribe.** Open your profile menu, select **Upgrade Plan**, and choose the plan required for the project. For ChatGPT Plus, select **Get Plus**, enter your credit-card details, and verify the plan and amount before confirming. [ChatGPT Plus subscription instructions](https://help.openai.com/en/articles/6950777-what-is-chatgpt-plus)"
+    ]
+  },
+  {
+    "key": "gemini-registration",
+    "type": "registration_tutorial",
+    "sort_order": 30,
+    "title": [
+      "Gemini 账号注册教程",
+      "Gemini account registration guide"
+    ],
+    "body": [
+      "1. **打开 Gemini 官网。** 在浏览器进入 Gemini，点击「Sign in」。 [Gemini 官网](https://gemini.google.com/)\n2. **使用 Google 邮箱登录。** 选中你要开通 Gemini 的个人 Gmail 账号，按页面提示完成首次登录。Gemini 直接使用这个 Google 账号。 [Gemini 官方登录说明](https://support.google.com/gemini/answer/13278668)\n3. **添加信用卡并订阅。** 登录后，从 Gemini 的设置菜单进入订阅页面，选择项目要求的 Google AI 套餐，例如 **Google AI Pro**。结账时确认使用的是同一个 Gmail 账号，添加信用卡，核对套餐和金额后确认订阅。 [Google AI 官方套餐页](https://one.google.com/about/google-ai-plans/) · [Gemini 官方订阅说明](https://support.google.com/gemini/answer/14517446)",
+      "1. **Open Gemini.** Select **Sign in**. [Gemini official website](https://gemini.google.com/)\n2. **Sign in with Google.** Choose the personal Gmail account you want to use and complete the sign-in steps. Gemini uses that Google account directly. [Gemini sign-in instructions](https://support.google.com/gemini/answer/13278668)\n3. **Add your card and subscribe.** Open the subscription page from Gemini settings and choose the Google AI plan required for the project, such as **Google AI Pro**. At checkout, confirm that you are using the same Gmail account, add your credit card, and verify the plan and amount before confirming. [Google AI plans](https://one.google.com/about/google-ai-plans/) · [Gemini subscription instructions](https://support.google.com/gemini/answer/14517446)"
+    ]
+  },
+  {
+    "key": "team-guide",
+    "type": "team_info",
+    "sort_order": 10,
+    "title": [
+      "团队说明",
+      "About commissions"
+    ],
+    "body": [
+      "邀请好友加入后，你可以获得最多三级的团队返佣。返佣按各级成员**实际到账的出租租金**计算。\n\n#### 一、团队层级与返佣比例\n\n假设你邀请了 A，A 邀请了 B，B 又邀请了 C。从你的角度看，他们分别属于以下三个层级：\n\n| 团队层级 | 邀请关系 | 返佣比例 |\n|---|---|---:|\n| 一级 | 你直接邀请的 A | **5%** |\n| 二级 | A 邀请的 B | **3%** |\n| 三级 | B 邀请的 C | **2%** |\n\n#### 二、返佣怎么计算和领取？\n\n每当团队成员收到一笔出租租金，平台就按**这笔实际到账的金额 × 对应层级的返佣比例**计算你的返佣。返佣由平台另行发放，团队成员仍收到全额租金。\n\n假设 A、B、C 分别收到以下租金：\n\n| 团队成员 | 实际到账租金 | 你的返佣 |\n|---|---:|---:|\n| 一级 · A | 100 USD | 100 × 5% = **5.00 USD** |\n| 二级 · B | 80 USD | 80 × 3% = **2.40 USD** |\n| 三级 · C | 50 USD | 50 × 2% = **1.00 USD** |\n| **合计** | | **8.40 USD** |\n\n打开「团队」页面，点击「领取返佣」，三个层级当前可领的返佣会一并转入你的平台余额。\n\n#### 三、如何壮大自己的团队？\n\n1. **分享你的邀请链接。** 打开「个人」页面，点击「复制邀请」，把链接发给有账号出租需求的朋友。好友通过你的链接注册后，就会成为你的一级成员。\n2. **帮好友完成第一次出租。** 把《如何出租账号》发给他们，帮助他们了解如何选项目、填写账号资料和提交申请。\n3. **让团队成员发出自己的邀请。** 一级成员通过自己的链接邀请好友，这些好友就会成为你的二级成员。二级成员继续邀请，就能发展出三级团队。你可以在「团队」页面按层级查看成员人数和激活情况。",
+      "Earn team commissions on up to three referral levels. Commissions are based on the **rental payments each member has received**.\n\n### 1. Team levels and commission rates\n\nIf you invite A, A invites B, and B invites C, they belong to these levels:\n\n| Level | Referral relationship | Commission rate |\n|---|---|---:|\n| Level 1 | A, invited directly by you | **5%** |\n| Level 2 | B, invited by A | **3%** |\n| Level 3 | C, invited by B | **2%** |\n\n### 2. How commissions are calculated and claimed\n\nEach time a team member receives a rental payment, your commission is the **payment amount multiplied by the rate for that member's level**. The platform pays your commission separately and the member receives their full rental payment.\n\n| Team member | Rental payment | Your commission |\n|---|---:|---:|\n| Level 1 · A | 100 USD | 100 × 5% = **5.00 USD** |\n| Level 2 · B | 80 USD | 80 × 3% = **2.40 USD** |\n| Level 3 · C | 50 USD | 50 × 2% = **1.00 USD** |\n| **Total** | | **8.40 USD** |\n\nOpen **Team** and select **Claim commission**. All available commissions across the three levels are credited to your platform balance together.\n\n### 3. How to grow your team\n\n1. **Share your invite link.** Go to your profile and select **Copy invite**. Friends who register using your link become level 1 members.\n2. **Help friends with their first rental.** Share the rental guide so they can choose a project, enter their account details, and apply.\n3. **Help members invite their friends.** People invited by your level 1 members join level 2. Referrals from level 2 members join level 3. You can see member counts and activation status on the **Team** page."
+    ]
+  },
+  {
+    "key": "agent-rules",
+    "type": "agent_contest_rules",
+    "sort_order": 10,
+    "title": [
+      "代理争霸规则",
+      "Agent contest rules"
+    ],
+    "body": [
+      "代理争霸按本期直接邀请好友的**有效激活人数**排名。活动结束并完成结算后，获奖会员可在「代理争霸」页面领取奖金。\n\n#### 一、怎样算有效激活？\n\n好友需要在本期活动期间通过你的邀请链接注册，并在活动结束前至少有一个出租申请审核通过。结算时，该好友仍须有至少一笔**未到期且未取消**的出租订单，才会计为 **1 名有效激活**。\n\n同一位好友即使出租多个账号，也只计 1 人。活动开始前注册的好友，以及由你的下级邀请的好友，均不计入你的本期成绩。\n\n#### 二、怎么排名？\n\n按本期有效激活人数从多到少排名。人数相同时，**先达到该人数的参赛者排在前面**。最终名次以活动结束后的结算结果为准。\n\n若当期榜单配置了虚拟参赛条目，这些条目也会参与排名。奖金由符合领取条件的获奖会员账号领取。\n\n#### 三、奖金怎么分，在哪里领取？\n\n前三名分别获得本期奖金池的 **50%、30%、20%**。例如，本期奖金池为 **1,000 USD**：\n\n| 名次 | 分配比例 | 奖金 |\n|---|---:|---:|\n| 第 1 名 | 50% | **500 USD** |\n| 第 2 名 | 30% | **300 USD** |\n| 第 3 名 | 20% | **200 USD** |\n\n结算完成后，进入「活动 → 代理争霸」，在「我的排名」区域点击「领取」，奖金会转入你的平台余额。**请在下一期活动开始前领取**，到期后领取入口将关闭。",
+      "The contest ranks members by the number of eligible activations from their direct referrals during the current period. Prize recipients can claim after the contest is settled.\n\n### 1. What counts as an eligible activation?\n\nA friend must register through your invite link during the current contest and have a rental application approved before the contest ends. At closing, they must still have at least one rental that has not expired or been canceled.\n\nEach friend counts once, even if they rent out multiple accounts. People who registered before the contest and referrals made by your team members do not count toward your score.\n\n### 2. How rankings work\n\nParticipants are ranked by eligible activations, highest first. If counts are equal, the participant who reached that count first ranks higher. Final positions are determined at settlement.\n\nIf configured for the current contest, virtual entries also take part in the rankings. Eligible winning members can claim their prize.\n\n### 3. Prizes and claiming\n\nThe first three places receive **50%, 30%, and 20%** of the prize pool. With a **1,000 USD** pool:\n\n| Place | Share | Prize |\n|---|---:|---:|\n| First | 50% | **500 USD** |\n| Second | 30% | **300 USD** |\n| Third | 20% | **200 USD** |\n\nAfter settlement, go to **Activities → Agent contest** and select **Claim** in **My rank**. The prize is credited to your platform balance. Claim before the next contest begins."
+    ]
+  },
+  {
+    "key": "egg-rules",
+    "type": "golden_egg_rules",
+    "sort_order": 10,
+    "title": [
+      "砸金蛋规则",
+      "Golden egg rules"
+    ],
+    "body": [
+      "进入「活动 → 砸金蛋」，有剩余机会时，点击金蛋即可参与。每次砸中的金额都会计入本轮奖励。\n\n#### 一、怎么获得砸金蛋机会？\n\n- **每轮首砸免费。** 每开启一轮，都会额外获得 1 次免费机会。\n- **每天免费砸 1 次。** 每日机会在新加坡时间 **00:00** 刷新，当天没用的次数不会累积到次日。\n- **邀请好友可获得额外机会。** 每有 1 位好友通过你的邀请链接完成注册，你就能获得 1 次本轮砸金蛋机会。\n\n系统会先使用本轮首砸机会，再使用当天的免费机会，最后使用邀请获得的机会。\n\n#### 二、奖励怎么累计和到账？\n\n每次砸中的金额会加到本轮累计。累计达到活动页面显示的门槛后，系统会将**本轮累计奖励一次性转入可用余额**，到账后可前往「提现」页面办理。\n\n**举例**。假设本轮门槛是 **10.00 USD**，你已经累计 **9.99 USD**，这次又砸中 **0.01 USD**。本轮累计达到 **10.00 USD**，系统会自动把这 **10.00 USD** 转入你的可用余额。实际门槛以活动页面显示为准。\n\n#### 三、什么时候开启下一轮？\n\n本轮奖励到账后，系统会**自动开启下一轮**，累计金额从 **0** 开始，并提供新一轮的首砸免费机会。上一轮未使用的邀请机会会清零。",
+      "Go to **Activities → Golden egg** and tap the egg when you have an attempt available. Each reward adds to your current round total.\n\n### 1. How to get attempts\n\n- **Free first attempt each round.** Each new round comes with one free attempt.\n- **One free attempt per day.** It refreshes at midnight Singapore time. Unused daily attempts do not carry over.\n- **Invite friends.** Each friend who registers through your invite link earns you one attempt for the current round.\n\nThe round's free attempt is used first, then the daily free attempt, followed by invite attempts.\n\n### 2. How rewards accumulate and are paid\n\nEach amount adds to the current round total. At the target shown on the activity page, the full round reward is credited to your available balance in one payment. You can then open **Withdraw**.\n\nFor example, with a **10.00 USD** target and **9.99 USD** accumulated, an additional **0.01 USD** reaches the target and automatically credits **10.00 USD** to your available balance. Check the activity page for your actual target.\n\n### 3. When the next round starts\n\nAfter the reward is credited, the next round starts automatically at zero with a new free first attempt. Unused invite attempts from the previous round expire."
+    ]
+  },
+  {
+    "key": "about.body",
+    "type": null,
+    "sort_order": 0,
+    "title": [
+      "关于我们",
+      "About us"
+    ],
+    "body": [
+      "3652AI 是一个提供账号出租和购买服务的平台。你可以提交自己的账号申请出租，也可以在商城选购所需的账号。出租申请审核通过后，租金按项目约定每日结算。",
+      "3652AI is a platform for renting out and buying accounts. You can submit your own account for rental or buy an account in the shop. Once a rental application is approved, rent is settled daily according to the project terms."
+    ]
+  },
+  {
+    "key": "rental.terms",
+    "type": null,
+    "sort_order": 0,
+    "title": [
+      "租赁条款",
+      "Rental terms"
+    ],
+    "body": [
+      "1. 确认出租后，在租赁期间，平台有权在适用法律允许的范围内使用和管理您出租的账号。\n2. 租赁期间，请勿登录已出租的账号、取消订阅或擅自修改账号信息。若违反上述要求，平台有权停止发放该账号的出租收益。\n3. 平台仅使用您提交出租的账号，不会查看或使用与该账号无关的内容。\n4. 租赁期间，账号可能出现无法恢复的变更或损失。若发生此类情况，平台仍将全额支付该笔订单约定的出租收益。\n5. 如对租赁有任何疑问，或需要修改账号信息，请先联系平台客服。\n6. 出租账号须使用月付订阅。租赁期满后，请自行取消订阅。如需继续出租，请重新提交申请。",
+      "1. Once you confirm a rental, the platform may use and manage the rented account during the rental term to the extent permitted by applicable law.\n2. During the rental term, do not sign in to the rented account, cancel its subscription, or change its details without authorization. If you do, the platform may stop paying rental earnings for that account.\n3. The platform will only use the account you submit for rental. It will not view or use content unrelated to that account.\n4. Irreversible changes or losses may occur during the rental term. If they do, the platform will still pay the full agreed rental earnings for that order.\n5. For questions about the rental or changes to the account details, contact platform support first.\n6. The rented account must use a monthly subscription. Cancel it yourself at the end of the rental term. To rent out the account again, submit a new application."
+    ]
+  },
+  {
+    "key": "funds",
+    "type": "other",
+    "sort_order": 0,
+    "title": [
+      "充值和提现如何处理？",
+      "How do deposits and withdrawals work?"
+    ],
+    "body": [
+      "[如何充值？](#/article/deposit)\n\n[如何提现？](#/article/withdrawal)",
+      "[How do I deposit?](#/article/deposit)\n\n[How do I withdraw?](#/article/withdrawal)"
+    ]
+  }
+]

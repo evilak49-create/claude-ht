@@ -44,7 +44,7 @@ class ContentSupportTest extends TestCase
         $this->assertSame('Browse rental accounts', $english['rental.browseRentalAccounts']);
 
         $article = $this->getJson('/api/v1/help/articles/rental?language=zh-CN')->assertOk()->json('data.body.text');
-        $this->assertStringContainsString('选择要出租的账号', $article);
+        $this->assertStringContainsString('选择你要出租的账号类型', $article);
     }
 
     public function test_public_language_pack_and_ordered_help_are_available(): void
@@ -63,6 +63,33 @@ class ContentSupportTest extends TestCase
         $this->getJson('/api/v1/help/payout-address?language=en')->assertOk()
             ->assertJsonPath('data.slug', 'bep20');
     }
+
+    public function test_released_member_guides_are_linked_and_rendered(): void
+    {
+        $list = $this->getJson('/api/v1/help/articles')->assertOk();
+        foreach (['rental', 'shop', 'bep20', 'deposit', 'withdrawal', 'investment'] as $slug) {
+            $list->assertJsonFragment(['slug' => $slug]);
+        }
+        foreach (['funds', 'team-guide', 'agent-rules', 'egg-rules', 'claude-registration', 'chatgpt-registration', 'gemini-registration'] as $slug) {
+            $list->assertJsonMissing(['slug' => $slug]);
+        }
+
+        $payoutGuide = $this->getJson('/api/v1/help/payout-address')->assertOk()->json('data.body_html');
+        $this->assertStringContainsString('src="/help/binance-bep20-en.png"', $payoutGuide);
+        $this->assertStringContainsString('https://www.binance.com/en/download', $payoutGuide);
+        $this->assertStringContainsString('<table>', $this->getJson('/api/v1/help/articles/team-guide')->assertOk()->json('data.body_html'));
+        $this->assertStringContainsString('历史投资订单', $this->getJson('/api/v1/help/articles/investment')->assertOk()->json('data.body_html'));
+        $this->assertStringContainsString('3652AI', $this->getJson('/api/v1/content')->assertOk()->json('data.about.body.text'));
+        $this->assertStringContainsString('月付订阅', $this->getJson('/api/v1/content')->assertOk()->json('data.rental.terms.text'));
+
+        $member = User::factory()->create();
+        foreach (['Claude Pro' => 'claude', 'ChatGPT Plus' => 'chatgpt', 'Gemini' => 'gemini'] as $name => $provider) {
+            $project = \App\Models\RentalProject::query()->create(['name' => $name, 'cost_cents' => 0, 'daily_cents' => 100, 'days' => 30, 'application_fields' => []]);
+            $this->withToken($member->issueApiToken())->getJson("/api/v1/rentals/projects/{$project->id}")
+                ->assertOk()->assertJsonPath('data.registration_tutorial_slug', "{$provider}-registration");
+        }
+    }
+
 
     public function test_language_caches_revalidate_when_the_pack_or_its_fallback_changes(): void
     {

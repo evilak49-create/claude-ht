@@ -44,9 +44,28 @@ class MemberProjectsController extends Controller
 
         return response()->json(['data' => $this->project($project, $this->projectTexts([$project], $language)) + [
             'terms' => $this->content->text('rental.terms', $language),
-            'registration_tutorial_slug' => $project->registrationTutorial()
-                ->where('published', true)->where('type', HelpArticle::REGISTRATION_TUTORIAL)->value('slug'),
+            'registration_tutorial_slug' => $this->registrationTutorial($project),
         ]]);
+    }
+
+    private function registrationTutorial(RentalProject $project): ?string
+    {
+        $configured = $project->registrationTutorial()
+            ->where('published', true)->where('type', HelpArticle::REGISTRATION_TUTORIAL)->value('slug');
+        if ($configured !== null) {
+            return $configured;
+        }
+
+        $name = strtolower($project->name);
+        $slug = match (true) {
+            str_contains($name, 'claude') => 'claude-registration',
+            str_contains($name, 'chatgpt'), str_contains($name, 'chat gpt') => 'chatgpt-registration',
+            str_contains($name, 'gemini') => 'gemini-registration',
+            default => null,
+        };
+
+        return $slug === null ? null : HelpArticle::query()
+            ->where('published', true)->where('type', HelpArticle::REGISTRATION_TUTORIAL)->where('slug', $slug)->value('slug');
     }
 
     public function apply(Request $request, RentalWorkflow $workflow): JsonResponse
