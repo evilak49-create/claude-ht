@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\RentalAccount;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
 use App\Models\ShopItem;
@@ -121,17 +122,33 @@ class ShopWorkflow
         }, 3);
     }
 
-    public function deliver(int $id, int $administratorId, string $details): void
+    public function deliver(int $id, int $administratorId, int $accountId, ?string $appPassword, ?string $notes): void
     {
-        if (blank($details)) {
-            throw new BusinessRule('shop_delivery_details_missing', '请填写交付给会员的账号资料。');
-        }
-        DB::transaction(function () use ($id, $administratorId, $details): void {
+        DB::transaction(function () use ($id, $administratorId, $accountId, $appPassword, $notes): void {
             $item = ShopItem::query()->lockForUpdate()->findOrFail($id);
             if ($item->state !== 'awaiting_delivery') {
                 throw new BusinessRule('shop_item_unavailable', '只有待交付的购买记录可以交付。');
             }
-            $item->update(['state' => 'delivered', 'delivered_at' => now(), 'delivered_by' => $administratorId, 'delivery_details' => trim($details)]);
+
+            $account = RentalAccount::query()->where('status', 'idle')->find($accountId);
+            if (! $account) {
+                throw new BusinessRule('shop_delivery_account_unavailable', '该账号已不再闲置，请重新选择。');
+            }
+            $application = $account->application()->lockForUpdate()->firstOrFail();
+            $password = $application->mailbox_credentials['app_password'] ?? $appPassword;
+            if (blank($password)) {
+                throw new BusinessRule('shop_delivery_details_missing', '请填写交付给会员的应用密码。');
+            }
+            if (! RentalAccount::query()->whereKey($accountId)->where('status', 'idle')->update(['status' => 'picked_up'])) {
+                throw new BusinessRule('shop_delivery_account_unavailable', '该账号已不再闲置，请重新选择。');
+            }
+
+            $item->update([
+                'state' => 'delivered', 'delivered_at' => now(), 'delivered_by' => $administratorId,
+                'rental_account_id' => $accountId,
+                'delivery_details' => json_encode(['email' => $account->email, 'app_password' => $password, 'notes' => $notes],
+                    JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            ]);
         }, 3);
     }
 }

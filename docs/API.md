@@ -77,7 +77,7 @@
 | GET | /shop/items/{item} | 读取单个已购账号的状态、当前出租条件和租赁条款。 |
 | POST | /shop/items/{item}/rent | 核对 daily_cents、days、terms_version 和 terms_accepted，提交后立即进入出租中。 |
 | POST | /shop/items/{item}/pickup | 按购买记录保存的单个提货费扣款并进入待交付。 |
-| GET | /shop/items/{item}/delivery | 会员本人读取已交付的账号详情。 |
+| GET | /shop/items/{item}/delivery | 会员本人读取已交付账号的 `email`、`app_password` 和可选 `notes`。保留 `details` 文本，兼容历史交付；响应禁止缓存。 |
 
 写入请求需要 Idempotency-Key。30 天仅限制提交时间。有效期内提交的出租按完整的约定周期结算，首笔租金于次日新加坡时间 12:00 发放。有效期内已付费的提货可在期限结束后交付。出租期满、完成交付和未操作过期均为终态。
 

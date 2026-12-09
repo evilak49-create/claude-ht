@@ -116,7 +116,19 @@ class MemberShopController extends Controller
         $item = $this->shop->findItem($request->user(), $item);
         abort_unless($item->state === 'delivered', 404);
 
-        return response()->json(['data' => ['details' => $item->delivery_details]])->header('Cache-Control', 'no-store');
+        $data = ['details' => $item->delivery_details];
+        $credentials = json_decode($item->delivery_details ?? '', true);
+        if (is_array($credentials) && isset($credentials['email'], $credentials['app_password'])) {
+            $data = ['email' => $credentials['email'], 'app_password' => $credentials['app_password'],
+                'notes' => $credentials['notes'] ?? null, 'details' => implode("\n", array_filter([
+                '邮箱账号：'.$credentials['email'], '应用密码：'.$credentials['app_password'],
+                blank($credentials['notes'] ?? null) ? null : '补充说明：'.$credentials['notes'],
+            ]))];
+        } elseif (preg_match('/\A账号：([^\r\n]+)\R密码：([^\r\n]+)(?:\R补充说明：([\s\S]*))?\z/u', $data['details'] ?? '', $legacy)) {
+            $data += ['email' => $legacy[1], 'app_password' => $legacy[2], 'notes' => $legacy[3] ?? null];
+        }
+
+        return response()->json(['data' => $data])->header('Cache-Control', 'no-store');
     }
 
     private function item(ShopItem $item, string $language): array

@@ -7,6 +7,7 @@ use App\Models\InvitationTier;
 use App\Filament\Resources\ShopItemResource\Pages\DeliverShopItem;
 use App\Filament\Resources\ShopItemResource\Pages\ListShopItems;
 use App\Models\ShopItem;
+use App\Models\RentalAccount;
 use App\Models\RentalApplication;
 use App\Models\RentalProject;
 use App\Models\User;
@@ -144,13 +145,28 @@ class ShopTest extends TestCase
         Livewire::test(ListShopItems::class)->searchTable($legacy)
             ->assertCanSeeTableRecords([ShopItem::query()->findOrFail($ids[2])])
             ->assertCanNotSeeTableRecords([ShopItem::query()->findOrFail($ids[0])]);
-        Livewire::test(DeliverShopItem::class, ['record' => $ids[1]])->fillForm([
-            'account' => 'Test delivery account', 'password' => 'sample-password',
-            'notes' => '<p><strong>First note</strong></p><p>Second note</p>',
+        $rental->update(['account_email' => 'delivery@gmail.com', 'mailbox_provider' => 'gmail',
+            'mailbox_credentials' => ['app_password' => 'sample-password']]);
+        $account = RentalAccount::register($rental, null);
+        $deliveryForm = Livewire::test(DeliverShopItem::class, ['record' => $ids[1]]);
+        $select = $deliveryForm->invade()->form->getComponent('rental_account_id');
+        $this->assertSame([$account->id => $account->email], $select->getSearchResults('livery'));
+        $this->assertSame([], $select->getSearchResults('missing'));
+        $deliveryForm->fillForm([
+            'rental_account_id' => $account->id, 'notes' => '<p><strong>First note</strong></p><p>Second note</p>',
         ])->call('save')->assertHasNoErrors();
-        $this->assertStringNotContainsString('Test delivery account', DB::table('shop_items')->where('id', $ids[1])->value('delivery_details'));
+        $this->assertSame('picked_up', $account->refresh()->status);
+        $this->assertDatabaseHas('shop_items', ['id' => $ids[1], 'state' => 'delivered', 'rental_account_id' => $account->id]);
+        $raw = DB::table('shop_items')->where('id', $ids[1])->value('delivery_details');
+        $this->assertStringNotContainsString('delivery@gmail.com', $raw);
+        $this->assertStringNotContainsString('sample-password', $raw);
         $this->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertOk()
-            ->assertJsonPath('data.details', "账号：Test delivery account\n密码：sample-password\n补充说明：First note\nSecond note");
+            ->assertHeaderContains('Cache-Control', 'no-store')
+            ->assertJsonPath('data.email', 'delivery@gmail.com')
+            ->assertJsonPath('data.app_password', 'sample-password')
+            ->assertJsonPath('data.notes', "First note\nSecond note");
+        $this->getJson('/api/v1/shop/orders?status=delivered')->assertOk()
+            ->assertJsonPath('data.0.id', $ids[1])->assertJsonMissingPath('data.0.app_password');
         $this->withHeader('Idempotency-Key', 'delivered-item-rent')->postJson('/api/v1/shop/items/'.$ids[1].'/rent', $start)->assertConflict();
         $this->withToken(User::factory()->create()->issueApiToken())->getJson('/api/v1/shop/items/'.$ids[1].'/delivery')->assertNotFound();
         $this->getJson('/api/v1/shop/orders?order_no='.$legacy)->assertOk()->assertJsonCount(0, 'data');
