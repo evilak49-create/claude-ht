@@ -91,6 +91,30 @@ class ContentSupportTest extends TestCase
     }
 
 
+    public function test_google_app_password_guide_is_an_editable_help_center_article(): void
+    {
+        $slug = 'google-app-password';
+        $url = "/api/v1/help/articles/{$slug}";
+        $this->getJson('/api/v1/help/articles')->assertOk()->assertJsonFragment(['slug' => $slug]);
+        $article = HelpArticle::query()->where('slug', $slug)->firstOrFail();
+        $this->assertSame(HelpArticle::HELP_CENTER, $article->type);
+        $body = $this->getJson($url)->assertOk()->json('data.body_html');
+        $this->assertStringContainsString('3652AI', $body);
+        $this->assertStringContainsString('https://myaccount.google.com/apppasswords', $body);
+
+        $administrator = Administrator::query()->create([
+            'name' => 'Content Editor', 'email' => 'guide-editor@example.com', 'password' => 'test-admin-password',
+        ]);
+        $this->actingAs($administrator, 'admin');
+        Livewire::test(EditHelpArticle::class, ['record' => $article->getRouteKey()])
+            ->fillForm(['title' => '新版密码教程', 'body' => '<p><strong>新的操作说明</strong></p>'])
+            ->call('save')->assertHasNoFormErrors();
+
+        $this->getJson($url)->assertOk()->assertJsonPath('data.title.text', '新版密码教程')
+            ->assertJsonPath('data.body_html', '<p><strong>新的操作说明</strong></p>');
+    }
+
+
     public function test_language_caches_revalidate_when_the_pack_or_its_fallback_changes(): void
     {
         $directory = '/api/v1/languages';
