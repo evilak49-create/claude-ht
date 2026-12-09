@@ -64,6 +64,29 @@ class ContentSupportTest extends TestCase
             ->assertJsonPath('data.slug', 'bep20');
     }
 
+    public function test_language_caches_revalidate_when_the_pack_or_its_fallback_changes(): void
+    {
+        $directory = '/api/v1/languages';
+        $englishPack = '/api/v1/languages/en/pack';
+        $validators = [];
+        foreach ([$directory, $englishPack] as $path) {
+            $response = $this->getJson($path)->assertOk()->assertHeaderContains('Cache-Control', 'public')
+                ->assertHeaderContains('Cache-Control', 'no-cache');
+            $validators[$path] = $response->headers->get('ETag');
+            $this->assertNotNull($validators[$path]);
+            $this->getJson($path, ['If-None-Match' => $validators[$path]])->assertStatus(304);
+        }
+
+        $fallback = ContentLanguage::findOrFail('zh-CN');
+        $fallback->update(['pack' => $fallback->pack + ['cacheProbe' => '新增文案'], 'pack_version' => $fallback->pack_version + 1]);
+        $newDirectory = $this->getJson($directory, ['If-None-Match' => $validators[$directory]])->assertOk();
+        $this->assertNotSame($validators[$directory], $newDirectory->headers->get('ETag'));
+
+        $newPack = $this->getJson($englishPack, ['If-None-Match' => $validators[$englishPack]])->assertOk()
+            ->assertJsonPath('data.messages.cacheProbe', '新增文案');
+        $this->assertNotSame($validators[$englishPack], $newPack->headers->get('ETag'));
+    }
+
     public function test_major_languages_publish_complete_interface_packs(): void
     {
         $codes = [

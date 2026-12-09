@@ -12,6 +12,10 @@
 - 内容请求统一传 `language`，默认 `zh-CN`，英文为 `en`。内容对象包含 `text`、`source_text`、`version`、`translation_status`。界面显示 `text`，译文未就绪时继续轮询内容并保留表单输入。
 - 出租申请、购买投资和提交提现需要 `Idempotency-Key`。每次新操作生成独立键，网络异常重试使用原键和原参数。出租与投资的键允许字母、数字、点、下划线、冒号和连字符，长度为 8–100 字符。成功重放返回原始响应及 `Idempotency-Replayed: true`。提现及活动的重试细节见各模块文档。
 
+## 语言包
+
+`GET /languages` 返回已启用语言和版本，`GET /languages/{code}/pack` 返回对应语言的界面文案。两个接口公开可缓存，每次复用前通过 `ETag` 校验。客户端发送 `If-None-Match` 后，文案内容没有变化时返回 `304 Not Modified`，变化时返回完整的新版本。
+
 ## 会员与首页
 
 | 方法 | 路径 | 登录 | 输入和成功响应 |

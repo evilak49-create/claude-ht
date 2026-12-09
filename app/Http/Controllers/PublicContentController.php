@@ -14,9 +14,9 @@ class PublicContentController extends Controller
 {
     public function __construct(private readonly ContentCatalog $catalog) {}
 
-    public function languages(): JsonResponse
+    public function languages(Request $request): JsonResponse
     {
-        return response()->json(['data' => [
+        return $this->cacheLanguage($request, response()->json(['data' => [
             'default' => ContentCatalog::DEFAULT_LANGUAGE,
             'languages' => $this->catalog->languages()->map(fn (ContentLanguage $language) => [
                 'code' => $language->code,
@@ -24,18 +24,27 @@ class PublicContentController extends Controller
                 'pack_url' => route('content.language-pack', ['code' => $language->code]),
                 'pack_version' => $language->pack_version,
             ]),
-        ]]);
+        ]]));
     }
 
-    public function pack(string $code): JsonResponse
+    public function pack(Request $request, string $code): JsonResponse
     {
         $language = ContentLanguage::query()->where('enabled', true)->findOrFail($code);
 
-        return response()->json(['data' => [
+        return $this->cacheLanguage($request, response()->json(['data' => [
             'code' => $language->code,
             'version' => $language->pack_version,
             'messages' => (object) ($language->pack + (ContentLanguage::find(ContentCatalog::DEFAULT_LANGUAGE)?->pack ?? [])),
-        ]]);
+        ]]));
+    }
+
+    private function cacheLanguage(Request $request, JsonResponse $response): JsonResponse
+    {
+        $response->headers->set('Cache-Control', 'public, no-cache');
+        $response->setEtag(hash('sha256', $response->getContent()));
+        $response->isNotModified($request);
+
+        return $response;
     }
 
     public function content(Request $request): JsonResponse
