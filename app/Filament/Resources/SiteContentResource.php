@@ -11,7 +11,6 @@ use App\Models\HelpArticle;
 use App\Services\ContentCatalog;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Field;
-use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Section;
@@ -26,8 +25,6 @@ class SiteContentResource extends AdminResource
 {
     private const LABELS = [
         'home.tagline' => '首页一句话介绍',
-        'rental.terms' => '全站租赁条款',
-        'about.body' => '关于我们',
         'help.payout_slug' => '收款地址帮助文章',
     ];
 
@@ -58,14 +55,14 @@ class SiteContentResource extends AdminResource
                     ->options(fn () => HelpArticle::query()->where('published', true)
                         ->where('type', HelpArticle::HELP_CENTER)->orderBy('sort_order')->pluck('title', 'slug'))];
             }
-            $source = self::editor('source_text', $key)->label(self::LABELS[$key])->required($key !== 'home.tagline');
+            $source = self::editor('source_text')->label(self::LABELS[$key])->required($key !== 'home.tagline');
             if ($key === 'home.tagline') {
                 $source->helperText('留空时显示「按月签约，按天结算租金」。');
             }
 
             $translations = app(ContentCatalog::class)->languages()
                 ->reject(fn (ContentLanguage $language) => $language->code === ContentCatalog::DEFAULT_LANGUAGE)
-                ->map(fn (ContentLanguage $language) => self::editor('translations.'.$language->code, $key)
+                ->map(fn (ContentLanguage $language) => self::editor('translations.'.$language->code)
                     ->label($language->label));
 
             return [$source, Section::make('人工校对（可选）')
@@ -74,16 +71,9 @@ class SiteContentResource extends AdminResource
         });
     }
 
-    private static function editor(string $name, string $key): Field
+    private static function editor(string $name): Field
     {
-        if ($key === 'home.tagline') {
-            return TextInput::make($name)->maxLength($name === 'source_text' ? 255 : 12000);
-        }
-
-        return RichEditor::make($name)->maxLength(12000)->columnSpanFull()
-            ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
-            ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyForStorage($state) : null)
-            ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]);
+        return TextInput::make($name)->maxLength($name === 'source_text' ? 255 : 12000);
     }
 
     public static function table(Table $table): Table

@@ -7,10 +7,12 @@ use App\Filament\AdminStatus;
 use App\Filament\Resources\HelpArticleResource\Pages\CreateHelpArticle;
 use App\Filament\Resources\HelpArticleResource\Pages\EditHelpArticle;
 use App\Filament\Resources\HelpArticleResource\Pages\ManageHelpArticles;
+use App\Models\ContentLanguage;
 use App\Models\ContentSource;
 use App\Models\HelpArticle;
 use App\Models\RentalProject;
 use App\Services\ContentCatalog;
+use App\Services\FrontendCopy;
 use App\Services\PublicAssets;
 use Filament\Actions\EditAction;
 use Filament\Actions\Action;
@@ -18,6 +20,7 @@ use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -56,6 +59,15 @@ class HelpArticleResource extends AdminResource
                 ->getFileAttachmentUrlUsing(fn (string $file): string => url($file))
                 ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['attachFiles', 'undo', 'redo']]),
             Toggle::make('published')->label('发布')->default(true)->hiddenOn('create'),
+            Section::make('人工校对（可选）')->collapsible()->collapsed()->columnSpanFull()
+                ->visible(fn (?HelpArticle $record): bool => $record !== null && isset(HelpArticle::SITE_ARTICLES[$record->slug]))
+                ->schema(fn (): array => app(ContentCatalog::class)->languages()
+                    ->reject(fn (ContentLanguage $language) => $language->code === ContentCatalog::DEFAULT_LANGUAGE)
+                    ->map(fn (ContentLanguage $language) => RichEditor::make('translations.'.$language->code)
+                        ->label($language->label)->maxLength(12000)->columnSpanFull()
+                        ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
+                        ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyForStorage($state) : null)
+                        ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]))->all()),
         ]);
     }
 
@@ -94,7 +106,8 @@ class HelpArticleResource extends AdminResource
         return DB::transaction(function () use ($data, $record) {
             $payoutArticle = ContentSource::query()->lockForUpdate()->findOrFail('help.payout_slug');
             $article = $record === null ? new HelpArticle : HelpArticle::query()->lockForUpdate()->findOrFail($record->id);
-            unset($data['slug']);
+            $translations = $data['translations'] ?? [];
+            unset($data['slug'], $data['translations']);
             $data['body'] = HelpArticle::bodyForStorage($data['body']);
             $article->fill($record === null ? ['published' => true] + $data : $data);
             $reference = self::reference($article, $payoutArticle->source_text);
@@ -106,7 +119,17 @@ class HelpArticleResource extends AdminResource
 
             $catalog = app(ContentCatalog::class);
             $catalog->publish($article->contentKey('title'), $article->title, retryMissingTranslations: true);
-            $catalog->publish($article->contentKey('body'), $article->body, retryMissingTranslations: true);
+            $bodyKey = $article->contentKey('body');
+            if (isset(HelpArticle::SITE_ARTICLES[$article->slug]) && $translations !== []) {
+                try {
+                    app(FrontendCopy::class)->save(ContentSource::query()->findOrFail($bodyKey), $article->body, $translations);
+                } catch (ValidationException $exception) {
+                    throw ValidationException::withMessages(collect($exception->errors())
+                        ->mapWithKeys(fn (array $errors, string $field): array => ['data.'.$field => $errors])->all());
+                }
+            } else {
+                $catalog->publish($bodyKey, $article->body, retryMissingTranslations: true);
+            }
 
             return $article;
         }, 3);
@@ -128,6 +151,10 @@ class HelpArticleResource extends AdminResource
 
     private static function reference(HelpArticle $article, string $payoutSlug): ?string
     {
+        $siteType = HelpArticle::SITE_ARTICLES[$article->slug]['type'] ?? null;
+        if ($siteType !== null && (! $article->published || $article->type !== $siteType)) {
+            return '该文章正在站内使用，请保持发布状态和文章类型。';
+        }
         if ($payoutSlug === $article->slug && (! $article->published || $article->type !== HelpArticle::HELP_CENTER)) {
             return '请先在文案管理中更换收款地址帮助文章。';
         }

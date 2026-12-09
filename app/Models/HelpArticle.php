@@ -13,6 +13,11 @@ class HelpArticle extends Model
 
     public const REGISTRATION_TUTORIAL = 'registration_tutorial';
 
+    public const SITE_ARTICLES = [
+        'about' => ['type' => 'about', 'body_key' => 'about.body'],
+        'rental-terms' => ['type' => 'rental_terms', 'body_key' => 'rental.terms'],
+    ];
+
     public const TYPES = [
         self::REGISTRATION_TUTORIAL => '注册教程',
         self::HELP_CENTER => '帮助中心',
@@ -83,6 +88,8 @@ class HelpArticle extends Model
 
     public function contentKey(string $attribute): string
     {
-        return "help.{$this->slug}.{$attribute}";
+        return $attribute === 'body'
+            ? (self::SITE_ARTICLES[$this->slug]['body_key'] ?? "help.{$this->slug}.body")
+            : "help.{$this->slug}.{$attribute}";
     }
 }

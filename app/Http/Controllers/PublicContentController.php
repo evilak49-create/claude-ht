@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
 
 class PublicContentController extends Controller
 {
@@ -64,18 +65,19 @@ class PublicContentController extends Controller
     {
         $language = $this->language($request);
         $params = $request->validate(['keys' => ['sometimes', 'array', 'max:50'], 'keys.*' => ['string', 'max:180']]);
-        $keys = collect([...ContentCatalog::SITE_KEYS, 'support.avatar_url', 'help.payout_slug']);
-
+        $keys = collect([...ContentCatalog::SITE_KEYS, 'support.avatar_url', 'help.payout_slug'])->mapWithKeys(fn (string $key) => [$key => $key]);
         if (isset($params['keys'])) {
             $requestedHelpSlugs = collect($params['keys'])->filter(fn (string $key) => preg_match('/^help\.([a-z0-9-]+)\.(title|body)$/D', $key))
                 ->map(fn (string $key) => explode('.', $key)[1]);
-            $publicHelp = $this->published()->whereIn('slug', $requestedHelpSlugs)->pluck('slug');
-            $keys = $keys->merge($publicHelp->flatMap(fn (string $slug) => ["help.{$slug}.title", "help.{$slug}.body"]))
-                ->intersect($params['keys']);
+            $publicHelp = $this->published()->whereIn('slug', $requestedHelpSlugs)->get();
+            $keys = $keys->merge($publicHelp->mapWithKeys(fn (HelpArticle $article) => [
+                "help.{$article->slug}.title" => $article->contentKey('title'),
+                "help.{$article->slug}.body" => $article->contentKey('body'),
+            ]))->only($params['keys']);
         }
 
-        $texts = $this->catalog->texts(array_fill_keys($keys->all(), null), $language);
-        $versions = array_map(fn (array $text) => Arr::only($text, ['version', 'translation_status']), $texts);
+        $texts = $this->catalog->texts(array_fill_keys($keys->values()->all(), null), $language);
+        $versions = $keys->map(fn (string $key) => Arr::only($texts[$key], ['version', 'translation_status']));
 
         return response()->json(['data' => ['language' => $language, 'versions' => (object) $versions]]);
     }
@@ -84,9 +86,16 @@ class PublicContentController extends Controller
     {
         $language = $this->language($request);
         $articles = $this->published()->where('type', HelpArticle::HELP_CENTER)->orderBy('sort_order')->orderBy('id')->get();
-        $titles = $this->catalog->texts($articles->mapWithKeys(fn (HelpArticle $article) => [$article->contentKey('title') => $article->title])->all(), $language);
+        $texts = $this->catalog->texts($articles->mapWithKeys(fn (HelpArticle $article) => [
+            $article->contentKey('title') => $article->title,
+            $article->contentKey('body') => $article->body,
+        ])->all(), $language);
 
-        return response()->json(['data' => $articles->map(fn (HelpArticle $article) => $this->summarize($article, $titles[$article->contentKey('title')]))]);
+        return response()->json(['data' => $articles->map(function (HelpArticle $article) use ($texts): array {
+            $body = HelpArticle::displayBody($texts[$article->contentKey('body')]['text'])['text'];
+            return $this->summarize($article, $texts[$article->contentKey('title')])
+                + ['summary' => Str::limit(Str::squish($body), 90)];
+        })]);
     }
 
     public function article(Request $request, string $slug): JsonResponse
@@ -133,6 +142,6 @@ class PublicContentController extends Controller
         $body = $texts[$article->contentKey('body')];
 
         return $this->summarize($article, $texts[$article->contentKey('title')])
-            + ['body' => $body, 'body_html' => HelpArticle::bodyHtml($body['text'])];
+            + ['body' => $body, 'body_html' => $body['html'] ?? HelpArticle::bodyHtml($body['text'])];
     }
 }

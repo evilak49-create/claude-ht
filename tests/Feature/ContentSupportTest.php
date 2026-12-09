@@ -496,28 +496,41 @@ class ContentSupportTest extends TestCase
             ->assertOk()->assertJsonPath('data.description.text', 'Descripción revisada');
     }
 
-    public function test_editing_site_prose_preserves_safe_formatting_and_plain_text_compatibility(): void
+    public function test_editing_site_articles_preserves_safe_formatting_and_the_existing_terms_version(): void
     {
         $this->actingAs(Administrator::query()->create([
             'name' => 'Copy Editor', 'email' => 'site-prose@example.test', 'password' => 'test-admin-password',
         ]), 'admin');
-        $this->get('/admin/site-contents/rental.terms/edit')->assertOk();
+        $terms = HelpArticle::query()->where('slug', 'rental-terms')->firstOrFail();
+        $about = HelpArticle::query()->where('slug', 'about')->firstOrFail();
+        $this->get('/admin/site-contents')->assertOk()->assertDontSee('/admin/site-contents/rental.terms/edit');
+        $initial = $this->getJson('/api/v1/content')->assertOk()->json('data.rental.terms');
+        $termsUrl = '/api/v1/help/articles/rental-terms';
+        $this->getJson($termsUrl)->assertOk()->assertJsonPath('data.body.version', $initial['version'])
+            ->assertJsonPath('data.body_html', $initial['html']);
 
-        Livewire::test(EditSiteContent::class, ['record' => 'rental.terms'])
-            ->fillForm(['source_text' => '<h2>租赁条款</h2><p onclick="alert(1)"><strong>每天结算</strong></p>'])
+        Livewire::test(EditHelpArticle::class, ['record' => $terms->getRouteKey()])
+            ->fillForm(['title' => '最新租赁条款', 'body' => '<h2>租赁条款</h2><p onclick="alert(1)"><strong>每天结算</strong></p>'])
             ->call('save')->assertHasNoFormErrors();
-        Livewire::test(EditSiteContent::class, ['record' => 'about.body'])
-            ->fillForm(['source_text' => '<p><em>关于页</em></p>', 'translations' => ['en' => '<p><em>About us</em></p>']])
+        Livewire::test(EditHelpArticle::class, ['record' => $about->getRouteKey()])
+            ->fillForm(['title' => '关于平台', 'body' => '<p><em>关于页</em></p>', 'translations' => ['en' => '<p><em>About us</em></p>']])
             ->call('save')->assertHasNoFormErrors();
 
-        $this->assertSame('<h2>租赁条款</h2><p><strong>每天结算</strong></p>', ContentSource::findOrFail('rental.terms')->source_text);
+        $html = '<h2>租赁条款</h2><p><strong>每天结算</strong></p>';
+        $this->assertSame($html, ContentSource::findOrFail('rental.terms')->source_text);
+        $this->getJson($termsUrl)->assertOk()->assertJsonPath('data.title.text', '最新租赁条款')
+            ->assertJsonPath('data.body.version', $initial['version'] + 1)
+            ->assertJsonPath('data.body_html', $html);
         $this->getJson('/api/v1/content')
-            ->assertJsonPath('data.rental.terms.html', '<h2>租赁条款</h2><p><strong>每天结算</strong></p>')
+            ->assertJsonPath('data.rental.terms.html', $html)
             ->assertJsonPath('data.rental.terms.text', "租赁条款\n每天结算")
             ->assertJsonPath('data.about.body.text', '关于页');
+        $this->getJson('/api/v1/help/articles/about')->assertOk()->assertJsonPath('data.title.text', '关于平台')
+            ->assertJsonPath('data.body_html', '<p><em>关于页</em></p>');
         $this->getJson('/api/v1/content?language=en')
             ->assertJsonPath('data.about.body.html', '<p><em>About us</em></p>')
             ->assertJsonPath('data.about.body.text', 'About us');
+        Livewire::test(EditHelpArticle::class, ['record' => $terms->getRouteKey()])
+            ->fillForm(['published' => false])->call('save')->assertHasFormErrors(['published']);
     }
-
 }
