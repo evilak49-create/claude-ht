@@ -32,6 +32,7 @@ class MemberShopController extends Controller
                 'description_html' => $description['html'],
                 'icon_url' => $project->icon_url ? url($project->icon_url) : null,
                 'unit_price_cents' => $project->sale_price_cents, 'pickup_fee_cents' => $project->pickup_fee_cents,
+                'can_rent' => $project->allowsShopRental(),
             ];
         })]);
     }
@@ -44,6 +45,7 @@ class MemberShopController extends Controller
         ]));
 
         return response()->json(['data' => ['order_id' => $order->id, 'order_no' => $order->order_no, 'item_ids' => $order->items->modelKeys(),
+            'can_rent' => $order->rentalProject->allowsShopRental(),
             'balance_cents' => $request->user()->fresh()->balance_cents]], 201);
     }
 
@@ -121,11 +123,12 @@ class MemberShopController extends Controller
     {
         $order = $item->shopOrder;
         $project = $order->rentalProject;
+        $status = $item->status();
         $name = $this->content->text("rental_projects.{$project->id}.name", $language, $order->project_name);
 
         return [
             'id' => $item->id, 'order_no' => $item->order_no, 'order_id' => $order->id, 'purchase_order_no' => $order->order_no,
-            'status' => $item->status(), 'unit_price_cents' => $order->unit_price_cents,
+            'status' => $status, 'can_rent' => $status === 'owned' && $project->allowsShopRental(), 'unit_price_cents' => $order->unit_price_cents,
             'pickup_fee_cents' => $order->pickup_fee_cents, 'icon_url' => $order->icon_url ? url($order->icon_url) : null,
             'name' => $name['source_text'] === $order->project_name ? $name['text'] : $order->project_name,
             'daily_cents' => $item->rentalApplication?->daily_cents ?? $project->daily_cents,

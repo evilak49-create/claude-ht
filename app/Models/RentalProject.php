@@ -10,6 +10,8 @@ class RentalProject extends Model
 {
     protected $guarded = [];
 
+    protected $attributes = ['shop_rental_enabled' => true];
+
     public const DEFAULT_FIELDS = [
         ['key' => 'account', 'label' => '账号', 'type' => 'text', 'required' => true],
         ['key' => 'password', 'label' => '密码', 'type' => 'password', 'required' => true],
@@ -42,8 +44,14 @@ class RentalProject extends Model
             'minimum_subscription_days' => 'integer',
             'application_fields' => 'array',
             'is_open' => 'boolean',
+            'shop_rental_enabled' => 'boolean',
             'show_on_home' => 'boolean',
         ];
+    }
+
+    public function allowsShopRental(): bool
+    {
+        return $this->is_open && $this->shop_rental_enabled;
     }
 
     public function quote(): array

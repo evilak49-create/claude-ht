@@ -72,7 +72,7 @@ class ShopWorkflow
             $item = $this->lockOwnedItem($user, $id);
             $order = $item->shopOrder;
             $project = RentalProject::query()->lockForUpdate()->findOrFail($order->rental_project_id);
-            if (! $project->is_open) {
+            if (! $project->allowsShopRental()) {
                 throw new BusinessRule('project_closed', '项目暂未开放。');
             }
             if ($project->daily_cents !== (int) $quote['daily_cents'] || $project->days !== (int) $quote['days']) {

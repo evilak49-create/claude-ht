@@ -44,6 +44,35 @@ class ShopTest extends TestCase
         $this->assertSame(500, $inviter->refresh()->balance_cents);
     }
 
+    public function test_shop_rental_switch_blocks_rental_but_allows_purchase_and_pickup(): void
+    {
+        $member = User::factory()->create();
+        app(Wallet::class)->credit($member->id, 500, 'deposit', 'fixture');
+        $project = RentalProject::query()->create([
+            'name' => 'Pickup only', 'is_open' => true, 'shop_rental_enabled' => false, 'application_fields' => [],
+            'sale_price_cents' => 100, 'pickup_fee_cents' => 50, 'daily_cents' => 10, 'days' => 5,
+        ]);
+
+        $this->withToken($member->issueApiToken());
+        $this->getJson('/api/v1/shop/products')->assertOk()->assertJsonPath('data.0.can_rent', false);
+        $items = $this->withHeader('Idempotency-Key', 'buy-pickup-only')->postJson('/api/v1/shop/orders', [
+            'project_id' => $project->id, 'quantity' => 2, 'unit_price_cents' => 100, 'pickup_fee_cents' => 50,
+        ])->assertCreated()->assertJsonPath('data.can_rent', false)->json('data.item_ids');
+
+        $this->getJson('/api/v1/shop/orders')->assertOk()->assertJsonPath('data.0.can_rent', false);
+        $item = $this->getJson('/api/v1/shop/items/'.$items[0])->assertOk()->assertJsonPath('data.can_rent', false)->json('data');
+        $rent = ['daily_cents' => $item['daily_cents'], 'days' => $item['days'], 'terms_version' => $item['terms']['version'], 'terms_accepted' => true];
+        $this->withHeader('Idempotency-Key', 'rent-disabled')->postJson('/api/v1/shop/items/'.$items[0].'/rent', $rent)
+            ->assertConflict()->assertJsonPath('code', 'project_closed');
+        $this->assertDatabaseCount('rental_applications', 0);
+        $this->withHeader('Idempotency-Key', 'pickup-enabled')->postJson('/api/v1/shop/items/'.$items[0].'/pickup')
+            ->assertOk()->assertJsonPath('data.balance_cents', 250);
+
+        $project->update(['shop_rental_enabled' => true]);
+        $this->getJson('/api/v1/shop/items/'.$items[1])->assertOk()->assertJsonPath('data.can_rent', true);
+        $this->withHeader('Idempotency-Key', 'rent-enabled')->postJson('/api/v1/shop/items/'.$items[1].'/rent', $rent)->assertCreated();
+    }
+
     public function test_shop_purchases_rent_or_take_delivery_per_account(): void
     {
         $this->travelTo(now()->parse('2026-12-01T16:10:00Z'));

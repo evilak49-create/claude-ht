@@ -81,6 +81,8 @@ class RentalProjectResource extends AdminResource
                 }])->helperText('填写官方邀请或委托授权链接的正则表达式。'),
             TextInput::make('sort_order')->label('排序')->integer()->minValue(0)->maxValue(1000000)->default(0)->required(),
             Toggle::make('is_open')->label('开放申请')->default(true),
+            Toggle::make('shop_rental_enabled')->label('允许商城商品出租')->default(true)
+                ->helperText('关闭后，会员购买该商品后仅可提货。'),
             Toggle::make('show_on_home')->label('在首页展示')->default(true),
             Repeater::make('application_fields')->label('申请字段')->default(RentalProject::DEFAULT_FIELDS)->maxItems(50)->columns(4)->columnSpanFull()
                 ->helperText('拖动调整顺序。字段标识仅允许小写字母、数字及下划线。')
@@ -111,6 +113,7 @@ class RentalProjectResource extends AdminResource
             TextColumn::make('purchase_member_count')->label('购买人数')->numeric(),
             TextColumn::make('sort_order')->label('排序')->sortable(),
             IconColumn::make('is_open')->label('开放')->boolean(),
+            IconColumn::make('shop_rental_enabled')->label('允许商城出租')->boolean(),
             IconColumn::make('show_on_home')->label('首页展示')->boolean(),
         ])->recordActions([
             EditAction::make()->authorize(fn (): bool => self::canManage()),
