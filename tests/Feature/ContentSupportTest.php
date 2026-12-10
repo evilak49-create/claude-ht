@@ -335,6 +335,41 @@ class ContentSupportTest extends TestCase
         $this->assertDatabaseCount('support_exchanges', 1);
     }
 
+    public function test_support_uses_published_articles_and_public_site_copy_as_knowledge(): void
+    {
+        config(['content-ai.endpoint' => 'https://example.test/chat/completions', 'content-ai.model' => 'test-model']);
+        ContentSource::findOrFail('home.tagline')->update(['source_text' => '站点承诺按天结算。']);
+        ContentSource::updateOrCreate(['key' => 'internal.secret'], ['source_text' => '私有测试资料', 'version' => 1]);
+        HelpArticle::create(['slug' => 'published-material', 'title' => '公开规则素材',
+            'body' => '<p>这是公开的办理规则。</p>', 'type' => 'other', 'published' => true, 'sort_order' => 1]);
+        HelpArticle::create(['slug' => 'draft-material', 'title' => '未发布素材',
+            'body' => '这段资料还没有发布。', 'type' => 'other', 'published' => false, 'sort_order' => 0]);
+
+        Http::fake(['example.test/*' => Http::sequence()
+            ->push(['choices' => [['message' => ['content' => json_encode([
+                'answer' => '站点承诺按天结算。', 'article_slugs' => [], 'copy_keys' => ['home.tagline'],
+            ])]]]])
+            ->push(['choices' => [['message' => ['content' => json_encode([
+                'answer' => '这是内部规则。', 'article_slugs' => ['draft-material'], 'copy_keys' => [],
+            ])]]]])]);
+
+        $this->postJson('/api/v1/support/guest', ['message' => '请介绍站点结算方式。', 'language' => 'zh-CN'])
+            ->assertOk()->assertJsonPath('data.reply', '站点承诺按天结算。');
+        $this->postJson('/api/v1/support/guest', ['message' => '其他详细规则是什么？', 'language' => 'zh-CN'])
+            ->assertOk()->assertJsonPath('data.state', 'handoff');
+
+        Http::assertSent(function ($request): bool {
+            $payload = json_decode($request['messages'][1]['content'], true);
+            $slugs = array_column($payload['articles'] ?? [], 'slug');
+            $copy = array_column($payload['site_copy'] ?? [], 'text', 'key');
+
+            return in_array('published-material', $slugs, true)
+                && ! in_array('draft-material', $slugs, true)
+                && ($copy['home.tagline'] ?? null) === '站点承诺按天结算。'
+                && ! isset($copy['internal.secret']);
+        });
+    }
+
     public function test_support_offers_human_handoff_without_an_ai_provider(): void
     {
         config(['content-ai.endpoint' => null, 'content-ai.model' => null]);
