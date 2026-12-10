@@ -14,7 +14,7 @@ class ContentCatalog
 {
     public const DEFAULT_LANGUAGE = 'zh-CN';
 
-    public const DEFAULT_TAGLINE = '按月签约，按天结算租金';
+    public const DEFAULT_TAGLINE = '出租你的AI账号，每月获超50%的收益';
 
     public const SITE_KEYS = ['home.tagline', 'rental.terms', 'about.body', 'support.name', 'support.greeting'];
 
@@ -78,6 +78,14 @@ class ContentCatalog
         $unavailable = array_filter($result, fn (array $entry) => self::hasHan($entry['text']));
         $english = $language === 'en' ? [] : $this->texts(array_intersect_key($fallbacks, $unavailable), 'en');
         foreach ($unavailable as $key => $entry) {
+            if ($key === 'home.tagline' && $entry['source_text'] === self::DEFAULT_TAGLINE) {
+                $localized = $this->interfaceText('intro', $language, '');
+                if (filled($localized)) {
+                    $result[$key]['text'] = $localized;
+                    $result[$key]['translation_status'] = 'fallback';
+                    continue;
+                }
+            }
             $fallback = $english[$key] ?? [];
             $text = $fallback['text'] ?? null;
             $hasFallback = filled($text) && ! self::hasHan($text);

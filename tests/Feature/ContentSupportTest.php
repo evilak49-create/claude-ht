@@ -219,6 +219,24 @@ class ContentSupportTest extends TestCase
         }
     }
 
+    public function test_home_tagline_uses_the_new_copy_in_every_enabled_language(): void
+    {
+        $expected = '出租你的AI账号，每月获超50%的收益';
+        foreach (ContentLanguage::query()->where('enabled', true)->get() as $language) {
+            $tagline = $language->pack['intro'];
+            $this->assertMatchesRegularExpression('/(?:50|৫০)\s*[%٪]/u', $tagline);
+            $this->getJson('/api/v1/content?language='.$language->code)->assertOk()
+                ->assertJsonPath('data.home.tagline.source_text', $expected)
+                ->assertJsonPath('data.home.tagline.text', $tagline)
+                ->assertJsonPath('data.home.tagline.translation_status', $language->code === 'zh-CN' ? 'source' : 'translated');
+        }
+
+        DB::table('content_translations')->where('content_key', 'home.tagline')->where('language_code', 'es')->delete();
+        $this->getJson('/api/v1/content?language=es')->assertOk()
+            ->assertJsonPath('data.home.tagline.text', ContentLanguage::findOrFail('es')->pack['intro'])
+            ->assertJsonPath('data.home.tagline.translation_status', 'fallback');
+    }
+
     public function test_an_unversioned_project_can_display_its_chinese_fallback(): void
     {
         $catalog = app(ContentCatalog::class);

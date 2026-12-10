@@ -57,7 +57,7 @@ class SiteContentResource extends AdminResource
             }
             $source = self::editor('source_text')->label(self::LABELS[$key])->required($key !== 'home.tagline');
             if ($key === 'home.tagline') {
-                $source->helperText('留空时显示「按月签约，按天结算租金」。');
+                $source->helperText('留空时显示「'.ContentCatalog::DEFAULT_TAGLINE.'」。');
             }
 
             $translations = app(ContentCatalog::class)->languages()
