@@ -166,12 +166,16 @@ class MemberSupportController extends Controller
         ], $exchange->language);
         $url = $settings['support.handoff_url']['text'];
         $exchange->update([
-            'answer' => $handoff['support.handoff_message']['text'] ?? 'This question needs help from a support agent.',
+            'answer' => $handoff['support.handoff_message']['text'] ?? $this->catalog->interfaceText(
+                'support.handoffFallback', $exchange->language, 'This question needs help from a support agent.',
+            ),
             'state' => in_array($reason, ['provider_error', 'timeout'], true) ? 'failed' : 'handoff',
             'answered_at' => now(),
             'handoff_reason' => $reason,
             'handoff_url' => filter_var($url, FILTER_VALIDATE_URL) && in_array(parse_url($url, PHP_URL_SCHEME), ['https', 'http'], true) ? $url : null,
-            'handoff_label' => $handoff['support.handoff_label']['text'] ?? 'Contact a support agent',
+            'handoff_label' => $handoff['support.handoff_label']['text'] ?? $this->catalog->interfaceText(
+                'support.handoffActionFallback', $exchange->language, 'Contact a support agent',
+            ),
         ]);
     }
 

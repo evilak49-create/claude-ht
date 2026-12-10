@@ -28,13 +28,14 @@ class AnnouncementController extends Controller
         ])->all(), $language);
 
         $canTranslate = $language !== ContentCatalog::DEFAULT_LANGUAGE && $announcements->isNotEmpty() && $ai->configured();
+        $defaultTitle = $catalog->interfaceText('announcements.title', $language, 'Announcement');
 
-        return response()->json(['data' => $announcements->map(function (Announcement $announcement) use ($texts, $canTranslate, $language): array {
+        return response()->json(['data' => $announcements->map(function (Announcement $announcement) use ($texts, $canTranslate, $defaultTitle): array {
             $title = $texts[$announcement->contentKey('title')];
             $body = $texts[$announcement->contentKey('body')];
             $html = filled($body['text']) ? HelpArticle::bodyHtml($body['text']) : '';
 
-            return [...$announcement->toArray(), 'title' => $title['text'] ?? ($language === ContentCatalog::DEFAULT_LANGUAGE ? '公告' : 'Announcement'),
+            return [...$announcement->toArray(), 'title' => $title['text'] ?? $defaultTitle,
                 'body' => $body['translation_status'] === 'translated' ? $html : $body['text'], 'body_html' => $html,
                 'translation_pending' => $canTranslate && ($title['translation_status'] !== 'translated' || $body['translation_status'] !== 'translated')];
         })])->header('Cache-Control', 'no-store');

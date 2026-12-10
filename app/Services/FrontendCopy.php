@@ -121,12 +121,18 @@ class FrontendCopy
     public static function seededTranslation(string $language, string $key): ?string
     {
         static $packs = [];
+        static $interface = [];
         if (! isset($packs[$language])) {
             $path = $language === 'en' ? database_path('data/frontend-copy.json') : database_path("data/frontend-locales/{$language}.json");
             $packs[$language] = is_file($path) ? json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR) : [];
+            $filename = $language === 'en' ? 'source' : $language;
+            $path = database_path("data/interface-copy/{$filename}.json");
+            $interface[$language] = is_file($path) ? json_decode(file_get_contents($path), true, flags: JSON_THROW_ON_ERROR) : [];
         }
 
-        return $language === 'en' ? ($packs[$language][$key][1] ?? null) : ($packs[$language][$key] ?? null);
+        return $language === 'en'
+            ? ($interface[$language][$key][1] ?? $packs[$language][$key][1] ?? null)
+            : ($interface[$language][$key] ?? $packs[$language][$key] ?? null);
     }
 
     private function isPack(ContentSource $record): bool

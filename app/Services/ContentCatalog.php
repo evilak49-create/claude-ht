@@ -56,6 +56,13 @@ class ContentCatalog
         return preg_match('/\p{Han}/u', $plain) === 1;
     }
 
+    public function interfaceText(string $key, string $language, string $fallback): string
+    {
+        $text = ContentLanguage::find($language)?->pack[$key] ?? null;
+
+        return filled($text) && (self::usesHan($language) || ! self::hasHan($text)) ? $text : $fallback;
+    }
+
     public function memberText(string $key, string $language, ?string $fallback = null): array
     {
         return $this->memberTexts([$key => $fallback], $language)[$key];

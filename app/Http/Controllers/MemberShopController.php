@@ -27,7 +27,8 @@ class MemberShopController extends Controller
 
             return [
                 'id' => $project->id,
-                'name' => $this->content->memberText("rental_projects.{$project->id}.name", $language, $project->name)['text'] ?? 'Rental account',
+                'name' => $this->content->memberText("rental_projects.{$project->id}.name", $language, $project->name)['text']
+                    ?? $this->content->interfaceText('rental.genericAccount', $language, 'Rental account'),
                 'description' => $description['text'],
                 'description_html' => $description['html'],
                 'icon_url' => $project->icon_url ? url($project->icon_url) : null,
@@ -145,7 +146,7 @@ class MemberShopController extends Controller
             'id' => $item->id, 'order_no' => $item->order_no, 'order_id' => $order->id, 'purchase_order_no' => $order->order_no,
             'status' => $status, 'can_rent' => $status === 'owned' && $project->allowsShopRental(), 'unit_price_cents' => $order->unit_price_cents,
             'pickup_fee_cents' => $order->pickup_fee_cents, 'icon_url' => $order->icon_url ? url($order->icon_url) : null,
-            'name' => $name['text'] ?? 'Rental account',
+            'name' => $name['text'] ?? $this->content->interfaceText('rental.genericAccount', $language, 'Rental account'),
             'daily_cents' => $item->rentalApplication?->daily_cents ?? $project->daily_cents,
             'days' => $item->rentalApplication?->days ?? $project->days,
             'purchased_at' => $order->created_at->toISOString(), 'action_deadline' => $order->action_deadline->toISOString(),

@@ -200,6 +200,25 @@ class ContentSupportTest extends TestCase
         }
     }
 
+    public function test_new_interface_copy_has_native_translations_and_keeps_placeholders(): void
+    {
+        $source = json_decode(file_get_contents(database_path('data/interface-copy/source.json')), true, flags: JSON_THROW_ON_ERROR);
+        $this->getJson('/api/v1/languages/zh-CN/pack')->assertJsonPath('data.messages.shop', '商城');
+        $this->getJson('/api/v1/languages/en/pack')->assertJsonPath('data.messages.shop', 'Shop');
+        $shops = ['ar' => 'المتجر', 'bn' => 'দোকান', 'es' => 'Tienda', 'fr' => 'Boutique',
+            'hi' => 'दुकान', 'id' => 'Toko', 'pt' => 'Loja', 'ur' => 'دکان'];
+        foreach ($shops as $code => $name) {
+            $pack = ContentLanguage::findOrFail($code)->pack;
+            $this->getJson("/api/v1/languages/{$code}/pack")->assertJsonPath('data.messages.shop', $name);
+            $this->assertNotSame($source['shopOrders'][1], $pack['shopOrders']);
+            foreach ($source as $key => [$chinese]) {
+                $this->assertArrayHasKey($key, $pack);
+                $this->assertTrue(FrontendCopy::preservesPlaceholders($chinese, $pack[$key]), "{$code}: {$key}");
+                $this->assertFalse(ContentCatalog::hasHan($pack[$key]), "{$code}: {$key}");
+            }
+        }
+    }
+
     public function test_an_unversioned_project_can_display_its_chinese_fallback(): void
     {
         $catalog = app(ContentCatalog::class);
