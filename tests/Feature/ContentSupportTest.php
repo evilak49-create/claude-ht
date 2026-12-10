@@ -148,9 +148,9 @@ class ContentSupportTest extends TestCase
     public function test_language_caches_revalidate_when_the_pack_or_its_fallback_changes(): void
     {
         $directory = '/api/v1/languages';
-        $englishPack = '/api/v1/languages/en/pack';
+        $spanishPack = '/api/v1/languages/es/pack';
         $validators = [];
-        foreach ([$directory, $englishPack] as $path) {
+        foreach ([$directory, $spanishPack] as $path) {
             $response = $this->getJson($path)->assertOk()->assertHeaderContains('Cache-Control', 'public')
                 ->assertHeaderContains('Cache-Control', 'no-cache');
             $validators[$path] = $response->headers->get('ETag');
@@ -158,14 +158,15 @@ class ContentSupportTest extends TestCase
             $this->getJson($path, ['If-None-Match' => $validators[$path]])->assertStatus(304);
         }
 
-        $fallback = ContentLanguage::findOrFail('zh-CN');
-        $fallback->update(['pack' => $fallback->pack + ['cacheProbe' => '新增文案'], 'pack_version' => $fallback->pack_version + 1]);
+        $fallback = ContentLanguage::findOrFail('en');
+        $fallback->update(['pack' => $fallback->pack + ['cacheProbe' => 'New copy', 'invalidCopy' => '新增文案'],
+            'pack_version' => $fallback->pack_version + 1]);
         $newDirectory = $this->getJson($directory, ['If-None-Match' => $validators[$directory]])->assertOk();
         $this->assertNotSame($validators[$directory], $newDirectory->headers->get('ETag'));
 
-        $newPack = $this->getJson($englishPack, ['If-None-Match' => $validators[$englishPack]])->assertOk()
-            ->assertJsonPath('data.messages.cacheProbe', '新增文案');
-        $this->assertNotSame($validators[$englishPack], $newPack->headers->get('ETag'));
+        $newPack = $this->getJson($spanishPack, ['If-None-Match' => $validators[$spanishPack]])->assertOk()
+            ->assertJsonPath('data.messages.cacheProbe', 'New copy')->assertJsonMissingPath('data.messages.invalidCopy');
+        $this->assertNotSame($validators[$spanishPack], $newPack->headers->get('ETag'));
     }
 
     public function test_major_languages_publish_complete_interface_packs(): void
@@ -225,7 +226,7 @@ class ContentSupportTest extends TestCase
         Queue::assertPushed(TranslateContent::class, fn (TranslateContent $job) => $job->version === $second->version);
 
         $this->getJson('/api/v1/content?language=en')->assertOk()
-            ->assertJsonPath('data.home.tagline.text', '最新版中文内容')
+            ->assertJsonPath('data.home.tagline.text', null)
             ->assertJsonPath('data.home.tagline.translation_status', 'pending');
         app()->call([new TranslateContent('home.tagline', 'en', $first->version), 'handle']);
         Http::assertNothingSent();
@@ -235,6 +236,11 @@ class ContentSupportTest extends TestCase
             ->assertJsonPath('data.home.tagline.text', 'Current translation')
             ->assertJsonPath('data.home.tagline.source_text', '最新版中文内容')
             ->assertJsonPath('data.home.tagline.translation_status', 'translated');
+        $this->getJson('/api/v1/content?language=es')->assertOk()
+            ->assertJsonPath('data.home.tagline.text', 'Current translation')
+            ->assertJsonPath('data.home.tagline.translation_status', 'fallback');
+        $this->getJson('/api/v1/content?language=zh-CN')->assertOk()
+            ->assertJsonPath('data.home.tagline.text', '最新版中文内容');
         $this->getJson('/api/v1/content/versions?language=en&keys[]=home.tagline')->assertOk()
             ->assertJson(['data' => ['versions' => ['home.tagline' => ['version' => $second->version]]]]);
     }
@@ -422,7 +428,8 @@ class ContentSupportTest extends TestCase
         $article = HelpArticle::where('title', '新文章')->firstOrFail();
         $this->assertStringStartsWith('article-', $article->slug);
         $this->get('/admin/help-articles')->assertOk()->assertSee('/admin/help-articles/'.$article->getRouteKey().'/edit');
-        $this->getJson('/api/v1/help/articles?language=en')->assertJsonPath('data.0.title.text', '新文章');
+        $this->getJson('/api/v1/help/articles?language=en')->assertJsonPath('data.0.title.text', null);
+        $this->getJson('/api/v1/help/articles?language=zh-CN')->assertJsonPath('data.0.title.text', '新文章');
         $this->getJson('/api/v1/help/articles/'.$article->slug)->assertJsonPath('data.body_html', '<p><strong>新正文</strong></p>');
 
         $payout = ContentSource::findOrFail('help.payout_slug');

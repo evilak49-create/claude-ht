@@ -22,19 +22,19 @@ class AnnouncementController extends Controller
                 ->where('user_id', $user->id)->select('announcement_id')))
             ->latest('published_at')->latest('id')->get(['id', 'title', 'body', 'published_at']);
 
-        $texts = $catalog->texts($announcements->flatMap(fn (Announcement $announcement): array => [
+        $texts = $catalog->memberTexts($announcements->flatMap(fn (Announcement $announcement): array => [
             $announcement->contentKey('title') => $announcement->title,
             $announcement->contentKey('body') => $announcement->body,
         ])->all(), $language);
 
         $canTranslate = $language !== ContentCatalog::DEFAULT_LANGUAGE && $announcements->isNotEmpty() && $ai->configured();
 
-        return response()->json(['data' => $announcements->map(function (Announcement $announcement) use ($texts, $canTranslate): array {
+        return response()->json(['data' => $announcements->map(function (Announcement $announcement) use ($texts, $canTranslate, $language): array {
             $title = $texts[$announcement->contentKey('title')];
             $body = $texts[$announcement->contentKey('body')];
-            $html = HelpArticle::bodyHtml($body['text']);
+            $html = filled($body['text']) ? HelpArticle::bodyHtml($body['text']) : '';
 
-            return [...$announcement->toArray(), 'title' => $title['text'],
+            return [...$announcement->toArray(), 'title' => $title['text'] ?? ($language === ContentCatalog::DEFAULT_LANGUAGE ? '公告' : 'Announcement'),
                 'body' => $body['translation_status'] === 'translated' ? $html : $body['text'], 'body_html' => $html,
                 'translation_pending' => $canTranslate && ($title['translation_status'] !== 'translated' || $body['translation_status'] !== 'translated')];
         })])->header('Cache-Control', 'no-store');

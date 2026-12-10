@@ -43,7 +43,7 @@ class MemberProjectsController extends Controller
         $language = $this->language($request);
 
         return response()->json(['data' => $this->project($project, $this->projectTexts([$project], $language)) + [
-            'terms' => $this->content->text('rental.terms', $language),
+            'terms' => $this->content->memberText('rental.terms', $language),
             'registration_tutorial_slug' => $this->registrationTutorial($project),
         ]]);
     }
@@ -150,7 +150,7 @@ class MemberProjectsController extends Controller
             }
         }
 
-        return $this->content->texts($fallbacks, $language);
+        return $this->content->memberTexts($fallbacks, $language);
     }
 
     private function projectSummary(RentalProject $project, array $texts): array
@@ -160,7 +160,7 @@ class MemberProjectsController extends Controller
         return [
             'id' => $project->id,
             'name' => $texts[$project->getTable().'.'.$project->id.'.name'],
-            'description' => array_replace($description, HelpArticle::displayBody($description['text'])),
+            'description' => array_replace($description, HelpArticle::displayBody($description['text'] ?? '')),
             'icon_url' => $project->icon_url,
             'is_open' => $project->is_open,
             ...$project->quote(),
@@ -211,9 +211,9 @@ class MemberProjectsController extends Controller
 
     private function recordName(string $table, int $id, string $snapshot, string $language): array
     {
-        $content = $this->content->text("$table.$id.name", $language, $snapshot);
+        $content = $this->content->memberText("$table.$id.name", $language, $snapshot);
 
-        return $content['source_text'] === $snapshot ? $content : $this->content->text('', $language, $snapshot);
+        return $content['source_text'] === $snapshot ? $content : $this->content->memberText('', $language, $snapshot);
     }
 
     private function language(Request $request): string

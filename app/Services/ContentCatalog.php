@@ -44,6 +44,47 @@ class ContentCatalog
         return $this->texts([$key => $fallback], $this->language($language))[$key];
     }
 
+    public static function usesHan(string $language): bool
+    {
+        return preg_match('/^(zh|ja|yue)(-|$)/i', $language) === 1;
+    }
+
+    public static function hasHan(?string $text): bool
+    {
+        $plain = html_entity_decode(strip_tags($text ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+
+        return preg_match('/\p{Han}/u', $plain) === 1;
+    }
+
+    public function memberText(string $key, string $language, ?string $fallback = null): array
+    {
+        return $this->memberTexts([$key => $fallback], $language)[$key];
+    }
+
+    public function memberTexts(array $fallbacks, string $language): array
+    {
+        $result = $this->texts($fallbacks, $language);
+        if (self::usesHan($language)) {
+            return $result;
+        }
+
+        $unavailable = array_filter($result, fn (array $entry) => self::hasHan($entry['text']));
+        $english = $language === 'en' ? [] : $this->texts(array_intersect_key($fallbacks, $unavailable), 'en');
+        foreach ($unavailable as $key => $entry) {
+            $fallback = $english[$key] ?? [];
+            $text = $fallback['text'] ?? null;
+            $hasFallback = filled($text) && ! self::hasHan($text);
+            $result[$key]['text'] = $hasFallback ? $text : null;
+            if (array_key_exists('html', $entry)) {
+                $result[$key]['html'] = $hasFallback ? $fallback['html'] : null;
+            }
+            $result[$key]['translation_status'] = $hasFallback ? 'fallback'
+                : ($entry['translation_status'] === 'translated' ? 'missing' : $entry['translation_status']);
+        }
+
+        return $result;
+    }
+
     public function texts(array $fallbacks, string $language): array
     {
         if ($fallbacks === []) {

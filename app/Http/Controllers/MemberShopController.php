@@ -22,12 +22,12 @@ class MemberShopController extends Controller
             ->whereNotNull('pickup_fee_cents')->orderBy('sort_order')->orderBy('id')->get();
 
         return response()->json(['data' => $products->map(function (RentalProject $project) use ($language): array {
-            $localized = $this->content->text("rental_projects.{$project->id}.description", $language, $project->description ?? '')['text'];
-            $description = HelpArticle::displayBody($localized);
+            $localized = $this->content->memberText("rental_projects.{$project->id}.description", $language, $project->description ?? '')['text'];
+            $description = HelpArticle::displayBody($localized ?? '');
 
             return [
                 'id' => $project->id,
-                'name' => $this->content->text("rental_projects.{$project->id}.name", $language, $project->name)['text'],
+                'name' => $this->content->memberText("rental_projects.{$project->id}.name", $language, $project->name)['text'] ?? 'Rental account',
                 'description' => $description['text'],
                 'description_html' => $description['html'],
                 'icon_url' => $project->icon_url ? url($project->icon_url) : null,
@@ -84,12 +84,12 @@ class MemberShopController extends Controller
         $data = $this->item($record, $language);
         $project = $record->shopOrder->rentalProject;
         $fields = $project->application_fields ?? [];
-        $labels = $this->content->texts(collect($fields)->mapWithKeys(fn (array $field) => [
+        $labels = $this->content->memberTexts(collect($fields)->mapWithKeys(fn (array $field) => [
             "rental_projects.{$project->id}.fields.{$field['key']}" => $field['label'],
         ])->all(), $language);
         $data['fields'] = array_map(fn (array $field) => ['key' => $field['key'],
             'label' => $labels["rental_projects.{$project->id}.fields.{$field['key']}"]['text']], $fields);
-        $data['terms'] = $this->content->text('rental.terms', $language);
+        $data['terms'] = $this->content->memberText('rental.terms', $language);
 
         return response()->json(['data' => $data])->header('Cache-Control', 'no-store');
     }
@@ -136,13 +136,16 @@ class MemberShopController extends Controller
         $order = $item->shopOrder;
         $project = $order->rentalProject;
         $status = $item->status();
-        $name = $this->content->text("rental_projects.{$project->id}.name", $language, $order->project_name);
+        $name = $this->content->memberText("rental_projects.{$project->id}.name", $language, $order->project_name);
+        if ($name['source_text'] !== $order->project_name) {
+            $name = $this->content->memberText('', $language, $order->project_name);
+        }
 
         return [
             'id' => $item->id, 'order_no' => $item->order_no, 'order_id' => $order->id, 'purchase_order_no' => $order->order_no,
             'status' => $status, 'can_rent' => $status === 'owned' && $project->allowsShopRental(), 'unit_price_cents' => $order->unit_price_cents,
             'pickup_fee_cents' => $order->pickup_fee_cents, 'icon_url' => $order->icon_url ? url($order->icon_url) : null,
-            'name' => $name['source_text'] === $order->project_name ? $name['text'] : $order->project_name,
+            'name' => $name['text'] ?? 'Rental account',
             'daily_cents' => $item->rentalApplication?->daily_cents ?? $project->daily_cents,
             'days' => $item->rentalApplication?->days ?? $project->days,
             'purchased_at' => $order->created_at->toISOString(), 'action_deadline' => $order->action_deadline->toISOString(),

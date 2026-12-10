@@ -40,7 +40,7 @@ class ContentRedesignTest extends TestCase
             ->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $older->id);
     }
 
-    public function test_deleted_interface_translation_displays_chinese_and_preserves_placeholders(): void
+    public function test_deleted_interface_translation_omits_chinese_and_preserves_placeholders(): void
     {
         $copy = app(FrontendCopy::class);
         $record = ContentSource::findOrFail('pack.engagement.countReadyToClaim');
@@ -54,7 +54,9 @@ class ContentRedesignTest extends TestCase
             $this->assertArrayHasKey('translations.en', $exception->errors());
         }
         $copy->save($record, '{count} 笔可领取', ['en' => '']);
-        $this->getJson('/api/v1/languages/en/pack')
+        $pack = $this->getJson('/api/v1/languages/en/pack')->assertOk()->json('data.messages');
+        $this->assertArrayNotHasKey('engagement.countReadyToClaim', $pack);
+        $this->getJson('/api/v1/languages/zh-CN/pack')
             ->assertJson(['data' => ['messages' => ['engagement.countReadyToClaim' => '{count} 笔可领取']]]);
     }
 
@@ -74,8 +76,10 @@ class ContentRedesignTest extends TestCase
         $announcement = Announcement::where('title', '维护通知')->firstOrFail();
         $this->assertSame('明天恢复。', $announcement->body);
         $this->getJson('/api/v1/announcements?language=en')->assertOk()
-            ->assertJsonPath('data.0.title', '维护通知')->assertJsonPath('data.0.translation_pending', true);
-        $this->getJson('/api/v1/announcements?language=zh-CN')->assertOk()->assertJsonPath('data.0.translation_pending', false);
+            ->assertJsonPath('data.0.title', 'Announcement')->assertJsonPath('data.0.body', null)
+            ->assertJsonPath('data.0.translation_pending', true);
+        $this->getJson('/api/v1/announcements?language=zh-CN')->assertOk()
+            ->assertJsonPath('data.0.title', '维护通知')->assertJsonPath('data.0.translation_pending', false);
         foreach (['title', 'body'] as $field) {
             $key = $announcement->contentKey($field);
             Queue::assertPushedOn(TranslateContent::ANNOUNCEMENTS_QUEUE, TranslateContent::class,

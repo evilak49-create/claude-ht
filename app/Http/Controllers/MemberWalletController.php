@@ -27,7 +27,7 @@ class MemberWalletController extends Controller
             'active_rental_count' => RentalApplication::query()->where('user_id', $member->id)->where('status', 'active')->count(),
             'today_income_cents' => (int) (clone $income)->where('created_at', '>=', $start)->where('created_at', '<', $start->addDay())->sum('amount_cents'),
             'total_income_cents' => (int) $income->sum('amount_cents'),
-            'tagline' => $content->text('home.tagline', $language, ContentCatalog::DEFAULT_TAGLINE),
+            'tagline' => $content->memberText('home.tagline', $language, ContentCatalog::DEFAULT_TAGLINE),
             'business_date' => $start->setTimezone(BusinessCalendar::TIMEZONE)->toDateString(),
         ]]);
     }

@@ -49,7 +49,7 @@ class MemberSupportController extends Controller
             fn ($query, $id) => $query->where('id', '<', $id),
         )->latest('id')->limit(26)->get() ?? collect();
         $page = $exchanges->take(25);
-        $profile = $this->catalog->texts(['support.name' => null, 'support.greeting' => null, 'support.avatar_url' => null], $language);
+        $profile = $this->catalog->memberTexts(['support.name' => null, 'support.greeting' => null, 'support.avatar_url' => null], $language);
         $avatar = $profile['support.avatar_url']['text'];
 
         return response()->json(['data' => [
@@ -147,7 +147,8 @@ class MemberSupportController extends Controller
         if ($reason === null) {
             try {
                 $answer = $assistant->answer($conversation, $exchange, $settings['support.ai_rules']['text']);
-                $reason = $answer === null ? 'unsupported' : null;
+                $reason = $answer === null || (! ContentCatalog::usesHan($exchange->language) && ContentCatalog::hasHan($answer))
+                    ? 'unsupported' : null;
             } catch (Throwable $error) {
                 $reason = $error instanceof ConnectionException ? 'timeout' : 'provider_error';
                 Log::warning('Support AI could not answer.', ['exchange_id' => $exchange->id, 'exception_type' => $error::class]);
@@ -159,18 +160,18 @@ class MemberSupportController extends Controller
             return;
         }
 
-        $handoff = $this->catalog->texts([
+        $handoff = $this->catalog->memberTexts([
             'support.handoff_message' => '这条问题需要人工客服协助。',
             'support.handoff_label' => '联系人工客服',
         ], $exchange->language);
         $url = $settings['support.handoff_url']['text'];
         $exchange->update([
-            'answer' => $handoff['support.handoff_message']['text'],
+            'answer' => $handoff['support.handoff_message']['text'] ?? 'This question needs help from a support agent.',
             'state' => in_array($reason, ['provider_error', 'timeout'], true) ? 'failed' : 'handoff',
             'answered_at' => now(),
             'handoff_reason' => $reason,
             'handoff_url' => filter_var($url, FILTER_VALIDATE_URL) && in_array(parse_url($url, PHP_URL_SCHEME), ['https', 'http'], true) ? $url : null,
-            'handoff_label' => $handoff['support.handoff_label']['text'],
+            'handoff_label' => $handoff['support.handoff_label']['text'] ?? 'Contact a support agent',
         ]);
     }
 

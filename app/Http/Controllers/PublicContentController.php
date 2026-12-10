@@ -31,11 +31,17 @@ class PublicContentController extends Controller
     public function pack(Request $request, string $code): JsonResponse
     {
         $language = ContentLanguage::query()->where('enabled', true)->findOrFail($code);
+        $messages = $language->pack ?? [];
+        if (! ContentCatalog::usesHan($language->code)) {
+            $english = $language->code === 'en' ? [] : (ContentLanguage::find('en')?->pack ?? []);
+            $valid = fn ($text) => is_string($text) && filled($text) && ! ContentCatalog::hasHan($text);
+            $messages = array_filter($messages, $valid) + array_filter($english, $valid);
+        }
 
         return $this->cacheLanguage($request, response()->json(['data' => [
             'code' => $language->code,
             'version' => $language->pack_version,
-            'messages' => (object) ($language->pack + (ContentLanguage::find(ContentCatalog::DEFAULT_LANGUAGE)?->pack ?? [])),
+            'messages' => (object) $messages,
         ]]));
     }
 
@@ -54,7 +60,7 @@ class PublicContentController extends Controller
         $keys = array_fill_keys([...ContentCatalog::SITE_KEYS, 'support.avatar_url', 'help.payout_slug'], null);
         $keys['home.tagline'] = ContentCatalog::DEFAULT_TAGLINE;
         $content = ['language' => $language];
-        foreach ($this->catalog->texts($keys, $language) as $key => $text) {
+        foreach ($this->catalog->memberTexts($keys, $language) as $key => $text) {
             Arr::set($content, $key, $text);
         }
 
@@ -86,13 +92,13 @@ class PublicContentController extends Controller
     {
         $language = $this->language($request);
         $articles = $this->published()->where('type', HelpArticle::HELP_CENTER)->orderBy('sort_order')->orderBy('id')->get();
-        $texts = $this->catalog->texts($articles->mapWithKeys(fn (HelpArticle $article) => [
+        $texts = $this->catalog->memberTexts($articles->mapWithKeys(fn (HelpArticle $article) => [
             $article->contentKey('title') => $article->title,
             $article->contentKey('body') => $article->body,
         ])->all(), $language);
 
         return response()->json(['data' => $articles->map(function (HelpArticle $article) use ($texts): array {
-            $body = HelpArticle::displayBody($texts[$article->contentKey('body')]['text'])['text'];
+            $body = HelpArticle::displayBody($texts[$article->contentKey('body')]['text'] ?? '')['text'];
             return $this->summarize($article, $texts[$article->contentKey('title')])
                 + ['summary' => Str::limit(Str::squish($body), 90)];
         })]);
@@ -143,10 +149,10 @@ class PublicContentController extends Controller
             $defaults[$shopBodyKey] = null;
         }
 
-        $texts = $this->catalog->texts($defaults, $language);
+        $texts = $this->catalog->memberTexts($defaults, $language);
         $body = $texts[$article->contentKey('body')];
         $detail = $this->summarize($article, $texts[$article->contentKey('title')])
-            + ['body' => $body, 'body_html' => $body['html'] ?? HelpArticle::bodyHtml($body['text'])];
+            + ['body' => $body, 'body_html' => $body['html'] ?? HelpArticle::bodyHtml($body['text'] ?? '')];
 
         if (isset($texts[$shopBodyKey]['text'])) {
             $detail['shop_body_html'] = HelpArticle::bodyHtml($texts[$shopBodyKey]['text']);
