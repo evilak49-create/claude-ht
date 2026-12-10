@@ -22,6 +22,10 @@ class EditHelpArticle extends EditRecord
             $data['translations'] = app(FrontendCopy::class)->values($source);
         }
 
+        if ($article->slug === HelpArticle::ACCOUNT_COST_SLUG) {
+            $data['shop_body'] = ContentSource::query()->findOrFail($article->contentKey('shop_body'))->source_text;
+        }
+
         return $data;
     }
 

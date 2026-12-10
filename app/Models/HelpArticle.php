@@ -11,6 +11,10 @@ class HelpArticle extends Model
 {
     public const HELP_CENTER = 'help_center';
 
+    public const COST_NOTICE = 'cost_notice';
+
+    public const ACCOUNT_COST_SLUG = 'account-cost';
+
     public const REGISTRATION_TUTORIAL = 'registration_tutorial';
 
     public const SITE_ARTICLES = [
@@ -21,6 +25,7 @@ class HelpArticle extends Model
     public const TYPES = [
         self::REGISTRATION_TUTORIAL => '注册教程',
         self::HELP_CENTER => '帮助中心',
+        self::COST_NOTICE => '成本提示',
         'rental_terms' => '租赁条款',
         'home_tagline' => '首页顶部文案',
         'agent_contest_rules' => '代理争霸规则',

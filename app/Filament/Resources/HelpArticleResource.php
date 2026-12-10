@@ -49,7 +49,8 @@ class HelpArticleResource extends AdminResource
                 ->default(HelpArticle::HELP_CENTER)->required(),
             TextInput::make('sort_order')->label('排序')->required()->integer()->minValue(0)->default(0),
             TextInput::make('title')->label('简体中文标题')->required()->maxLength(255)->columnSpanFull(),
-            RichEditor::make('body')->label('简体中文正文')->required()->maxLength(12000)->columnSpanFull()
+            RichEditor::make('body')->label(fn (?HelpArticle $record): string =>
+                $record?->slug === HelpArticle::ACCOUNT_COST_SLUG ? '自行出租正文' : '简体中文正文')->required()->maxLength(12000)->columnSpanFull()
                 ->helperText('保存中文后，系统会为已启用的语言安排自动翻译。')
                 ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
                 ->fileAttachmentsDisk('public')->fileAttachmentsDirectory('images/articles')
@@ -58,6 +59,11 @@ class HelpArticleResource extends AdminResource
                     app(PublicAssets::class)->store($file, 'images/articles'))
                 ->getFileAttachmentUrlUsing(fn (string $file): string => url($file))
                 ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['attachFiles', 'undo', 'redo']]),
+            RichEditor::make('shop_body')->label('商城购入正文')->required()->maxLength(12000)->columnSpanFull()
+                ->visible(fn (?HelpArticle $record): bool => $record?->slug === HelpArticle::ACCOUNT_COST_SLUG)
+                ->helperText('可使用 {price} 显示实际购买价。')
+                ->formatStateUsing(fn (?string $state): ?string => filled($state) ? HelpArticle::bodyHtml($state) : null)
+                ->toolbarButtons([['bold', 'italic', 'link'], ['h2', 'h3', 'bulletList', 'orderedList'], ['undo', 'redo']]),
             Toggle::make('published')->label('发布')->default(true)->hiddenOn('create'),
             Section::make('人工校对（可选）')->collapsible()->collapsed()->columnSpanFull()
                 ->visible(fn (?HelpArticle $record): bool => $record !== null && isset(HelpArticle::SITE_ARTICLES[$record->slug]))
@@ -107,7 +113,8 @@ class HelpArticleResource extends AdminResource
             $payoutArticle = ContentSource::query()->lockForUpdate()->findOrFail('help.payout_slug');
             $article = $record === null ? new HelpArticle : HelpArticle::query()->lockForUpdate()->findOrFail($record->id);
             $translations = $data['translations'] ?? [];
-            unset($data['slug'], $data['translations']);
+            $shopBody = $data['shop_body'] ?? null;
+            unset($data['slug'], $data['translations'], $data['shop_body']);
             $data['body'] = HelpArticle::bodyForStorage($data['body']);
             $article->fill($record === null ? ['published' => true] + $data : $data);
             $reference = self::reference($article, $payoutArticle->source_text);
@@ -131,6 +138,10 @@ class HelpArticleResource extends AdminResource
                 $catalog->publish($bodyKey, $article->body, retryMissingTranslations: true);
             }
 
+            if ($article->slug === HelpArticle::ACCOUNT_COST_SLUG && $shopBody !== null) {
+                $catalog->publish($article->contentKey('shop_body'), HelpArticle::bodyForStorage($shopBody), retryMissingTranslations: true);
+            }
+
             return $article;
         }, 3);
     }
@@ -151,7 +162,9 @@ class HelpArticleResource extends AdminResource
 
     private static function reference(HelpArticle $article, string $payoutSlug): ?string
     {
-        $siteType = HelpArticle::SITE_ARTICLES[$article->slug]['type'] ?? null;
+        $siteType = $article->slug === HelpArticle::ACCOUNT_COST_SLUG
+            ? HelpArticle::COST_NOTICE
+            : (HelpArticle::SITE_ARTICLES[$article->slug]['type'] ?? null);
         if ($siteType !== null && (! $article->published || $article->type !== $siteType)) {
             return '该文章正在站内使用，请保持发布状态和文章类型。';
         }

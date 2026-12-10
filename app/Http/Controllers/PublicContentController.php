@@ -134,14 +134,24 @@ class PublicContentController extends Controller
 
     private function detail(HelpArticle $article, string $language): array
     {
-        $texts = $this->catalog->texts([
+        $defaults = [
             $article->contentKey('title') => $article->title,
             $article->contentKey('body') => $article->body,
-        ], $language);
+        ];
+        $shopBodyKey = $article->contentKey('shop_body');
+        if ($article->slug === HelpArticle::ACCOUNT_COST_SLUG) {
+            $defaults[$shopBodyKey] = null;
+        }
 
+        $texts = $this->catalog->texts($defaults, $language);
         $body = $texts[$article->contentKey('body')];
-
-        return $this->summarize($article, $texts[$article->contentKey('title')])
+        $detail = $this->summarize($article, $texts[$article->contentKey('title')])
             + ['body' => $body, 'body_html' => $body['html'] ?? HelpArticle::bodyHtml($body['text'])];
+
+        if (isset($texts[$shopBodyKey]['text'])) {
+            $detail['shop_body_html'] = HelpArticle::bodyHtml($texts[$shopBodyKey]['text']);
+        }
+
+        return $detail;
     }
 }
