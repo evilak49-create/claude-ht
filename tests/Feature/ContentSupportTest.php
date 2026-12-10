@@ -115,6 +115,36 @@ class ContentSupportTest extends TestCase
     }
 
 
+    public function test_account_cost_dialog_copy_is_editable_without_changing_the_cost_label(): void
+    {
+        $this->actingAs(Administrator::query()->create([
+            'name' => 'Cost Editor', 'email' => 'cost-editor@example.test', 'password' => 'test-admin-password',
+        ]), 'admin');
+
+        $this->get('/admin/site-contents')->assertOk()->assertSee('账号成本提示框')
+            ->assertSee('/admin/site-contents/pack.rental.accountCostTitle/edit');
+        $uri = '/api/v1/languages/zh-CN/pack';
+        $original = $this->getJson($uri)->assertOk()->json('data');
+        $this->assertSame($original['messages']['cost'], $original['messages']['rental.accountCostTitle']);
+
+        Livewire::test(EditSiteContent::class, ['record' => 'pack.rental.accountCostTitle'])
+            ->fillForm(['source_text' => '账号参考成本说明'])->call('save')->assertHasNoFormErrors();
+        Livewire::test(EditSiteContent::class, ['record' => 'pack.rental.accountCostShopPaid'])
+            ->fillForm(['source_text' => '已支付商城购买价。'])->call('save')->assertHasFormErrors(['source_text']);
+        Livewire::test(EditSiteContent::class, ['record' => 'pack.rental.accountCostShopPaid'])
+            ->fillForm(['source_text' => '商城购买价为 {price}，已支付。'])->call('save')->assertHasNoFormErrors();
+        Livewire::test(EditSiteContent::class, ['record' => 'pack.rental.accountCostFeeNotice'])
+            ->fillForm(['source_text' => '关于申请费用的说明。'])->call('save')->assertHasFormErrors(['source_text']);
+
+        $updated = $this->getJson($uri)->assertOk()->json('data');
+        $this->assertGreaterThan($original['version'], $updated['version']);
+        $this->assertSame($original['messages']['cost'], $updated['messages']['cost']);
+        $this->assertSame('账号参考成本说明', $updated['messages']['rental.accountCostTitle']);
+        $this->assertSame('商城购买价为 {price}，已支付。', $updated['messages']['rental.accountCostShopPaid']);
+        $this->assertSame($original['messages']['rental.accountCostFeeNotice'], $updated['messages']['rental.accountCostFeeNotice']);
+    }
+
+
     public function test_language_caches_revalidate_when_the_pack_or_its_fallback_changes(): void
     {
         $directory = '/api/v1/languages';

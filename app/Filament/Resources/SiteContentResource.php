@@ -26,6 +26,14 @@ class SiteContentResource extends AdminResource
     private const LABELS = [
         'home.tagline' => '首页一句话介绍',
         'help.payout_slug' => '收款地址帮助文章',
+        'pack.rental.accountCostTitle' => '账号成本提示框 · 标题',
+        'pack.rental.accountCostReferenceSubtitle' => '账号成本提示框 · 自行出租副标题',
+        'pack.rental.accountCostReferenceExplanation' => '账号成本提示框 · 自行出租成本说明',
+        'pack.rental.accountCostShopSubtitle' => '账号成本提示框 · 商城购入副标题',
+        'pack.rental.accountCostShopPaid' => '账号成本提示框 · 商城购入已支付说明',
+        'pack.rental.accountCostFeeNotice' => '账号成本提示框 · 提交费用说明',
+        'pack.rental.accountCostFeePolicy' => '账号成本提示框 · 费用说明中的强调语',
+        'pack.rental.accountCostAcknowledge' => '账号成本提示框 · 确认按钮',
     ];
 
     protected static ?string $model = ContentSource::class;
@@ -58,6 +66,10 @@ class SiteContentResource extends AdminResource
             $source = self::editor('source_text')->label(self::LABELS[$key])->required($key !== 'home.tagline');
             if ($key === 'home.tagline') {
                 $source->helperText('留空时显示「按月签约，按天结算租金」。');
+            } elseif ($key === 'pack.rental.accountCostShopPaid') {
+                $source->helperText('请保留 {price}，前台会替换为实际购买价。');
+            } elseif ($key === 'pack.rental.accountCostFeeNotice') {
+                $source->helperText('请保留 {policy}，前台会在此处显示加粗的费用说明。');
             }
 
             $translations = app(ContentCatalog::class)->languages()
@@ -80,7 +92,11 @@ class SiteContentResource extends AdminResource
     {
         return $table
             ->columns([
-                TextColumn::make('key')->label('文案位置 / 键')->searchable()
+                TextColumn::make('key')->label('文案位置 / 键')
+                    ->searchable(query: function (Builder $query, string $search): Builder {
+                        $matches = array_keys(array_filter(self::LABELS, fn (string $label): bool => str_contains($label, $search)));
+                        return $query->where(fn (Builder $keys) => $keys->where('key', 'like', '%'.$search.'%')->orWhereIn('key', $matches));
+                    })
                     ->formatStateUsing(fn (string $state) => self::LABELS[$state] ?? $state),
                 TextColumn::make('source_text')->label('简体中文 / 当前值')->searchable()->wrap()->limit(100)
                     ->formatStateUsing(fn (string $state): string => HelpArticle::displayBody($state)['text']),
