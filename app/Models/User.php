@@ -73,7 +73,10 @@ class User extends Authenticatable
             return null;
         }
 
-        return rtrim(config('member.frontend_url'), '/').'/?invite='.rawurlencode($this->invite_code);
+        $host = PromotionDomain::query()->where('enabled', true)->inRandomOrder()->value('host');
+        $baseUrl = $host === null ? rtrim(config('member.frontend_url'), '/') : 'https://'.$host;
+
+        return $baseUrl.'/?invite='.rawurlencode($this->invite_code);
     }
 
     public function maskedPhone(): ?string

@@ -15,6 +15,7 @@ use App\Models\Administrator;
 use App\Models\AgentContest;
 use App\Models\GoldenEggRound;
 use App\Models\InvitationTier;
+use App\Models\PromotionDomain;
 use App\Models\PromotionSetting;
 use App\Models\User;
 use App\Services\AgentContests;
@@ -148,6 +149,28 @@ class PromotionsTest extends TestCase
         $promotions->registered($this->member('13800001237', $inviter));
         $this->postJson('/api/v1/activities/golden-egg/smash', ['request_id' => 'first-in-next-round'])
             ->assertOk()->assertJsonPath('data.awarded_cents', 1000);
+    }
+
+    public function test_member_invite_links_use_enabled_promotion_domains_and_fall_back_to_the_frontend_url(): void
+    {
+        config(['member.frontend_url' => 'https://main.example.test/']);
+        $member = $this->member('13800001234');
+        $first = PromotionDomain::create(['host' => 'first.example.test', 'enabled' => true]);
+        $second = PromotionDomain::create(['host' => 'second.example.test', 'enabled' => true]);
+        PromotionDomain::create(['host' => 'disabled.example.test', 'enabled' => false]);
+
+        $suffix = '/?invite='.$member->invite_code;
+        $this->withToken($member->issueApiToken());
+        foreach (['/me', '/activities/invite-tasks', '/activities/golden-egg'] as $path) {
+            $url = $this->getJson('/api/v1'.$path)->assertOk()->json('data.invite_url');
+            $this->assertContains($url, ['https://first.example.test'.$suffix, 'https://second.example.test'.$suffix]);
+        }
+
+        $first->update(['enabled' => false]);
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.invite_url', 'https://second.example.test'.$suffix);
+
+        $second->update(['enabled' => false]);
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.invite_url', 'https://main.example.test'.$suffix);
     }
 
     public function test_invite_tasks_have_independent_tiers_and_do_not_carry_over(): void
