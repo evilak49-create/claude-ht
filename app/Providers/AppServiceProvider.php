@@ -6,6 +6,7 @@ use App\Auth\AdministratorUserProvider;
 use App\Policies\AdminResourcePolicy;
 use App\Support\AdminAccess;
 use App\Support\RetryingDatabaseCacheStore;
+use Filament\Support\Facades\FilamentTimezone;
 use Illuminate\Cache\CacheManager;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -44,6 +45,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        FilamentTimezone::set(config('app.business_timezone'));
+
         Auth::provider('administrators', fn ($app, array $config) => new AdministratorUserProvider($app['hash'], $config['model']));
 
         foreach (array_keys(AdminAccess::MODELS) as $model) {
