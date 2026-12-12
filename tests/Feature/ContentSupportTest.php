@@ -82,6 +82,20 @@ class ContentSupportTest extends TestCase
         $this->assertStringContainsString('3652AI', $this->getJson('/api/v1/content')->assertOk()->json('data.about.body.text'));
         $this->assertStringContainsString('月付订阅', $this->getJson('/api/v1/content')->assertOk()->json('data.rental.terms.text'));
 
+        $claude = $this->getJson('/api/v1/help/articles/claude-registration?language=zh-CN')->assertOk()
+            ->assertJsonPath('data.title.text', 'Claude App 使用教程：下载、注册与订阅')->json('data.body_html');
+        $this->assertStringContainsString('第一步：下载 App', $claude);
+        $this->assertStringContainsString('取消与退款', $claude);
+        $this->assertStringContainsString('https://play.google.com/store/apps/details?id=com.anthropic.claude', html_entity_decode($claude));
+        foreach (['app-store.png', 'subscriptions.png'] as $name) {
+            $path = 'images/articles/claude-app-tutorial-2026-12-12/'.$name;
+            $this->assertStringContainsString('src="/storage/'.$path.'"', $claude);
+            $this->assertTrue(\Illuminate\Support\Facades\Storage::disk('public')->exists($path));
+        }
+        $this->getJson('/api/v1/help/articles/claude-registration?language=en')->assertOk()
+            ->assertJsonPath('data.title.text', 'Claude app guide: Download, sign up, and subscribe');
+
+
         $member = User::factory()->create();
         foreach (['Claude Pro' => 'claude', 'ChatGPT Plus' => 'chatgpt', 'Gemini' => 'gemini'] as $name => $provider) {
             $project = \App\Models\RentalProject::query()->create(['name' => $name, 'cost_cents' => 0, 'daily_cents' => 100, 'days' => 30, 'application_fields' => []]);
